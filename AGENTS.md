@@ -1,0 +1,90 @@
+# AGENTS.md
+
+## What this is
+
+`viberdb` gives read-only access to the history of Viber Desktop for Linux:
+chats, messages, contacts, attachments.
+Use it instead of opening `viber.db` directly: the file is encrypted with
+SQLite SEE and only the driver shipped with Viber can open it.
+
+## Running
+
+* `bin/viberdb <command>` from this directory; no installation step.
+* First run builds `native/viber_see` into `~/.cache/viberdb/bin/` (needs
+  `g++` and Qt 6 headers) and decrypts `viber.db` into
+  `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
+  or its WAL changes (`--refresh` forces a new copy).
+* Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
+  Text output is for people; multi-line messages are indented.
+* Diagnostics go to stderr, data to stdout; exit code 1 on errors.
+
+## Commands
+
+* `info` - profile path, accounts, which key scheme opened the database,
+  counts, time of the last event.
+  Start here when something fails.
+* `chats [--grep T] [--kind group|direct] [--limit N]` - ids, names,
+  message counts, last activity.
+* `contacts [--grep T]` - contact ids, phones, names.
+* `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]`
+  - one chat in time order; `--files` adds `local_path` of attachments.
+* `search TEXT [--chat CHAT] [--since T] [--limit N]` - substring search in
+  text and metadata, newest first.
+* `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
+  are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
+* `sql QUERY` - any read-only SQL on the decrypted copy.
+* `decrypt [-o FILE]` - write a plain SQLite copy for other tools.
+* `build-helper` - rebuild the native helper (after a Viber update).
+
+`CHAT` is an id (from `chats`), an exact name, a unique part of a name, or the
+phone number of the other person in a direct chat.
+Ambiguous names fail with the list of candidates; then use the id.
+
+## Message records
+
+JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
+`sender` (`me` for own messages), `sender_phone`, `type`, `text`, `token`,
+`reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
+`payload_path`, `thumbnail_path`, and `local_path` with `--files`.
+
+`type`: text, photo, video, sticker, location, voice, animation, link,
+contact (text is name and phone), file, pin, deleted, service, reaction
+(with `--reactions`; text names the token of the liked message), or
+`typeN` for unknown codes.
+Codes and table layout: `docs/schema.md`.
+
+## Attachments
+
+A file is found by the stored `PayloadPath`, then by its name in the
+downloads folders, then by `file_md5` among the downloads, then the
+thumbnail.
+Status `missing` means Viber never downloaded it on this machine: opening the
+message in Viber downloads it.
+Files of a copied profile are looked up in `<copy>/ViberDownloads` and
+`<copy>/<phone>/Thumbnails` (or `--downloads DIR`).
+
+## Rules
+
+* Never write to the original profile: the code copies `viber.db` with its
+  `-wal`/`-shm` to a temporary directory and opens only the copy.
+  Keep it that way.
+* The history is private: do not print whole chats into shared places, do not
+  commit decrypted copies (`*.db` is ignored by git).
+* The tool cannot send messages and must not try.
+
+## Code
+
+* `viberdb/profile.py` - profile directory, accounts in `config.db`
+  (unencrypted), machine-id, owner, downloads folders.
+* `viberdb/keys.py` - key candidates, see `docs/keys.md`.
+* `viberdb/decrypt.py` - snapshot, key search, export, cache.
+* `viberdb/data.py` - queries and message decoding; `Attachments`.
+* `viberdb/cli.py` - argparse commands and output formats.
+* `native/viber_see.cpp` - Qt program: `check` a key or `export` all tables
+  and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
+* `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath.
+
+Checks: `python3 -m unittest discover -s tests -t .` (the smoke test runs only
+where a Viber profile exists).
+Style: standard library only, Python 3.9+, small functions, English
+comments and docs.

@@ -1,0 +1,4 @@
+#!/bin/sh
+# viberdb launcher: runs the package from this checkout, no installation needed.
+here=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+PYTHONPATH="$here${PYTHONPATH:+:$PYTHONPATH}" exec python3 -m viberdb "$@"
