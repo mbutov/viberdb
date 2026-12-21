@@ -768,7 +768,8 @@ mod tests {
     #[test]
     fn message_record() {
         let d = tempfile::tempdir().unwrap();
-        let db = d.path().join("my #1? 100%.db");
+        // characters that break a file: URI; "?" is not allowed in Windows file names
+        let db = d.path().join(if cfg!(windows) { "my #1 100%.db" } else { "my #1? 100%.db" });
         make_db(
             &db,
             &[(

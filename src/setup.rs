@@ -243,6 +243,8 @@ mod tests {
 
     #[test]
     fn bin_dir_from_option() {
-        assert_eq!(bin_dir(Some("/opt/x/../bin")), PathBuf::from("/opt/bin"));
+        let (given, want) =
+            if cfg!(windows) { (r"C:\opt\x\..\bin", r"C:\opt\bin") } else { ("/opt/x/../bin", "/opt/bin") };
+        assert_eq!(bin_dir(Some(given)), PathBuf::from(want));
     }
 }
