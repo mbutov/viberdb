@@ -1,7 +1,8 @@
 # Viber Desktop database
 
-Observed in Viber Desktop 27.3.0.2 for Linux; codes may change between
-versions.
+Observed in Viber Desktop for Linux 27.3.0.2 and 29.7.0.15; codes may change
+between versions.
+`viberdb` tells the two layouts apart by the column `Events.MessageType`.
 
 ## Files
 
@@ -12,7 +13,7 @@ versions.
 * `~/.ViberPC/<phone>/Thumbnails/` - previews of photos and videos.
 * `~/Documents/ViberDownloads/` - received files that were downloaded.
 
-## Main tables of viber.db
+## Main tables of viber.db (27.x)
 
 * `Events` - one row per event: `EventID`, `TimeStamp` (epoch ms, UTC),
   `Direction` (0 incoming, 1 outgoing), `Type`, `ChatID`, `ContactID`
@@ -29,12 +30,22 @@ versions.
 * `Calls` - calls, joined to `Events` by `EventID`.
 * `Settings` - `Title`, `Value`, for example `ViberVersion`.
 
-## Events.Type
+## Changes in 29.x
+
+* `Messages` and `Calls` are gone: `Events` itself has `MessageType` (the
+  codes of `Messages.Type` below), `Body`, `Info`, `PayloadPath`,
+  `ThumbnailPath`, `Duration`; there is no `Events.Type`.
+* Every row of `Events` is a message or a call; reactions moved to
+  `Reactions`: `ChatID`, `MessageToken` (the `Token` of the liked message),
+  `ContactID` (the owner's own reactions have the owner's contact),
+  `ReactionType`, `TimeStamp`, `Token`.
+
+## Events.Type (27.x)
 
 * 0 - message, see `Messages.Type`.
 * 3 - reaction (like); `Messages.Body` is the `Token` of the liked message.
 
-## Messages.Type
+## Messages.Type (27.x), Events.MessageType (29.x)
 
 | Code | Meaning | Notes |
 |---|---|---|
@@ -43,17 +54,20 @@ versions.
 | 3 | video | as photo |
 | 4 | sticker | |
 | 5 | location | |
+| 6 | voice | seen in 29.x: `Info.audio_ptt`, `Body` is a file id |
 | 7 | voice | |
-| 8 | animation | |
+| 8 | formatted | seen in 29.x: `Info.fmtMsgContent`, text in `Body` |
 | 9 | link | `Body` or `Info.URL`, preview in `Info` |
 | 10 | contact | `Info.Name`, `Info.PhoneNumber` |
 | 11 | file | `Info.fileInfo.FileName` |
 | 15 | pin | `Info.pin` with the pinned text |
 | 66 | deleted message | `Body` is the member id |
 | 72, 77 | service | no text |
+| 80 | call | seen in 29.x: `Info.desktop_info.call_type`, `call_status` |
 
-Codes 5, 7 and 8 come from the Viber protocol and were not seen in the test
-data; unknown codes are reported as `typeN`.
+Code 7 comes from the Viber protocol and was not seen in the test data.
+Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65, 67,
+69 (service-like, with `Body`).
 
 ## Info JSON
 

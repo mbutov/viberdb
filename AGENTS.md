@@ -47,8 +47,8 @@ JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 `reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
 `payload_path`, `thumbnail_path`, and `local_path` with `--files`.
 
-`type`: text, photo, video, sticker, location, voice, animation, link,
-contact (text is name and phone), file, pin, deleted, service, reaction
+`type`: text, photo, video, sticker, location, voice, formatted, link,
+contact (text is name and phone), file, pin, deleted, service, call, reaction
 (with `--reactions`; text names the token of the liked message), or
 `typeN` for unknown codes.
 Codes and table layout: `docs/schema.md`.

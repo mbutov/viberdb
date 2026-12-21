@@ -16,6 +16,7 @@ The live database of a running Viber is never opened or modified.
 * Linux with Viber Desktop installed (`/opt/viber`, or `--viber-dir`): its
   `plugins/sqldrivers/libqsqlite.so` is the only code that can decrypt the
   database.
+  Checked with Viber 27.3 and 29.7.
 * Python 3.9 or newer, standard library only.
 * `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`) for the small native helper.

@@ -9,10 +9,10 @@ import sqlite3
 
 from viberdb.profile import clean
 
-# Messages.Type (Events.Type = 0). Values seen in Viber 27.x, see docs/schema.md.
+# Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/schema.md.
 MESSAGE_TYPES = {
-    1: 'text', 2: 'photo', 3: 'video', 4: 'sticker', 5: 'location', 7: 'voice', 8: 'animation',
-    9: 'link', 10: 'contact', 11: 'file', 15: 'pin', 66: 'deleted', 72: 'service', 77: 'service',
+    1: 'text', 2: 'photo', 3: 'video', 4: 'sticker', 5: 'location', 6: 'voice', 7: 'voice', 8: 'formatted',
+    9: 'link', 10: 'contact', 11: 'file', 15: 'pin', 66: 'deleted', 72: 'service', 77: 'service', 80: 'call',
 }
 EVENT_MESSAGE, EVENT_REACTION = 0, 3
 
@@ -45,6 +45,9 @@ class Data:
                 if c['phone'].lstrip('+') == account_id:
                     self.self_id = c['id']
         self._chats = None
+        # Viber 29.x keeps message fields in Events and reactions in their own table,
+        # Viber 27.x has Events (Type 0 message, 3 reaction) joined with Messages.
+        self.merged = 'MessageType' in {r[1] for r in self.con.execute('pragma table_info(Events)')}
 
     def contact_name(self, cid):
         c = self.contacts.get(cid)
@@ -59,7 +62,7 @@ class Data:
             members.setdefault(r['ChatID'], []).append(r['ContactID'])
         stats = {r['ChatID']: r for r in self.con.execute(
             'select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from Events '
-            'where Type=0 group by ChatID')}
+            + ('' if self.merged else 'where Type=0 ') + 'group by ChatID')}
         out = []
         for r in self.con.execute('select ChatID, Name from ChatInfo'):
             others = [c for c in members.get(r['ChatID'], []) if c != self.self_id]
@@ -104,7 +107,7 @@ class Data:
     # --- messages -----------------------------------------------------------------------
     def messages(self, chat_ids=None, since=None, until=None, text=None, limit=None, reactions=False,
                  newest_first=False):
-        where, args = ['e.Type in (0, 3)' if reactions else 'e.Type = 0'], []
+        where, args = [], []
         if chat_ids:
             where.append(f'e.ChatID in ({",".join("?" * len(chat_ids))})')
             args += list(chat_ids)
@@ -113,17 +116,29 @@ class Data:
         if until:
             where.append('e.TimeStamp < ?'); args.append(until)
         if text:
-            where.append("(m.Body like ? or m.Info like ?)"); args += [f'%{text}%'] * 2
+            where.append("(e.Body like ? or e.Info like ?)"); args += [f'%{text}%'] * 2
         order = 'desc' if newest_first else 'asc'
-        sql = (f'select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, '
-               f'm.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath '
-               f'from Events e left join Messages m on m.EventID = e.EventID '
-               f'where {" and ".join(where)} order by e.TimeStamp {order}')
+        sql = (f'select * from {self._events_source(reactions)} e '
+               f'where {" and ".join(where) or "1"} order by e.TimeStamp {order}')
         if limit:
             sql += f' limit {int(limit)}'
         names = {c['id']: c['name'] for c in self.chats()}
         for r in self.con.execute(sql, args):
             yield self._message(r, names)
+
+    def _events_source(self, reactions):
+        """Subquery with one row per message (and reaction) in the same columns for both schemas."""
+        if not self.merged:
+            return ('(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, '
+                    'm.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath '
+                    'from Events e left join Messages m on m.EventID = e.EventID '
+                    f'where e.Type in ({"0, 3" if reactions else "0"}))')
+        src = (f'select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, '
+               'MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events')
+        if reactions:
+            src += (f' union all select ReactionID, TimeStamp, ContactID = {int(self.self_id)}, {EVENT_REACTION}, '
+                    'ChatID, ContactID, Token, null, MessageToken, null, null, null from Reactions')
+        return f'({src})'
 
     def _message(self, r, chat_names):
         try:
@@ -143,7 +158,7 @@ class Data:
             text = f"{info.get('Name', '')} {info.get('PhoneNumber', '')}".strip()
         elif kind == 'reaction':
             text = f'reaction to message {body}'
-        elif kind in ('deleted', 'service'):
+        elif kind in ('deleted', 'service', 'voice', 'call'):
             text = ''
         elif kind == 'link':
             text = body or info.get('URL', '')

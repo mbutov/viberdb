@@ -13,7 +13,7 @@ profile created by a 2025 build it was encrypted with the username key.
 Two schemes are known; `viberdb` tries them in this order and checks each
 with `SELECT count(*) FROM sqlite_master`.
 
-## machine-id (Viber 27.x)
+## machine-id (Viber 27.x and 29.x)
 
 Inputs: `/etc/machine-id` of the machine where Viber wrote the database and
 `Accounts.TimeStamp` from `config.db`.
@@ -25,7 +25,8 @@ key = sha256( hex( sha1(A)[-15:] + sha1(B)[:5] ) )      # 64 hex chars
 ```
 
 The same formula is used by Windows tools for Viber.
-On Linux it opens databases of current builds (checked with 27.3.0.2).
+On Linux it opens databases of current builds (checked with 27.3.0.2 and
+29.7.0.15).
 
 A profile copied to another machine opens only with the original
 machine-id: keep it as `<copy>/machine-id` or pass `--machine-id`.

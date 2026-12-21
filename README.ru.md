@@ -16,6 +16,7 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 * Linux с установленным Viber Desktop (`/opt/viber` или `--viber-dir`): его
   `plugins/sqldrivers/libqsqlite.so` - единственный код, который может
   расшифровать базу.
+  Проверено с Viber 27.3 и 29.7.
 * Python 3.9 или новее, только стандартная библиотека.
 * `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`, Debian/Ubuntu
   `qt6-base-dev`) для небольшой вспомогательной программы.
