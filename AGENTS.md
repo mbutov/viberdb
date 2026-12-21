@@ -37,8 +37,8 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `contacts [--grep T]` - contact ids, phones, names.
 * `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]`
   - one chat in time order; `--files` adds `local_path` of attachments.
-* `search TEXT [--chat CHAT] [--since T] [--limit N]` - substring search in
-  text and metadata, newest first.
+* `search TEXT [--chat CHAT] [--since T] [--limit N]` - case-insensitive
+  substring search in text and metadata, newest first.
 * `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
