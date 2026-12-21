@@ -88,7 +88,11 @@ jobs:
         shell: pwsh
         run: |
           $env:QT_DIR = "C:\Qt\$env:QT_VERSION\msvc2022_64"
-          .\helper\build.ps1 -Out dist\viber_see-windows-x86_64.exe
+          # built into a directory with Cyrillic and a space in its name: user names like that must work
+          $out = "$env:RUNNER_TEMP\сборка помощника\viber_see.exe"
+          .\helper\build.ps1 -Out $out
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item -LiteralPath $out dist\viber_see-windows-x86_64.exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

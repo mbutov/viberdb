@@ -278,14 +278,26 @@ fn remove_db(path: &Path) {
 
 fn add_indexes(path: &Path) -> Result<()> {
     let con = rusqlite::Connection::open(path)?;
-    for sql in [
-        "create index if not exists vdb_events_chat on Events(ChatID, TimeStamp)",
-        "create index if not exists vdb_events_id on Events(EventID)",
-        "create index if not exists vdb_messages_id on Messages(EventID)", // Viber 27.x only
-    ] {
-        let _ = con.execute(sql, []);
+    let _ = con.execute("create index if not exists vdb_events_chat on Events(ChatID, TimeStamp)", []);
+    // lookups by EventID: the copy keeps the original schema, where it is the rowid (INTEGER PRIMARY KEY)
+    // and needs no index; a copy with plain columns (older exporter) gets one
+    for (table, index) in [("Events", "vdb_events_id"), ("Messages", "vdb_messages_id")] {
+        if !is_rowid_key(&con, table, "EventID") {
+            let _ = con.execute(&format!("create index if not exists {index} on {table}(EventID)"), []);
+        }
     }
     Ok(())
+}
+
+/// Whether `column` is the INTEGER PRIMARY KEY (an alias of the rowid) of `table`.
+fn is_rowid_key(con: &rusqlite::Connection, table: &str, column: &str) -> bool {
+    let Ok(mut st) = con.prepare(&format!("pragma table_info({table})")) else { return false };
+    let cols: Vec<(String, String, i64)> = st
+        .query_map([], |r| Ok((r.get(1)?, r.get::<_, String>(2)?, r.get(5)?)))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default();
+    let keys: Vec<&(String, String, i64)> = cols.iter().filter(|c| c.2 > 0).collect();
+    keys.len() == 1 && keys[0].0 == column && keys[0].1.eq_ignore_ascii_case("integer")
 }
 
 pub struct Decrypted {
@@ -446,6 +458,32 @@ mod tests {
 
     fn write(p: &Path, s: &str) {
         fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn eventid_index_only_when_it_is_not_the_rowid() {
+        let d = tempfile::tempdir().unwrap();
+        let keyed = d.path().join("keyed.db");
+        rusqlite::Connection::open(&keyed)
+            .unwrap()
+            .execute_batch(
+                "create table Events(EventID integer primary key autoincrement, ChatID int, TimeStamp int);
+                 create table Messages(EventID integer primary key, Body text);",
+            )
+            .unwrap();
+        let plain = d.path().join("plain.db");
+        rusqlite::Connection::open(&plain)
+            .unwrap()
+            .execute_batch("create table Events(EventID INT, ChatID INT, TimeStamp INT);")
+            .unwrap();
+        let names = |p: &Path| -> Vec<String> {
+            add_indexes(p).unwrap();
+            let c = rusqlite::Connection::open(p).unwrap();
+            let mut st = c.prepare("select name from sqlite_master where name like 'vdb_%' order by 1").unwrap();
+            st.query_map([], |r| r.get(0)).unwrap().flatten().collect()
+        };
+        assert_eq!(names(&keyed), ["vdb_events_chat"]);
+        assert_eq!(names(&plain), ["vdb_events_chat", "vdb_events_id"]);
     }
 
     #[test]

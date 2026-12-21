@@ -50,14 +50,60 @@ fn replace_with(src: &Path, target: &Path) -> Result<()> {
     let part = dir.join(".viberdb.part");
     fs::copy(src, &part).at(src)?;
     paths::chmod(&part, 0o755).at(&part)?;
-    if cfg!(windows) && target.exists() {
+    let old = target.with_extension("exe.old");
+    let moved = cfg!(windows) && target.exists();
+    if moved {
         // a running .exe cannot be overwritten on Windows, but it can be renamed out of the way
-        let old = target.with_extension("exe.old");
         let _ = fs::remove_file(&old);
         fs::rename(target, &old).at(target)?;
     }
-    fs::rename(&part, target).at(target)?;
+    if let Err(e) = fs::rename(&part, target) {
+        if moved {
+            let _ = fs::rename(&old, target); // the command stays as it was
+        }
+        let _ = fs::remove_file(&part);
+        return Err(e).at(target);
+    }
     Ok(())
+}
+
+/// Deletes the command; on Windows the running .exe cannot be deleted: it is moved aside and deleted by a
+/// short-lived cmd after this process has ended.
+fn remove_command(target: &Path) -> Result<()> {
+    match fs::remove_file(target) {
+        Ok(()) => Ok(()),
+        Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied => {
+            let old = target.with_extension("exe.old");
+            let _ = fs::remove_file(&old);
+            fs::rename(target, &old).at(target)?;
+            delete_after_exit(&old);
+            Ok(())
+        }
+        Err(e) => Err(e).at(target),
+    }
+}
+
+#[cfg(windows)]
+fn delete_after_exit(p: &Path) {
+    use std::os::windows::process::CommandExt;
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // ping waits about two seconds, long enough for this process to end
+    let script = format!("/c ping -n 3 127.0.0.1 >nul & del /f /q \"{}\"", p.display());
+    let _ =
+        std::process::Command::new("cmd").raw_arg(script).creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW).spawn();
+}
+
+#[cfg(not(windows))]
+fn delete_after_exit(_: &Path) {}
+
+/// Removes the viberdb.exe.old an upgrade or uninstall on Windows left next to the running command.
+pub fn remove_stale_old() {
+    if cfg!(windows)
+        && let Ok(exe) = current_exe()
+    {
+        let _ = fs::remove_file(exe.with_extension("exe.old"));
+    }
 }
 
 pub struct Installed {
@@ -166,15 +212,17 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
 /// Removes the installed binary in `dir` and, unless kept, the cache; returns what was removed.
 pub fn uninstall(dir: &Path, cache: &Path, keep_cache: bool) -> Result<Vec<PathBuf>> {
     let mut removed = Vec::new();
-    let target = dir.join(command_name());
-    if target.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
-        fs::remove_file(&target).at(&target)?;
-        removed.push(target);
-    }
+    // the cache first: it holds the decrypted history, and removing the command may need a detour
     if !keep_cache && cache.exists() {
         fs::remove_dir_all(cache).at(cache)?;
         removed.push(cache.to_path_buf());
     }
+    let target = dir.join(command_name());
+    if target.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        remove_command(&target)?;
+        removed.insert(0, target.clone());
+    }
+    let _ = fs::remove_file(target.with_extension("exe.old"));
     Ok(removed)
 }
 
