@@ -12,7 +12,8 @@
   ],
   "excludeFiles": [
     "CLAUDE.md",
-    "LICENSE"
+    "LICENSE",
+    "README.ru.md"
   ],
   "rules": [
     "This is a command line tool: run bin/viberdb <command> from the checkout, there is no PyPI package and no installation step; the Python modules inside are internal, not a public API.",

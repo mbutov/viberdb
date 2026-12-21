@@ -1,5 +1,7 @@
 # viberdb
 
+[Русская версия](README.ru.md)
+
 Read-only command line access to the local database of Viber Desktop for
 Linux: chats, messages, contacts and received files.
 
