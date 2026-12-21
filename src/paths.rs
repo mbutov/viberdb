@@ -74,6 +74,15 @@ pub fn cache() -> PathBuf {
     }
 }
 
+/// canonicalize() on Windows gives a verbatim path (\\?\C:\...); the usual form for a drive path.
+pub fn plain_windows_path(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    }
+}
+
 pub fn show(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
@@ -81,6 +90,16 @@ pub fn show(p: &Path) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn verbatim_windows_paths() {
+        assert_eq!(
+            plain_windows_path(Path::new(r"\\?\C:\Users\u\viberdb.exe")),
+            PathBuf::from(r"C:\Users\u\viberdb.exe")
+        );
+        assert_eq!(plain_windows_path(Path::new(r"\\?\UNC\host\share\x")), PathBuf::from(r"\\?\UNC\host\share\x"));
+        assert_eq!(plain_windows_path(Path::new("/usr/bin/x")), PathBuf::from("/usr/bin/x"));
+    }
 
     #[test]
     #[cfg(unix)]

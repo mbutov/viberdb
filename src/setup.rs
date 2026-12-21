@@ -40,7 +40,7 @@ pub fn in_path(dir: &Path) -> bool {
 /// The running binary, symlinks resolved: the file to replace on upgrade.
 pub fn current_exe() -> Result<PathBuf> {
     let exe = env::current_exe()?;
-    Ok(fs::canonicalize(&exe).unwrap_or(exe))
+    Ok(fs::canonicalize(&exe).map(|p| paths::plain_windows_path(&p)).unwrap_or(exe))
 }
 
 /// Writes `src` over `target` through a temporary file next to it, so the target is never half written.
@@ -69,7 +69,7 @@ pub struct Installed {
 /// Copies the binary `exe` into `dir` as `viberdb`.
 pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
     let target = dir.join(command_name());
-    if fs::canonicalize(&target).ok().as_deref() == Some(exe) {
+    if fs::canonicalize(&target).ok().map(|p| paths::plain_windows_path(&p)).as_deref() == Some(exe) {
         return Ok(Installed { path: target, already: true });
     }
     if target.symlink_metadata().is_ok_and(|m| m.is_dir()) {
