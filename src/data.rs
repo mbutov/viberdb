@@ -515,8 +515,9 @@ pub struct Attachments {
     hashed: RefCell<HashMap<PathBuf, Option<String>>>,
 }
 
+/// The file name of a stored path, also a Windows one (C:\\Users\\...\\file.jpg).
 fn basename(p: &str) -> &str {
-    p.rsplit('/').next().unwrap_or(p)
+    p.rsplit(['/', '\\']).next().unwrap_or(p)
 }
 
 /// Files under `dir` at any depth, skipping hidden files and directories.

@@ -4,6 +4,7 @@ mod data;
 mod db;
 mod decrypt;
 mod error;
+#[cfg(unix)]
 mod fetch;
 mod keys;
 mod net;
@@ -775,6 +776,11 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             }
             Ok(0)
         }
+        #[cfg(not(unix))]
+        Cmd::GetViber { .. } => {
+            fail("get-viber downloads the Linux package of Viber; install Viber Desktop from viber.com here")
+        }
+        #[cfg(unix)]
         Cmd::GetViber { force } => {
             let got = fetch::get_viber(*force)?;
             let state = if got.downloaded { "downloaded" } else { "up to date" };

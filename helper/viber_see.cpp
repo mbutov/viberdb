@@ -136,9 +136,11 @@ int main(int argc, char* argv[]) {
         return 2;
     }
     const bool doExport = !std::strcmp(argv[1], "export");
-    const QString src = QString::fromLocal8Bit(argv[2]);
 
     QCoreApplication app(argc, argv);
+    // the arguments as Unicode (on Windows argv is in the ANSI code page: a Cyrillic path would break)
+    const QStringList args = QCoreApplication::arguments();
+    const QString src = args.value(2);
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("see"));
         db.setDatabaseName(src);
@@ -154,7 +156,7 @@ int main(int argc, char* argv[]) {
         if (!doExport) {
             std::printf("ok %d\n", objects);
         } else {
-            const QString dst = QString::fromLocal8Bit(argv[3]);
+            const QString dst = args.value(3);
             const int rc = exportPlain(q, dst);
             if (rc)
                 return rc;

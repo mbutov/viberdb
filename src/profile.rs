@@ -1,9 +1,9 @@
 //! Locating a Viber Desktop profile (~/.ViberPC, ~/Library/Application Support/ViberPC or a copy) and its accounts.
 
 use std::env;
+#[cfg(unix)]
 use std::ffi::CStr;
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
@@ -121,10 +121,14 @@ impl Profile {
         if let Some(u) = &self.user {
             return u.clone();
         }
-        fs::metadata(&self.path)
-            .ok()
-            .and_then(|m| user_name(m.uid()))
-            .unwrap_or_else(|| env::var("USER").unwrap_or_default())
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            if let Some(name) = fs::metadata(&self.path).ok().and_then(|m| user_name(m.uid())) {
+                return name;
+            }
+        }
+        env::var(if cfg!(windows) { "USERNAME" } else { "USER" }).unwrap_or_default()
     }
 
     /// --machine-id (value or file), <profile>/machine-id of a copied profile, the id of this machine
@@ -207,6 +211,7 @@ fn is_true(v: &Value) -> bool {
 }
 
 /// The login name of a uid, None when the uid has no passwd entry.
+#[cfg(unix)]
 fn user_name(uid: u32) -> Option<String> {
     let mut buf = vec![0 as libc::c_char; 16384];
     let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
