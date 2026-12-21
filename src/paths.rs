@@ -7,7 +7,7 @@ pub fn home() -> PathBuf {
     env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/"))
 }
 
-/// `~` and `~/x` to the home directory, like os.path.expanduser.
+/// `~` and `~/x` to the home directory.
 pub fn expand_user(p: &str) -> PathBuf {
     if p == "~" {
         home()
@@ -18,7 +18,7 @@ pub fn expand_user(p: &str) -> PathBuf {
     }
 }
 
-/// Absolute and normalized without touching the file system, like os.path.abspath.
+/// Absolute and normalized (`.` and `..` resolved) without touching the file system.
 pub fn abspath(p: impl AsRef<Path>) -> PathBuf {
     let p = p.as_ref();
     let joined = if p.is_absolute() {

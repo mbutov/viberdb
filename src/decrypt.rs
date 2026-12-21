@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use crate::error::{Error, IoContext, Result, fail};
 use crate::keys;
-use crate::out::py_json;
+use crate::out::json_line;
 use crate::paths::{self, show};
 use crate::profile::{Account, Profile};
 
@@ -375,7 +375,7 @@ pub fn decrypt_in(
     meta.insert("created".into(), Value::from(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()));
     meta.insert("cached".into(), Value::Bool(false));
     if let Some(mp) = meta_path {
-        fs::write(&mp, py_json(&Value::Object(meta.clone()))).at(&mp)?;
+        fs::write(&mp, json_line(&Value::Object(meta.clone()))).at(&mp)?;
         fs::set_permissions(&mp, fs::Permissions::from_mode(0o600)).at(&mp)?;
     }
     Ok(Decrypted { path: out, meta })

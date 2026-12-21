@@ -64,7 +64,7 @@ fn search_and_messages_as_json_lines() {
     let lines: Vec<&str> = out.lines().collect();
     assert!(lines[0].starts_with("time\tts\tchat_id\tchat\toutgoing\tsender"));
     assert_eq!(lines.len(), 3);
-    assert!(lines[2].contains("\tTrue\tme\t"));
+    assert!(lines[2].contains("\ttrue\tme\t"));
 }
 
 #[test]
