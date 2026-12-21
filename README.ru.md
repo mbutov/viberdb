@@ -28,7 +28,7 @@ chmod +x viberdb
 
 ```bash
 ./viberdb install        # копирует себя в ~/.local/bin (или --dir КАТАЛОГ)
-viberdb upgrade          # последний релиз со сверкой sha256 (--version vX.Y.Z - другой)
+viberdb upgrade          # последний релиз со сверкой sha256 (--version X.Y.Z - другой)
 viberdb uninstall        # удаляет команду и ~/.cache/viberdb (--keep-cache - оставить кэш)
 ```
 

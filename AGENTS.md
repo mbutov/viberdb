@@ -126,10 +126,11 @@ Helper and releases:
   After changing `native/viber_see.cpp`: push a new tag, then put the asset
   url, its sha256 and the sha256 of the source into `native/prebuilt.json`;
   until then a changed source is built locally.
-* `.github/workflows/release.yml` - on a tag `vX.Y.Z` (the version in
+* `.github/workflows/release.yml` - on a tag `X.Y.Z` without a prefix (the version in
   `Cargo.toml`) builds the static musl binary, attests it and publishes it;
-  `viberdb upgrade` finds the newest `v*` release; `helper-N` releases are
-  published with `--latest=false`, so `releases/latest` is always a `v*`.
+  `viberdb upgrade` finds the newest version tag (the first Rust release was
+  still tagged `v0.3.0`); `helper-N` releases are published with
+  `--latest=false`, so `releases/latest` is always a viberdb release.
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
 
 Why the helper works this way:

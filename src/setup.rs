@@ -73,20 +73,29 @@ pub fn asset_name() -> Option<&'static str> {
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) { Some("viberdb-linux-x86_64") } else { None }
 }
 
+/// The numbers of a release tag: "0.4.0" (an old "v0.3.0" too); None for other tags such as helper-2.
 fn parse_version(tag: &str) -> Option<Vec<u64>> {
-    tag.trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect()
+    let nums: Option<Vec<u64>> = tag.strip_prefix('v').unwrap_or(tag).split('.').map(|p| p.parse().ok()).collect();
+    nums.filter(|n| !n.is_empty())
 }
 
-/// The newest published v* release (not a draft or a prerelease) that has `asset`.
-pub fn newest_tag(releases: &Value, asset: &str) -> Option<String> {
+/// The version of a release tag as printed by `--version`: "0.4.0".
+fn plain_version(tag: &str) -> &str {
+    tag.strip_prefix('v').unwrap_or(tag)
+}
+
+/// The release tag to install: the one of `wanted` (with or without "v"), else the newest;
+/// only published releases (not drafts or prereleases) with `asset` count.
+pub fn pick_tag(releases: &Value, asset: &str, wanted: Option<&str>) -> Option<String> {
+    let wanted = wanted.map(parse_version);
     releases
         .as_array()?
         .iter()
         .filter(|r| r["draft"] != Value::Bool(true) && r["prerelease"] != Value::Bool(true))
         .filter(|r| r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == asset)))
         .filter_map(|r| r["tag_name"].as_str())
-        .filter(|t| t.starts_with('v'))
         .filter_map(|t| parse_version(t).map(|v| (v, t.to_string())))
+        .filter(|(v, _)| wanted.as_ref().is_none_or(|w| w.as_ref() == Some(v)))
         .max()
         .map(|(_, t)| t)
 }
@@ -113,34 +122,23 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
             "no release binary for this machine; build it: cargo install --force --git https://github.com/{REPO}"
         ));
     };
-    let tag = match version.filter(|v| !v.is_empty()) {
-        Some(v) if v.starts_with('v') => v.to_string(),
-        Some(v) => format!("v{v}"),
-        None => {
-            let releases: Value = serde_json::from_str(&net::text(&format!(
-                "https://api.github.com/repos/{REPO}/releases?per_page=50"
-            ))?)?;
-            match newest_tag(&releases, asset) {
-                Some(t) => t,
-                None => return fail(format!("no viberdb release with {asset} found")),
-            }
-        }
+    let wanted = version.filter(|v| !v.is_empty());
+    let releases: Value =
+        serde_json::from_str(&net::text(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))?)?;
+    let Some(tag) = pick_tag(&releases, asset, wanted) else {
+        return fail(match wanted {
+            Some(w) => format!("no viberdb release {w} with {asset}"),
+            None => format!("no viberdb release with {asset} found"),
+        });
     };
-    let up = |changed| Upgraded {
-        path: exe.to_path_buf(),
-        from: VERSION.into(),
-        to: tag.trim_start_matches('v').into(),
-        changed,
-    };
+    let to = plain_version(&tag).to_string();
+    let up = |changed| Upgraded { path: exe.to_path_buf(), from: VERSION.into(), to: to.clone(), changed };
     let newer = parse_version(&tag) > parse_version(VERSION);
-    if !force && (tag.trim_start_matches('v') == VERSION || (version.is_none() && !newer)) {
+    if !force && (to == VERSION || (wanted.is_none() && !newer)) {
         return Ok(up(false));
     }
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
-    let sums = net::text(&format!("{base}/SHA256SUMS")).map_err(|e| match e.to_string().contains("status: 404") {
-        true => crate::error::Error::Msg(format!("no viberdb release {tag}")),
-        false => e,
-    })?;
+    let sums = net::text(&format!("{base}/SHA256SUMS"))?;
     let Some(want) = sum_of(&sums, asset) else {
         return fail(format!("no {asset} in SHA256SUMS of {tag}"));
     };
@@ -180,16 +178,21 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn newest_v_release_with_the_asset() {
+    fn release_tags() {
         let releases = json!([
             {"tag_name": "helper-3", "draft": false, "prerelease": false, "assets": [{"name": "viber_see-linux-x86_64"}]},
-            {"tag_name": "v0.10.0", "draft": false, "prerelease": true, "assets": [{"name": "viberdb-linux-x86_64"}]},
-            {"tag_name": "v0.9.1", "draft": false, "prerelease": false, "assets": [{"name": "viberdb-linux-x86_64"}]},
-            {"tag_name": "v0.10.1", "draft": false, "prerelease": false, "assets": []},
+            {"tag_name": "0.10.0", "draft": false, "prerelease": true, "assets": [{"name": "viberdb-linux-x86_64"}]},
+            {"tag_name": "0.9.1", "draft": false, "prerelease": false, "assets": [{"name": "viberdb-linux-x86_64"}]},
+            {"tag_name": "0.10.1", "draft": false, "prerelease": false, "assets": []},
             {"tag_name": "v0.3.0", "draft": false, "prerelease": false, "assets": [{"name": "viberdb-linux-x86_64"}]}
         ]);
-        assert_eq!(newest_tag(&releases, "viberdb-linux-x86_64").as_deref(), Some("v0.9.1"));
-        assert_eq!(newest_tag(&json!([]), "viberdb-linux-x86_64"), None);
+        let pick = |w| pick_tag(&releases, "viberdb-linux-x86_64", w);
+        assert_eq!(pick(None).as_deref(), Some("0.9.1"));
+        assert_eq!(pick(Some("0.3.0")).as_deref(), Some("v0.3.0"));
+        assert_eq!(pick(Some("v0.9.1")).as_deref(), Some("0.9.1"));
+        assert_eq!(pick(Some("0.10.1")), None);
+        assert_eq!(pick(Some("helper-3")), None);
+        assert_eq!(pick_tag(&json!([]), "viberdb-linux-x86_64", None), None);
     }
 
     #[test]
