@@ -20,7 +20,9 @@ if [ "$(uname -s)" = Darwin ]; then
     { echo "Qt 6 SDK not found (set QT_DIR or: aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives qtbase)" >&2; exit 1; }
   mkdir -p "$(dirname "$out")"
   rpath=${VIBERSEE_RPATH-$viber/Contents/Frameworks}
-  clang++ -std=c++17 -O2 -F"$qt/lib" \
+  # newer clang refuses the implicit __yield in qyieldcpu.h of Qt 6.10 on arm64: declare it
+  acle=; [ "$(uname -m)" = arm64 ] && acle="-include arm_acle.h"
+  clang++ -std=c++17 -O2 $acle -F"$qt/lib" \
     -I"$qt/lib/QtCore.framework/Headers" -I"$qt/lib/QtSql.framework/Headers" \
     -o "$out" "$here/viber_see.cpp" -framework QtCore -framework QtSql ${rpath:+-Wl,-rpath,"$rpath"}
   echo "$out"
