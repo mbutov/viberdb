@@ -10,6 +10,7 @@ import sys
 from viberdb import __version__
 from viberdb.data import Attachments, Data, parse_time
 from viberdb.decrypt import CACHE, DecryptError, decrypt, helper
+from viberdb.fetch import INSTALLED, default_viber_dir, downloaded_version, get_viber, has_driver
 from viberdb.profile import Profile, ProfileError
 
 
@@ -39,8 +40,18 @@ def open_data(a):
         return Data(a.plain), None, None, a.plain, {'source': a.plain, 'cached': True}
     prof = Profile(a.profile, a.machine_id, a.user, a.downloads)
     acc = prof.account(a.account)
-    path, meta = decrypt(prof, acc, viber_dir=a.viber_dir, explicit_key=a.key, refresh=a.refresh)
+    path, meta = decrypt(prof, acc, viber_dir=viber_dir(a), explicit_key=a.key, refresh=a.refresh)
     return Data(path, acc['id']), prof, acc, path, meta
+
+
+def viber_dir(a):
+    """--viber-dir / VIBER_DIR, else installed Viber, else the one from `viberdb get-viber`."""
+    d = a.viber_dir or default_viber_dir()
+    if not has_driver(d):
+        hint = ('install Viber Desktop or run `viberdb get-viber`' if d == INSTALLED and not a.viber_dir
+                else 'it is not a Viber installation')
+        raise DecryptError(f'no Viber SQLite driver in {d}: {hint}')
+    return d
 
 
 def time_args(a):
@@ -64,10 +75,11 @@ def fmt_message(m, with_chat, path=None):
 # --- commands -----------------------------------------------------------------------------
 def cmd_info(a):
     prof = Profile(a.profile, a.machine_id, a.user, a.downloads)
+    vdir = a.viber_dir or default_viber_dir()
     info = {'profile': prof.path, 'copy': prof.is_copy(), 'owner': prof.owner(),
             'machine_id_source': 'given' if a.machine_id else ('profile/machine-id' if prof.is_copy() else '/etc/machine-id'),
-            'downloads': prof.downloads_dirs(), 'viber_dir': a.viber_dir,
-            'viber_installed': os.path.isfile(os.path.join(a.viber_dir, 'plugins', 'sqldrivers', 'libqsqlite.so')),
+            'downloads': prof.downloads_dirs(), 'viber_dir': vdir, 'viber_found': has_driver(vdir),
+            'viber_downloaded': downloaded_version(vdir),
             'accounts': prof.accounts()}
     try:
         data, _, acc, path, meta = open_data(a)
@@ -96,7 +108,7 @@ def cmd_decrypt(a):
     prof = Profile(a.profile, a.machine_id, a.user, a.downloads)
     acc = prof.account(a.account)
     out = os.path.abspath(a.output) if a.output else None
-    path, meta = decrypt(prof, acc, out=out, viber_dir=a.viber_dir, explicit_key=a.key, refresh=True)
+    path, meta = decrypt(prof, acc, out=out, viber_dir=viber_dir(a), explicit_key=a.key, refresh=True)
     print(path)
     print(f"key scheme: {meta['key_scheme']}", file=sys.stderr)
     return 0
@@ -218,7 +230,16 @@ def cmd_sql(a):
 
 
 def cmd_build_helper(a):
-    print(helper(a.viber_dir, rebuild=True))
+    print(helper(viber_dir(a), rebuild=True))
+    return 0
+
+
+def cmd_get_viber(a):
+    d, version, downloaded = get_viber(force=a.force)
+    print(f"{d}\t{version}\t{'downloaded' if downloaded else 'up to date'}")
+    if has_driver(INSTALLED):
+        print(f'note: {INSTALLED} is installed and is used by default; pass --viber-dir {d} to use this one',
+              file=sys.stderr)
     return 0
 
 
@@ -234,8 +255,9 @@ def build_parser():
     g.add_argument('--key', metavar='HEX', help='raw hexkey, skips the key search')
     g.add_argument('--downloads', metavar='DIR', help='folder with files received in Viber '
                    '(default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)')
-    g.add_argument('--viber-dir', metavar='DIR', default=os.environ.get('VIBER_DIR', '/opt/viber'),
-                   help='Viber installation with Qt and the SEE SQLite driver (default /opt/viber)')
+    g.add_argument('--viber-dir', metavar='DIR', default=os.environ.get('VIBER_DIR'),
+                   help='Viber installation with Qt and the SEE SQLite driver (default /opt/viber, '
+                   'else the one from get-viber)')
     g.add_argument('--plain', metavar='FILE', help='use an already decrypted copy, no profile needed')
     g.add_argument('--refresh', action='store_true', help='decrypt again even if the cache is current')
     p.add_argument('--format', choices=('text', 'tsv', 'json'), default='text', help='output format (json = JSON Lines)')
@@ -283,6 +305,10 @@ def build_parser():
     s.set_defaults(fn=cmd_sql)
     s = sub.add_parser('build-helper', help='(re)build the native helper for --viber-dir')
     s.set_defaults(fn=cmd_build_helper)
+    s = sub.add_parser('get-viber', help='download the latest Viber .deb and unpack the libraries viberdb needs '
+                       f'into {os.path.join(CACHE, "viber")} (when Viber is not installed)')
+    s.add_argument('--force', action='store_true', help='download again even if the latest one is here')
+    s.set_defaults(fn=cmd_get_viber)
     return p
 
 
@@ -290,7 +316,7 @@ def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
         return a.fn(a)
-    except (ProfileError, DecryptError, LookupError, ValueError, sqlite3.Error) as e:
+    except (ProfileError, DecryptError, LookupError, ValueError, sqlite3.Error, OSError) as e:
         print(f'viberdb: {e}', file=sys.stderr)
         return 1
     except BrokenPipeError:

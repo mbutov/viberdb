@@ -13,10 +13,14 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 
 ## Что нужно
 
-* Linux с установленным Viber Desktop (`/opt/viber` или `--viber-dir`): его
-  `plugins/sqldrivers/libqsqlite.so` - единственный код, который может
-  расшифровать базу.
-  Проверено с Viber 27.3 и 29.7.
+* Драйвер SQLite из Viber Desktop (`plugins/sqldrivers/libqsqlite.so`) и
+  библиотеки Qt к нему: только этот код может расшифровать базу.
+  Либо Viber установлен (`/opt/viber` или `--viber-dir`), либо
+  `viberdb get-viber` скачивает последний `.deb` с CDN Viber (около 150 МБ)
+  и распаковывает только эти библиотеки (около 50 МБ) в
+  `~/.cache/viberdb/viber/`; сам `.deb` остаётся там же.
+  Установленный Viber используется в первую очередь.
+  Проверено с Viber 27.3 и 29.7; драйвер 29.7 открывает и базы 27.3.
 * Python 3.9 или новее, только стандартная библиотека.
 * `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`, Debian/Ubuntu
   `qt6-base-dev`) для небольшой вспомогательной программы.
@@ -25,6 +29,7 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 ## Как пользоваться
 
 ```bash
+bin/viberdb get-viber                     # только если Viber не установлен
 bin/viberdb info                          # профиль, аккаунт, схема ключа
 bin/viberdb chats --limit 20              # чаты, сначала новые
 bin/viberdb messages "Семья" --last 50
@@ -57,8 +62,8 @@ bin/viberdb decrypt -o viber-plain.db     # обычная копия SQLite д�
   Ключ зависит от `/etc/machine-id` машины, на которой Viber записал базу,
   поэтому положите этот файл в копию как `КАТАЛОГ/machine-id` или передайте
   `--machine-id`.
-  На машине, где запускается `viberdb`, Viber всё равно должен быть
-  установлен.
+  На машине, где запускается `viberdb`, Viber должен быть установлен или
+  скачан командой `viberdb get-viber`.
 
 Что скопировать с другой машины:
 
@@ -86,6 +91,9 @@ rsync -a host:.ViberPC/<phone>/Thumbnails/ copy/<phone>/Thumbnails/
 * `AGENTS.md` - как агентам пользоваться утилитой и менять её.
 * `docs/keys.md` - как вычисляется ключ.
 * `docs/schema.md` - таблицы и коды базы Viber.
+
+Библиотеки Viber скачиваются с CDN Viber на машине пользователя; в
+репозитории их нет, и они не распространяются.
 
 ## Лицензия
 

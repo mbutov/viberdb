@@ -13,10 +13,15 @@ The live database of a running Viber is never opened or modified.
 
 ## Requirements
 
-* Linux with Viber Desktop installed (`/opt/viber`, or `--viber-dir`): its
-  `plugins/sqldrivers/libqsqlite.so` is the only code that can decrypt the
-  database.
-  Checked with Viber 27.3 and 29.7.
+* The SQLite driver of Viber Desktop (`plugins/sqldrivers/libqsqlite.so`)
+  and its Qt libraries: it is the only code that can decrypt the database.
+  Either Viber is installed (`/opt/viber`, or `--viber-dir`), or
+  `viberdb get-viber` downloads the latest `.deb` from the Viber CDN (about
+  150 MB) and unpacks only these libraries (about 50 MB) into
+  `~/.cache/viberdb/viber/`, keeping the `.deb` there.
+  An installed Viber is used first.
+  Checked with Viber 27.3 and 29.7; the driver of 29.7 also opens databases
+  of 27.3.
 * Python 3.9 or newer, standard library only.
 * `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`) for the small native helper.
@@ -25,6 +30,7 @@ The live database of a running Viber is never opened or modified.
 ## Usage
 
 ```bash
+bin/viberdb get-viber                     # only when Viber is not installed
 bin/viberdb info                          # profile, account, key scheme
 bin/viberdb chats --limit 20              # chats, newest first
 bin/viberdb messages "Family" --last 50
@@ -56,7 +62,8 @@ It can be linked into the `PATH`: `ln -s "$PWD/bin/viberdb" ~/.local/bin/`.
   The key depends on `/etc/machine-id` of the machine where Viber wrote the
   database, so copy that file into the copy as `DIR/machine-id`, or pass
   `--machine-id`.
-  Viber must still be installed on the machine where `viberdb` runs.
+  On the machine where `viberdb` runs, Viber must be installed or fetched
+  with `viberdb get-viber`.
 
 What to copy from the other machine:
 
@@ -82,6 +89,9 @@ refreshed only when `viber.db` changes; delete it when it is not needed.
 * `AGENTS.md` - how coding agents should use and change the tool.
 * `docs/keys.md` - how the key is derived.
 * `docs/schema.md` - tables and codes of the Viber database.
+
+The Viber libraries are downloaded from the Viber CDN on the user's machine;
+they are not part of this repository and are not redistributed.
 
 ## License
 

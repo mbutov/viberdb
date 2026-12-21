@@ -10,6 +10,11 @@ SQLite SEE and only the driver shipped with Viber can open it.
 ## Running
 
 * `bin/viberdb <command>` from this directory; no installation step.
+* Viber's SQLite driver is taken from `/opt/viber`; without an installed
+  Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
+  unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
+  (`current` points to the latest; `--force` downloads again).
+  Do not download it when `/opt/viber` exists.
 * First run builds `native/viber_see` into `~/.cache/viberdb/bin/` (needs
   `g++` and Qt 6 headers) and decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
@@ -35,6 +40,8 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
 * `decrypt [-o FILE]` - write a plain SQLite copy for other tools.
 * `build-helper` - rebuild the native helper (after a Viber update).
+* `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
+  installed; prints the directory, the version and whether it downloaded.
 
 `CHAT` is an id (from `chats`), an exact name, a unique part of a name, or the
 phone number of the other person in a direct chat.
@@ -83,6 +90,9 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 * `native/viber_see.cpp` - Qt program: `check` a key or `export` all tables
   and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
 * `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath.
+* `viberdb/fetch.py` - `get-viber`: the `.deb` (ar, control and data tars)
+  is read with the standard library, only the driver and the Qt libraries are
+  written, `ldd` checks that nothing is missing.
 
 Why the helper works this way:
 
