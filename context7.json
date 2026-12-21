@@ -15,7 +15,8 @@
     "LICENSE"
   ],
   "rules": [
-    "This is a command line tool: run bin/viberdb <command> from the checkout, there is no PyPI package and no installation step; the Python modules inside are internal, not a public API. Needs Linux with Viber Desktop installed, Python 3.9+, g++ and Qt 6 headers; the first run builds a small native helper and decrypts a copy of the database into ~/.cache/viberdb/.",
+    "This is a command line tool: run bin/viberdb <command> from the checkout, there is no PyPI package and no installation step; the Python modules inside are internal, not a public API.",
+    "Needs Linux with Viber Desktop installed, Python 3.9+, g++ and Qt 6 headers; the first run builds a small native helper and decrypts a copy of the database into ~/.cache/viberdb/.",
     "Do not open ~/.ViberPC/<phone>/viber.db with sqlite3: it is encrypted with SQLite SEE. Use viberdb commands, viberdb sql \"QUERY\" for read-only SQL, or viberdb decrypt -o FILE for a plain SQLite copy.",
     "Start with viberdb info when something fails; after a Viber update run viberdb build-helper. --refresh forces a new decrypted copy.",
     "Parse --format json (JSON Lines) or --format tsv, not the text output. Data goes to stdout, diagnostics to stderr, exit code 1 on errors.",
