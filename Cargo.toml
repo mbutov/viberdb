@@ -1,0 +1,27 @@
+[package]
+name = "viberdb"
+version = "0.2.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Read-only access to the Viber Desktop database"
+license = "MIT"
+repository = "https://github.com/mbutov/viberdb"
+
+[dependencies]
+base64 = "0.23.1"
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+clap = { version = "4.6.10", features = ["derive"] }
+libc = "0.2.192"
+md-5 = "0.11.0"
+rusqlite = { version = "0.44.0", features = ["bundled", "functions"] }
+serde = "1.0.230"
+serde_json = { version = "1.0.157", features = ["preserve_order"] }
+sha1 = "0.11.0"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+ureq = "3.6.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -86,6 +86,21 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 
 ## Code
 
+The Python package is being replaced by a Rust program (issue #28), stage by
+stage; until the switch both live here and print the same output.
+
+* Rust: `src/` (`cargo build`, `cargo test`), the same commands and modules
+  as the Python package (`profile`, `keys`, `decrypt`, `data`, `out`,
+  `main`); `get-viber` is not ported yet.
+  The binary carries `native/viber_see.cpp`, `native/build.sh` and
+  `native/prebuilt.json` inside, so it needs no checkout; a local helper
+  build is marked with the sha256 of its source
+  (`viber_see.source-sha256`).
+  It shares the cache with the Python version.
+* Output must stay byte for byte the same as the Python version: JSON with
+  `", "` and `": "` separators, TSV quoted like Python's `csv`, `True` and
+  `False` in TSV and text.
+
 * `viberdb/profile.py` - profile directory, accounts in `config.db`
   (unencrypted), machine-id, owner, downloads folders.
 * `viberdb/keys.py` - key candidates, see `docs/keys.md`.
@@ -117,6 +132,7 @@ Why the helper works this way:
   that those libraries do not have.
 
 Checks: `python3 -m unittest discover -s tests -t .` (the smoke test runs only
-where a Viber profile exists).
+where a Viber profile exists) and `cargo test`; `cargo clippy --all-targets`
+and `cargo fmt --check` clean.
 Style: standard library only, Python 3.9+, small functions, English
 comments and docs.
