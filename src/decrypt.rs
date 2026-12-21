@@ -1,4 +1,4 @@
-//! Snapshot of viber.db, key selection and export into a plain SQLite file via native/viber_see.
+//! Snapshot of viber.db, key selection and export into a plain SQLite file via helper/viber_see.
 
 use std::env;
 use std::fs::{self, DirBuilder, File};
@@ -21,10 +21,10 @@ use crate::platform;
 use crate::profile::{Account, Profile};
 
 /// The helper source and its build script travel inside the binary, so a local build needs no checkout.
-const SRC: &[u8] = include_bytes!("../native/viber_see.cpp");
-const BUILD_SH: &[u8] = include_bytes!("../native/build.sh");
+const SRC: &[u8] = include_bytes!("../helper/viber_see.cpp");
+const BUILD_SH: &[u8] = include_bytes!("../helper/build.sh");
 /// The viber_see built by .github/workflows/helper.yml from this very source and published as a release asset.
-const PREBUILT: &str = include_str!("../native/prebuilt.json");
+const PREBUILT: &str = include_str!("../helper/prebuilt.json");
 
 const SNAPSHOT_TRIES: u32 = 5;
 
@@ -86,7 +86,7 @@ fn prebuilt() -> Option<PathBuf> {
     Some(exe)
 }
 
-/// viber_see built here from the embedded native/ sources (needs g++ and Qt 6 headers).
+/// viber_see built here from the embedded helper/ sources (needs g++ and Qt 6 headers).
 pub fn build(viber_dir: &Path) -> Result<PathBuf> {
     let exe = paths::cache().join("bin").join(bin_tag(viber_dir)).join("viber_see");
     let src = tempfile::Builder::new().prefix("viberdb-build-").tempdir()?;
@@ -97,10 +97,10 @@ pub fn build(viber_dir: &Path) -> Result<PathBuf> {
         .arg(viber_dir)
         .arg(&exe)
         .output()
-        .map_err(|e| Error::Msg(format!("cannot build the native helper: bash: {e}")))?;
+        .map_err(|e| Error::Msg(format!("cannot build the helper: bash: {e}")))?;
     if !r.status.success() {
         let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
-        return fail(format!("cannot build the native helper:\n{}", String::from_utf8_lossy(err).trim()));
+        return fail(format!("cannot build the helper:\n{}", String::from_utf8_lossy(err).trim()));
     }
     fs::write(source_mark(&exe), sha256_hex(SRC))?;
     Ok(exe)

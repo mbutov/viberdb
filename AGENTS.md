@@ -22,8 +22,8 @@ SQLite SEE and only the driver shipped with Viber can open it.
   again; without network the existing copy is used).
   Do not download it when `/opt/viber` exists.
 * First run downloads the released `viber_see` (sha256 in
-  `native/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
-  `native/viber_see.cpp` when that is not possible (needs `g++` and Qt 6
+  `helper/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
+  `helper/viber_see.cpp` when that is not possible (needs `g++` and Qt 6
   headers; on macOS clang and a Qt 6 SDK), and decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
   or its WAL changes (`--refresh` forces a new copy).
@@ -52,7 +52,7 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `decrypt [-o FILE]` - write a plain SQLite copy for other tools; later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
-* `build-helper` - build the native helper locally; a local build is used
+* `build-helper` - build the helper locally; a local build is used
   instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
   installed; prints the directory, the version and whether it downloaded.
@@ -111,8 +111,8 @@ Rust, `src/`:
 * `keys.rs` - key candidates, see `docs/keys.md`.
 * `decrypt.rs` - the helper (local build, prebuilt download, build), snapshot,
   key search, export, cache.
-  The binary carries `native/viber_see.cpp`, `native/build.sh` and
-  `native/prebuilt.json`, so it needs no checkout; a local helper build is
+  The binary carries `helper/viber_see.cpp`, `helper/build.sh` and
+  `helper/prebuilt.json`, so it needs no checkout; a local helper build is
   marked with the sha256 of its source (`viber_see.source-sha256`) and used
   only while it matches.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`.
@@ -126,24 +126,24 @@ Rust, `src/`:
 
 Helper and releases:
 
-* `native/viber_see.cpp` - Qt program: `check` a key or `export` the whole
+* `helper/viber_see.cpp` - Qt program: `check` a key or `export` the whole
   database to a plain file (tables with their original definitions and
   data, `sqlite_sequence`, indexes, views, triggers); the key comes in
   `VIBER_HEXKEY`.
-* `native/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
+* `helper/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
   (`VIBERSEE_RPATH=` - without, as in the release); macOS: against a Qt SDK
   (`QT_DIR`, Qt 6.10 - the oldest among Viber 27 and 29, Qt is backward
   compatible) with an rpath to the frameworks of `Viber.app`.
-* `native/prebuilt.json` - per platform the url and sha256 of the released
+* `helper/prebuilt.json` - per platform the url and sha256 of the released
   helper, and the sha256 of the source it was built from.
 * `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
   `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
 * `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see`
   for every platform (Linux on the oldest supported Ubuntu, macOS on
   `macos-latest` (arm64) with the Qt SDK from aqt), attests the files and publishes them
-  as one release. After changing `native/viber_see.cpp`: push a new tag, then
+  as one release. After changing `helper/viber_see.cpp`: push a new tag, then
   put the urls, the sha256 and the sha256 of the source into
-  `native/prebuilt.json`; until then a changed source is built locally.
+  `helper/prebuilt.json`; until then a changed source is built locally.
 * `.github/workflows/release.yml` - on a tag `X.Y.Z` without a prefix (the version in
   `Cargo.toml`) builds the static musl binary for Linux and the macOS binary,
   attests them and publishes them as one release;

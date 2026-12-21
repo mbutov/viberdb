@@ -1,4 +1,4 @@
-native/build/
+helper/build/
 *.db
 *.db-wal
 *.db-shm

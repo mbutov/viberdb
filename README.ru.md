@@ -56,12 +56,12 @@ macOS установите Viber Desktop в `/Applications`.
   а небольшая вспомогательная программа `viber_see` (она загружает драйвер
   Viber) скачивается при первом запуске из
   [релизов](https://github.com/mbutov/viberdb/releases) этого репозитория и
-  сверяется с sha256 из `native/prebuilt.json`.
+  сверяется с sha256 из `helper/prebuilt.json`.
   Оба собирают workflow `.github/workflows/release.yml` и `helper.yml` и
   подписывают происхождение сборки
   (`gh attestation verify <файл> --repo mbutov/viberdb`).
 * Только если скачать нельзя, на другой архитектуре или после изменения
-  `native/viber_see.cpp` вспомогательная программа собирается на месте: для
+  `helper/viber_see.cpp` вспомогательная программа собирается на месте: для
   этого нужны `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`); на macOS - clang (Command Line Tools) и Qt 6
   SDK (`aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives
