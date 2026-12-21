@@ -325,28 +325,31 @@ pub fn decrypt_in(
 ) -> Result<Decrypted> {
     let Job { profile, account, viber_dir, explicit_key } = *job;
     private_cache(cache)?;
+    let mut lock = None;
     let (out, meta_path) = match out {
         Some(o) => (o, None),
         None => {
             let o = cache.join(format!("{}.db", account.id));
             let meta_path = with_suffix(&o, ".json");
-            if !refresh && o.exists() {
-                if let Some(mut meta) = load_meta(&meta_path) {
-                    let same_source = meta.get("source").and_then(Value::as_str) == Some(&show(&account.db));
-                    if same_source && meta.get("state") == Some(&source_state(&account.db)) {
-                        meta.insert("cached".into(), Value::Bool(true));
-                        return Ok(Decrypted { path: o, meta });
-                    }
-                }
+            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account) {
+                return Ok(d);
+            }
+            // one export per account at a time; a run that waited takes the copy the other one made
+            lock = Some(lock_account(cache, &account.id)?);
+            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account) {
+                return Ok(d);
             }
             (o, Some(meta_path))
         }
     };
     let exe = exe()?;
-    let part = with_suffix(&out, ".part");
-    remove_db(&part);
+    // a file of its own next to the result (0600 from the start), renamed over it when complete;
+    // dropped (deleted) on any error, so a partial plain copy of the history does not stay on disk
+    let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?.into_temp_path();
     let made = (|| -> Result<(Value, &'static str)> {
-        let tmp = tempfile::Builder::new().prefix("viberdb-").tempdir()?;
+        // the snapshot goes into the private cache, not into $TMPDIR (often a tmpfs: the whole database in memory)
+        let tmp = tempfile::Builder::new().prefix(".snapshot-").tempdir_in(cache)?;
         let (snap, state) = snapshot(&account.db, tmp.path())?;
         let (scheme, k) = find_key(&exe, viber_dir, &snap, profile, account, explicit_key)?;
         let r = run_helper(&exe, viber_dir, &[Path::new("export"), &snap, &part], &k)?;
@@ -356,16 +359,18 @@ pub fn decrypt_in(
         }
         add_indexes(&part)?;
         paths::chmod(&part, 0o600).at(&part)?;
-        fs::rename(&part, &out).at(&out)?;
         Ok((state, scheme))
     })();
+    let journal = with_suffix(&part, "-journal");
     let (state, scheme) = match made {
         Ok(v) => v,
         Err(e) => {
-            remove_db(&part); // a partial plain copy of the history must not stay on disk
+            remove_db(&journal);
             return Err(e);
         }
     };
+    part.persist(&out).map_err(|e| e.error).at(&out)?;
+    remove_db(&journal);
     let mut meta = Map::new();
     meta.insert("source".into(), Value::from(show(&account.db)));
     meta.insert("account".into(), Value::from(account.id.clone()));
@@ -377,7 +382,60 @@ pub fn decrypt_in(
         fs::write(&mp, json_line(&Value::Object(meta.clone()))).at(&mp)?;
         paths::chmod(&mp, 0o600).at(&mp)?;
     }
+    drop(lock);
     Ok(Decrypted { path: out, meta })
+}
+
+/// The cached copy of the account when it is current: same source, same state of viber.db and its WAL.
+fn cached_copy(copy: &Path, meta_path: &Path, account: &Account) -> Option<Decrypted> {
+    if !copy.exists() {
+        return None;
+    }
+    let mut meta = load_meta(meta_path)?;
+    let same_source = meta.get("source").and_then(Value::as_str) == Some(&show(&account.db));
+    if !same_source || meta.get("state") != Some(&source_state(&account.db)) {
+        return None;
+    }
+    meta.insert("cached".into(), Value::Bool(true));
+    Some(Decrypted { path: copy.to_path_buf(), meta })
+}
+
+/// An exclusive lock on <cache>/<account>.lock, held while the returned file is open.
+fn lock_account(cache: &Path, id: &str) -> Result<File> {
+    let p = cache.join(format!("{id}.lock"));
+    let f = File::options().create(true).truncate(false).write(true).open(&p).at(&p)?;
+    f.lock().at(&p)?;
+    Ok(f)
+}
+
+const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+
+fn is_sqlite(p: &Path) -> bool {
+    let mut head = [0u8; 16];
+    File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == SQLITE_MAGIC
+}
+
+/// Refuses an output file of `decrypt -o` inside the Viber profile (the encrypted viber.db is there),
+/// a directory, and an existing file that is not an SQLite database (unless `force`).
+pub fn check_output(profile: &Profile, out: &Path, force: bool) -> Result<()> {
+    // the existing directory of the target resolved, the file name kept: symlinks and .. do not hide it
+    let parent = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let real_dir = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+    let real_profile = fs::canonicalize(&profile.path).unwrap_or_else(|_| profile.path.clone());
+    if real_dir.starts_with(&real_profile) {
+        return fail(format!(
+            "{} is inside the Viber profile {}: viberdb never writes there; choose another file",
+            out.display(),
+            profile.path.display()
+        ));
+    }
+    if out.is_dir() {
+        return fail(format!("{} is a directory", out.display()));
+    }
+    if out.exists() && !force && !is_sqlite(out) {
+        return fail(format!("{} exists and is not an SQLite database; pass --force to replace it", out.display()));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -492,7 +550,7 @@ mod tests {
                 .execute_batch("create table Events(EventID INT, ChatID INT, TimeStamp INT)")
                 .unwrap();
             let script = format!(
-                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) echo x >> '{log}'; cp '{plain}' \"$3\"\n    \
+                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
                  if [ -e '{fail}' ]; then echo 'viber_see: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
                 log = dir.path().join("exports.log").display(),
                 plain = plain.display(),
@@ -562,6 +620,51 @@ mod tests {
         write(&f.cache().join("375000000001.db.json"), "{broken");
         assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
         assert_eq!(f.exports(), 2);
+    }
+
+    #[cfg(unix)] // a shell script stands for the helper
+    #[test]
+    fn parallel_runs_share_one_export() {
+        let f = Fake::new();
+        let results: Vec<Result<Decrypted>> = std::thread::scope(|s| {
+            let runs: Vec<_> = (0..3).map(|_| s.spawn(|| f.run(None, false))).collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        assert!(
+            results.iter().all(Result::is_ok),
+            "{:?}",
+            results.iter().filter_map(|r| r.as_ref().err()).collect::<Vec<_>>()
+        );
+        assert_eq!(f.exports(), 1, "the runs that waited took the fresh copy");
+        let leftovers: Vec<_> = fs::read_dir(f.cache()).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(leftovers.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{leftovers:?}");
+    }
+
+    #[test]
+    fn output_never_inside_the_profile_nor_over_other_files() {
+        let d = tempfile::tempdir().unwrap();
+        let prof_dir = d.path().join("profile");
+        fs::create_dir_all(prof_dir.join("375000000001")).unwrap();
+        rusqlite::Connection::open(prof_dir.join("config.db"))
+            .unwrap()
+            .execute_batch("create table Accounts(ID TEXT, NickName TEXT, TimeStamp INT, IsDefault INT)")
+            .unwrap();
+        let profile = Profile::new(Some(prof_dir.to_str().unwrap()), Some("0"), None, None).unwrap();
+        let inside = prof_dir.join("375000000001").join("viber.db");
+        write(&inside, "encrypted");
+        assert!(check_output(&profile, &inside, true).unwrap_err().to_string().contains("inside the Viber profile"));
+        let sneaky = d.path().join("elsewhere").join("..").join("profile").join("plain.db");
+        fs::create_dir(d.path().join("elsewhere")).unwrap();
+        assert!(check_output(&profile, &sneaky, true).is_err(), ".. does not hide the profile");
+        let notes = d.path().join("notes.txt");
+        write(&notes, "my notes");
+        assert!(check_output(&profile, &notes, false).unwrap_err().to_string().contains("--force"));
+        assert!(check_output(&profile, &notes, true).is_ok());
+        let old_copy = d.path().join("old.db");
+        rusqlite::Connection::open(&old_copy).unwrap().execute_batch("create table t(a)").unwrap();
+        assert!(check_output(&profile, &old_copy, false).is_ok(), "an earlier copy is replaced");
+        assert!(check_output(&profile, &d.path().join("new.db"), false).is_ok());
+        assert!(check_output(&profile, d.path(), true).is_err(), "a directory");
     }
 
     #[cfg(unix)] // a shell script stands for the helper

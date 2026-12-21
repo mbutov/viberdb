@@ -93,9 +93,12 @@ enum Cmd {
     Info,
     /// write a plain SQLite copy of viber.db
     Decrypt {
-        /// output file (default: cache in ~/.cache/viberdb)
+        /// output file (default: cache in ~/.cache/viberdb); never inside the Viber profile
         #[arg(short, long, value_name = "FILE")]
         output: Option<String>,
+        /// replace an existing output file that is not an SQLite database
+        #[arg(long)]
+        force: bool,
     },
     /// list chats, newest first
     Chats {
@@ -378,12 +381,15 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     Ok(m)
 }
 
-fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>) -> Result<u8> {
+fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> Result<u8> {
     let s = &a.src;
     let key = s.key()?;
     let prof = s.profile()?;
     let acc = prof.account(s.account.as_deref())?;
     let target = output.as_deref().map(abspath);
+    if let Some(t) = &target {
+        decrypt::check_output(&prof, t, force)?;
+    }
     let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true)?;
     out.line(&show(&d.path))?;
     out.flush()?;
@@ -415,10 +421,11 @@ fn cmd_chats(
     let o = a.src.open()?;
     let mut n = 0;
     for c in o.data.chats()? {
-        if let Some(g) = grep.as_deref().filter(|g| !g.is_empty()) {
-            if !c.name.to_lowercase().contains(&g.to_lowercase()) && !c.phones.iter().any(|p| p.contains(g)) {
-                continue;
-            }
+        if let Some(g) = grep.as_deref().filter(|g| !g.is_empty())
+            && !c.name.to_lowercase().contains(&g.to_lowercase())
+            && !c.phones.iter().any(|p| p.contains(g))
+        {
+            continue;
         }
         let want = match kind {
             Some(Kind::Group) => "group",
@@ -453,10 +460,11 @@ fn cmd_contacts(a: &Cli, out: &mut Out, grep: &Option<String>) -> Result<u8> {
     let mut contacts = o.data.contacts.clone();
     contacts.sort_by_key(|c| c.name.to_lowercase());
     for c in contacts {
-        if let Some(g) = grep.as_deref().filter(|g| !g.is_empty()) {
-            if !c.name.to_lowercase().contains(&g.to_lowercase()) && !c.phone.contains(g) {
-                continue;
-            }
+        if let Some(g) = grep.as_deref().filter(|g| !g.is_empty())
+            && !c.name.to_lowercase().contains(&g.to_lowercase())
+            && !c.phone.contains(g)
+        {
+            continue;
         }
         if c.name.is_empty() && c.phone.is_empty() {
             continue;
@@ -729,7 +737,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
     };
     match cmd {
         Cmd::Info => cmd_info(a, out),
-        Cmd::Decrypt { output } => cmd_decrypt(a, out, output),
+        Cmd::Decrypt { output, force } => cmd_decrypt(a, out, output, *force),
         Cmd::Chats { grep, kind, all, limit } => cmd_chats(a, out, grep, *kind, *all, *limit),
         Cmd::Contacts { grep } => cmd_contacts(a, out, grep),
         Cmd::Messages { chat, since, until, last, reactions, files } => {
