@@ -1,6 +1,6 @@
 //! Candidate keys of the SEE-encrypted viber.db.
 //!
-//! Two schemes are known (see docs/keys.md):
+//! Two schemes are known (see docs/en/keys.md):
 //! * machine-id - SHA-256 over SHA-1 digests of /etc/machine-id and Accounts.TimeStamp
 //!   from config.db; used by current Viber builds (27.x and later);
 //! * username - hex of "aes128:" + reversed OS user name; used by older builds.

@@ -1,0 +1,67 @@
+# Documentation site, Russian: https://mbutov.github.io/viberdb/ru/
+# Build: uv run --no-project --with zensical==0.1.5 zensical build --strict -f zensical.ru.toml
+# (.github/workflows/site.yml builds both languages, the release at the root and master under /dev/)
+
+[project]
+site_name = "viberdb"
+site_description = "Доступ только на чтение к локальной истории Viber Desktop на Linux, macOS и Windows: чаты, сообщения, контакты и файлы текстом, TSV или JSON Lines, для людей и ИИ-агентов"
+site_author = "Maxim Butov"
+site_url = "https://mbutov.github.io/viberdb/ru/"
+copyright = "Copyright &copy; 2026 <a href=\"https://mbutov.github.io/\">Maxim Butov</a>, MIT License"
+repo_url = "https://github.com/mbutov/viberdb"
+repo_name = "mbutov/viberdb"
+edit_uri = "edit/master/docs/ru/"
+docs_dir = "docs/ru"
+site_dir = "local/site/ru"
+nav = [{ "Главная" = "index.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }]
+
+[project.extra]
+# the language selector; the workflow rewrites https://mbutov.github.io/viberdb/ for the /dev/ build
+alternate = [
+  { name = "English", link = "https://mbutov.github.io/viberdb/", lang = "en" },
+  { name = "Русский", link = "https://mbutov.github.io/viberdb/ru/", lang = "ru" },
+]
+
+[project.theme]
+language = "ru"
+features = [
+  "content.action.edit",
+  "content.code.copy",
+  "content.tabs.link",
+  "navigation.top",
+  "search.highlight",
+  "toc.integrate",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Светлая тема"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+toggle.icon = "lucide/sun"
+toggle.name = "Тёмная тема"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+toggle.icon = "lucide/moon"
+toggle.name = "Как в системе"
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+toc.toc_depth = 3
+# anchors from Cyrillic headings: #установка, not #_2
+toc.slugify.object = "pymdownx.slugs.slugify"
+toc.slugify.kwds.case = "lower"
+pymdownx.highlight = {}
+pymdownx.superfences = {}
+# tabs: Linux / macOS / Windows
+pymdownx.tabbed.alternate_style = true
+pymdownx.magiclink = {}

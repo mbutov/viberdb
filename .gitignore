@@ -4,3 +4,4 @@ helper/build/
 *.db-shm
 .idea/
 /target
+/local/

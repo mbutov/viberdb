@@ -27,3 +27,52 @@ fn llms_txt_and_agents_md_name_every_command() {
         }
     }
 }
+
+/// The levels of the headings of a Markdown file, code blocks skipped.
+fn heading_levels(text: &str) -> Vec<usize> {
+    let mut in_code = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let t = line.trim_start();
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if !in_code && line.starts_with('#') {
+            out.push(line.chars().take_while(|c| *c == '#').count());
+        }
+    }
+    out
+}
+
+fn pages(lang: &str) -> Vec<String> {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join(lang);
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
+        .filter(|n| n.ends_with(".md"))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn the_site_has_the_same_pages_and_headings_in_both_languages() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    let (en, ru) = (pages("en"), pages("ru"));
+    assert_eq!(en, ru, "docs/en and docs/ru have different pages");
+    for page in &en {
+        let read = |lang: &str| std::fs::read_to_string(root.join(lang).join(page)).unwrap();
+        assert_eq!(
+            heading_levels(&read("en")),
+            heading_levels(&read("ru")),
+            "headings of {page} differ between en and ru"
+        );
+    }
+    for lang in ["en", "ru"] {
+        let index = std::fs::read_to_string(root.join(lang).join("index.md")).unwrap();
+        for c in commands() {
+            assert!(index.contains(&format!("`{c}")), "docs/{lang}/index.md does not mention the command {c}");
+        }
+    }
+}

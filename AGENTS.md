@@ -81,7 +81,7 @@ JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 contact (text is name and phone), file, pin, deleted, service, call, reaction
 (with `--reactions`; text names the token of the liked message),
 `typeN` for unknown codes, or `unknown` when the message has no type.
-Codes and table layout: `docs/schema.md`.
+Codes and table layout: `docs/en/schema.md`.
 
 ## Attachments
 
@@ -116,7 +116,7 @@ Rust, `src/`:
   `cfg(unix)`; on Windows the files of the user are private by their ACL.
 * `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
   machine-id, owner, downloads folders.
-* `keys.rs` - key candidates, see `docs/keys.md`.
+* `keys.rs` - key candidates, see `docs/en/keys.md`.
 * `decrypt.rs` - the helper (local build, prebuilt download, build), snapshot,
   key search, export, cache.
   The binary carries `helper/viber_see.cpp`, `helper/build.sh` and
@@ -179,9 +179,15 @@ Why the helper works this way:
   the Qt libraries inside Viber; without it the helper needs a Qt version tag
   that those libraries do not have.
 
+Documentation for people is the site https://mbutov.github.io/viberdb/
+(`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
+`.github/workflows/site.yml`: the newest release at the root, master under
+`/dev/`, Russian under `/ru/`). Change both languages in the same PR: the
+pages and their headings must match (`tests/docs.rs`).
 `llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
 short version of this file for agents outside the repository; keep both in
-step (`tests/docs.rs` checks that they name every command).
+step (`tests/docs.rs` checks that they name every command). README and
+README.ru are short and point to the site.
 
 Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
 nothing where there is none), `cargo clippy --all-targets -- -D warnings` and

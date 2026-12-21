@@ -1,0 +1,85 @@
+# The documentation site https://mbutov.github.io/viberdb/ (Zensical): English at the root, Russian under
+# /ru/; the newest release at the root, master under /dev/ (both languages); llms.txt and llms-full.txt.
+# A pull request that changes the site only builds it (strict); master and releases publish it.
+name: site
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths: ['docs/**', 'zensical.*.toml', 'llms.txt', '.github/workflows/site.yml']
+  # a release is created with the workflow token, whose events start no workflows: follow the run instead
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # release tags
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.15"
+
+      - name: Build - the release at the root, master under /dev/
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          URL=https://mbutov.github.io/viberdb/
+          # $1 - source tree, $2 - base address, $3 - output directory
+          build() {
+            for lang in en ru; do
+              sub=$([ "$lang" = en ] || echo "$lang/")
+              sed -e "s|https://mbutov.github.io/viberdb/|$2|g" -e "s|^site_dir = .*|site_dir = \"local/out/$lang\"|" \
+                "$1/zensical.$lang.toml" > "$1/zensical.ci.$lang.toml"
+              (cd "$1" && uv run --no-project --with zensical==0.1.5 zensical build --strict -f "zensical.ci.$lang.toml")
+              mkdir -p "$3/$sub"
+              cp -r "$1/local/out/$lang/." "$3/$sub"
+            done
+            cp "$1/llms.txt" "$3/"
+            # for agents: the English documentation in one file
+            for f in index changes keys schema; do cat "$1/docs/en/$f.md"; echo; done > "$3/llms-full.txt"
+          }
+          # the newest published release X.Y.Z that already has the site; until there is one, master is the root
+          TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \
+            --json tagName -q '.[].tagName' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          if [ -n "$TAG" ] && git cat-file -e "$TAG:zensical.en.toml" 2>/dev/null; then
+            echo "release: $TAG"
+            git worktree add -q "$RUNNER_TEMP/release" "$TAG"
+            build "$RUNNER_TEMP/release" "$URL" public
+          else
+            echo "no release with the site yet ($TAG): master at the root"
+            build . "$URL" public
+          fi
+          build . "${URL}dev/" public/dev
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: github.event_name != 'pull_request'
+        with:
+          path: public
+
+  pages:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+    needs: site
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

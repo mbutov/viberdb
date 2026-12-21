@@ -58,8 +58,8 @@ It opened a profile created by a 2025 build of Viber.
 * The same error comes when Qt loads the SQLite driver of the system instead
   of the one shipped with Viber: the system driver has no SEE and ignores
   `hexkey`.
-  `viberdb` sets `QT_PLUGIN_PATH=<viber>/plugins` for its helper; own code
-  must do the same.
+  `viberdb` sets `QT_PLUGIN_PATH` to the plugins of Viber for its helper; own
+  code must do the same.
 * Run `viberdb info` to see the account, the machine-id source and the
   schemes tried.
 * A copy made while the machine had another machine-id (OS reinstalled)
