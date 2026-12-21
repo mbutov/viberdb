@@ -3,7 +3,7 @@
 # Run: push a tag helper-N, then put the urls, the sha256 and the sha256 of the source into
 # helper/prebuilt.json.
 # Linux: linked against the Qt of the Viber package (downloaded from the Viber CDN only to link against,
-# not published). macOS: against the Qt SDK of the oldest Qt among the supported Viber versions (Viber 27
+# not published). macOS and Windows (MSVC): against the Qt SDK of the oldest Qt among the supported Viber versions (Viber 27
 # ships Qt 6.10, Viber 29 Qt 6.11; Qt is backward compatible), at run time the frameworks of Viber.
 name: helper
 
@@ -72,8 +72,31 @@ jobs:
           name: macos-arm64
           path: dist/
 
+  windows-x86_64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qt SDK (headers and import libraries to link against)
+        shell: pwsh
+        run: |
+          python -m venv "$env:RUNNER_TEMP\aqt"
+          & "$env:RUNNER_TEMP\aqt\Scripts\pip" install --quiet aqtinstall
+          & "$env:RUNNER_TEMP\aqt\Scripts\aqt" install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 --outputdir C:\Qt --archives qtbase
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $env:QT_DIR = "C:\Qt\$env:QT_VERSION\msvc2022_64"
+          .\helper\build.ps1 -Out dist\viber_see-windows-x86_64.exe
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x86_64
+          path: dist/
+
   release:
-    needs: [linux-x86_64, macos-arm64]
+    needs: [linux-x86_64, macos-arm64, windows-x86_64]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -99,4 +122,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/viber_see-* dist/SHA256SUMS \
             --title "viber_see $GITHUB_REF_NAME" --latest=false \
-            --notes "Qt helper of viberdb (helper/viber_see.cpp at $GITHUB_SHA) for x86_64 Linux and Apple Silicon macOS, built by the helper workflow. It loads the Qt libraries of Viber at run time; they are not included."
+            --notes "Qt helper of viberdb (helper/viber_see.cpp at $GITHUB_SHA) for x86_64 Linux, Apple Silicon macOS and x86_64 Windows, built by the helper workflow. It loads the Qt libraries of Viber at run time; they are not included."

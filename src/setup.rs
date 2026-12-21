@@ -2,7 +2,6 @@
 
 use std::env;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -15,15 +14,21 @@ use crate::paths::{self, abspath, expand_user, home};
 pub const REPO: &str = "mbutov/viberdb";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// --dir, else $XDG_BIN_HOME, else ~/.local/bin.
+/// --dir, else $XDG_BIN_HOME, else ~/.local/bin (on Windows %LOCALAPPDATA%\Programs\viberdb).
 pub fn bin_dir(dir: Option<&str>) -> PathBuf {
     match dir.filter(|d| !d.is_empty()) {
         Some(d) => abspath(expand_user(d)),
         None => match env::var("XDG_BIN_HOME").ok().filter(|d| !d.is_empty()) {
             Some(d) => PathBuf::from(d),
+            None if cfg!(windows) => crate::platform::cache_base().join("Programs").join("viberdb"),
             None => home().join(".local").join("bin"),
         },
     }
+}
+
+/// The file name of the command: viberdb, viberdb.exe.
+fn command_name() -> String {
+    format!("viberdb{}", crate::platform::EXE)
 }
 
 /// Whether `dir` is one of the directories in $PATH.
@@ -44,7 +49,13 @@ fn replace_with(src: &Path, target: &Path) -> Result<()> {
     fs::create_dir_all(dir).at(dir)?;
     let part = dir.join(".viberdb.part");
     fs::copy(src, &part).at(src)?;
-    fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).at(&part)?;
+    paths::chmod(&part, 0o755).at(&part)?;
+    if cfg!(windows) && target.exists() {
+        // a running .exe cannot be overwritten on Windows, but it can be renamed out of the way
+        let old = target.with_extension("exe.old");
+        let _ = fs::remove_file(&old);
+        fs::rename(target, &old).at(target)?;
+    }
     fs::rename(&part, target).at(target)?;
     Ok(())
 }
@@ -57,7 +68,7 @@ pub struct Installed {
 
 /// Copies the binary `exe` into `dir` as `viberdb`.
 pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
-    let target = dir.join("viberdb");
+    let target = dir.join(command_name());
     if fs::canonicalize(&target).ok().as_deref() == Some(exe) {
         return Ok(Installed { path: target, already: true });
     }
@@ -70,7 +81,7 @@ pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
 
 /// The release asset with the binary for this machine.
 pub fn asset_name() -> Option<String> {
-    crate::platform::TARGET.map(|t| format!("viberdb-{t}"))
+    crate::platform::TARGET.map(|t| format!("viberdb-{t}{}", crate::platform::EXE))
 }
 
 /// The numbers of a release tag: "0.4.0" (an old "v0.3.0" too); None for other tags such as helper-2.
@@ -155,7 +166,7 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
 /// Removes the installed binary in `dir` and, unless kept, the cache; returns what was removed.
 pub fn uninstall(dir: &Path, cache: &Path, keep_cache: bool) -> Result<Vec<PathBuf>> {
     let mut removed = Vec::new();
-    let target = dir.join("viberdb");
+    let target = dir.join(command_name());
     if target.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
         fs::remove_file(&target).at(&target)?;
         removed.push(target);
@@ -211,15 +222,20 @@ mod tests {
         let bin = d.path().join("bin");
         let got = install(&exe, &bin).unwrap();
         assert!(!got.already);
-        assert_eq!(fs::read_to_string(bin.join("viberdb")).unwrap(), "binary");
-        assert_eq!(fs::metadata(bin.join("viberdb")).unwrap().permissions().mode() & 0o777, 0o755);
+        let installed = bin.join(command_name());
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "binary");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(fs::metadata(&installed).unwrap().permissions().mode() & 0o777, 0o755);
+        }
         // installing the installed binary again changes nothing
-        let again = install(&fs::canonicalize(bin.join("viberdb")).unwrap(), &bin).unwrap();
+        let again = install(&fs::canonicalize(&installed).unwrap(), &bin).unwrap();
         assert!(again.already);
 
         let cache = d.path().join("cache");
         fs::create_dir_all(cache.join("bin")).unwrap();
-        assert_eq!(uninstall(&bin, &cache, true).unwrap(), [bin.join("viberdb")]);
+        assert_eq!(uninstall(&bin, &cache, true).unwrap(), std::slice::from_ref(&installed));
         assert!(cache.exists());
         assert_eq!(uninstall(&bin, &cache, false).unwrap(), std::slice::from_ref(&cache));
         assert!(!cache.exists());

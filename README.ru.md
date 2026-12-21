@@ -3,12 +3,13 @@
 [English version](README.md)
 
 Доступ из командной строки, только на чтение, к локальной базе Viber Desktop
-для Linux и macOS (Apple Silicon): чаты, сообщения, контакты и полученные
-файлы.
+для Linux, macOS (Apple Silicon) и Windows: чаты, сообщения, контакты и
+полученные файлы.
 
 Viber хранит историю в `<профиль>/<телефон>/viber.db` - это база SQLite,
-зашифрованная SQLite SEE; профиль - `~/.ViberPC` на Linux и
-`~/Library/Application Support/ViberPC` на macOS.
+зашифрованная SQLite SEE; профиль - `~/.ViberPC` на Linux,
+`~/Library/Application Support/ViberPC` на macOS и `%APPDATA%\ViberPC` на
+Windows.
 `viberdb` вычисляет ключ, открывает снимок базы драйвером SQLite из поставки
 самого Viber и работает с расшифрованной копией.
 Рабочая база запущенного Viber не открывается и не изменяется.
@@ -17,7 +18,8 @@ Viber хранит историю в `<профиль>/<телефон>/viber.db
 
 viberdb - один бинарник из
 [релизов](https://github.com/mbutov/viberdb/releases):
-`viberdb-linux-x86_64` (статический) или `viberdb-macos-arm64`.
+`viberdb-linux-x86_64` (статический), `viberdb-macos-arm64` или
+`viberdb-windows-x86_64.exe`.
 Он работает и без установки (на macOS берите `viberdb-macos-arm64`):
 
 ```bash
@@ -35,8 +37,16 @@ viberdb upgrade          # последний релиз со сверкой sha
 viberdb uninstall        # удаляет команду и ~/.cache/viberdb (--keep-cache - оставить кэш)
 ```
 
+На Windows (PowerShell):
+
+```powershell
+curl.exe -fsSLo viberdb.exe https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe
+.\viberdb.exe info
+.\viberdb.exe install   # в %LOCALAPPDATA%\Programs\viberdb; добавьте его в PATH
+```
+
 На Linux без установленного Viber один раз запустите `viberdb get-viber`; на
-macOS установите Viber Desktop в `/Applications`.
+macOS и Windows установите Viber Desktop как обычно.
 На других архитектурах соберите сами: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Что нужно
@@ -52,7 +62,10 @@ macOS установите Viber Desktop в `/Applications`.
 * macOS: Viber Desktop в `/Applications/Viber.app` (или `--viber-dir`);
   используются его драйвер (`Contents/PlugIns/sqldrivers/libqsqlite.dylib`) и
   фреймворки Qt. Проверено с Viber 29.9.2.
-* На x86_64 Linux и Apple Silicon macOS больше ничего не нужно: `viberdb` - один бинарник,
+* Windows: Viber Desktop в `%LOCALAPPDATA%\Viber` (или `--viber-dir`);
+  используются его драйвер (`plugins\sqldrivers\qsqlite.dll`) и DLL Qt.
+  Проверено с Viber 29.9.2 и Qt из 27.3.0.
+* На x86_64 Linux, Apple Silicon macOS и x86_64 Windows больше ничего не нужно: `viberdb` - один бинарник,
   а небольшая вспомогательная программа `viber_see` (она загружает драйвер
   Viber) скачивается при первом запуске из
   [релизов](https://github.com/mbutov/viberdb/releases) этого репозитория и
@@ -65,7 +78,9 @@ macOS установите Viber Desktop в `/Applications`.
   этого нужны `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`); на macOS - clang (Command Line Tools) и Qt 6
   SDK (`aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives
-  qtbase` или `QT_DIR`).
+  qtbase` или `QT_DIR`); на Windows - MSVC (Build Tools с C++) и Qt 6 SDK для
+  MSVC (`aqt install-qt windows desktop 6.10.2 win64_msvc2022_64 --outputdir
+  C:\Qt --archives qtbase`), сборка - `helper\build.ps1`.
   `viberdb build-helper` собирает её на месте принудительно.
 * Чтобы собрать сам viberdb (нет релиза для этой машины или разработка):
   Rust 1.85 или новее и компилятор C (`cargo build --release`).
@@ -96,8 +111,8 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 
 `viberdb` читает вашу собственную историю Viber.
 
-* По умолчанию берётся профиль текущего пользователя, `~/.ViberPC` или
-  `~/Library/Application Support/ViberPC`.
+* По умолчанию берётся профиль текущего пользователя, `~/.ViberPC`,
+  `~/Library/Application Support/ViberPC` или `%APPDATA%\ViberPC`.
 * Если ваша история лежит в профиле другой учётной записи на этой же машине,
   укажите его: `--profile /home/<пользователь>/.ViberPC` (нужен доступ на
   чтение).

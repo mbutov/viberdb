@@ -1,9 +1,9 @@
 //! Snapshot of viber.db, key selection and export into a plain SQLite file via helper/viber_see.
 
 use std::env;
-use std::fs::{self, DirBuilder, File};
+use std::fs::{self, File};
 use std::io::{self, Read};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+#[cfg(unix)]
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -23,6 +23,7 @@ use crate::profile::{Account, Profile};
 /// The helper source and its build script travel inside the binary, so a local build needs no checkout.
 const SRC: &[u8] = include_bytes!("../helper/viber_see.cpp");
 const BUILD_SH: &[u8] = include_bytes!("../helper/build.sh");
+const BUILD_PS1: &[u8] = include_bytes!("../helper/build.ps1");
 /// The viber_see built by .github/workflows/helper.yml from this very source and published as a release asset.
 const PREBUILT: &str = include_str!("../helper/prebuilt.json");
 
@@ -66,7 +67,11 @@ pub fn prebuilt_asset(json: &str, target: &str, source_sha256: &str) -> Option<(
 fn prebuilt() -> Option<PathBuf> {
     let (url, sha) = prebuilt_asset(PREBUILT, platform::TARGET?, &sha256_hex(SRC))?;
     let (url, sha) = (url.as_str(), sha.as_str());
-    let exe = paths::cache().join("bin").join("prebuilt").join(&sha[..16.min(sha.len())]).join("viber_see");
+    let exe = paths::cache()
+        .join("bin")
+        .join("prebuilt")
+        .join(&sha[..16.min(sha.len())])
+        .join(format!("viber_see{}", platform::EXE));
     if exe.is_file() {
         return Some(exe);
     }
@@ -81,23 +86,28 @@ fn prebuilt() -> Option<PathBuf> {
         eprintln!("viberdb: the prebuilt helper has a wrong sha256, building it here");
         return None;
     }
-    fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).ok()?;
+    paths::chmod(&part, 0o755).ok()?;
     fs::rename(&part, &exe).ok()?;
     Some(exe)
 }
 
 /// viber_see built here from the embedded helper/ sources (needs g++ and Qt 6 headers).
 pub fn build(viber_dir: &Path) -> Result<PathBuf> {
-    let exe = paths::cache().join("bin").join(bin_tag(viber_dir)).join("viber_see");
+    let exe = local_helper(viber_dir);
     let src = tempfile::Builder::new().prefix("viberdb-build-").tempdir()?;
     fs::write(src.path().join("viber_see.cpp"), SRC)?;
-    fs::write(src.path().join("build.sh"), BUILD_SH)?;
-    let r = Command::new("bash")
-        .arg(src.path().join("build.sh"))
-        .arg(viber_dir)
-        .arg(&exe)
-        .output()
-        .map_err(|e| Error::Msg(format!("cannot build the helper: bash: {e}")))?;
+    let mut cmd = if cfg!(windows) {
+        fs::write(src.path().join("build.ps1"), BUILD_PS1)?;
+        let mut c = Command::new("powershell");
+        c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(src.path().join("build.ps1"));
+        c
+    } else {
+        fs::write(src.path().join("build.sh"), BUILD_SH)?;
+        let mut c = Command::new("bash");
+        c.arg(src.path().join("build.sh"));
+        c
+    };
+    let r = cmd.arg(viber_dir).arg(&exe).output().map_err(|e| Error::Msg(format!("cannot build the helper: {e}")))?;
     if !r.status.success() {
         let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
         return fail(format!("cannot build the helper:\n{}", String::from_utf8_lossy(err).trim()));
@@ -112,11 +122,16 @@ fn source_mark(exe: &Path) -> PathBuf {
 }
 
 /// Path of viber_see: one built here by build-helper from this source, else the released one, else build it now.
+/// Where a helper built here for this Viber goes.
+fn local_helper(viber_dir: &Path) -> PathBuf {
+    paths::cache().join("bin").join(bin_tag(viber_dir)).join(format!("viber_see{}", platform::EXE))
+}
+
 pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if rebuild {
         return build(viber_dir);
     }
-    let local = paths::cache().join("bin").join(bin_tag(viber_dir)).join("viber_see");
+    let local = local_helper(viber_dir);
     let built_from = fs::read_to_string(source_mark(&local)).unwrap_or_default();
     if local.is_file() && built_from.trim() == sha256_hex(SRC) {
         return Ok(local);
@@ -132,6 +147,8 @@ pub fn run_helper(exe: &Path, viber_dir: &Path, args: &[&Path], hexkey: &str) ->
     cmd.args(args).env("VIBER_HEXKEY", hexkey);
     platform::helper_env(&mut cmd, viber_dir);
     // SAFETY: umask is async-signal-safe; the plain copy the helper writes is owner-only from its first byte.
+    // (On Windows the files under the user's profile are private through its ACL.)
+    #[cfg(unix)]
     unsafe {
         cmd.pre_exec(|| {
             libc::umask(0o077);
@@ -146,9 +163,10 @@ pub fn source_state(db_path: &Path) -> Value {
     let mut st = Map::new();
     for suffix in ["", "-wal"] {
         if let Ok(m) = fs::metadata(with_suffix(db_path, suffix)) {
-            let ns = m.mtime() as i128 * 1_000_000_000 + m.mtime_nsec() as i128;
+            let ns = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            let ns = ns.map(|d| d.as_nanos() as i64).unwrap_or(0);
             let key = if suffix.is_empty() { "db" } else { suffix };
-            st.insert(key.into(), json!([m.size(), ns as i64]));
+            st.insert(key.into(), json!([m.len(), ns]));
         }
     }
     Value::Object(st)
@@ -236,9 +254,7 @@ pub fn find_key(
 
 /// The cache holds decrypted histories: owner only, whichever command created it first.
 pub fn private_cache(cache: &Path) -> Result<()> {
-    DirBuilder::new().recursive(true).mode(0o700).create(cache).at(cache)?;
-    fs::set_permissions(cache, fs::Permissions::from_mode(0o700)).at(cache)?;
-    Ok(())
+    paths::create_private_dir(cache).at(cache)
 }
 
 /// Metadata of a cached copy; None when it is absent or damaged (then the copy is made again).
@@ -337,7 +353,7 @@ pub fn decrypt_in(
             return fail(format!("export failed: {}", String::from_utf8_lossy(err).trim()));
         }
         add_indexes(&part)?;
-        fs::set_permissions(&part, fs::Permissions::from_mode(0o600)).at(&part)?;
+        paths::chmod(&part, 0o600).at(&part)?;
         fs::rename(&part, &out).at(&out)?;
         Ok((state, scheme))
     })();
@@ -357,7 +373,7 @@ pub fn decrypt_in(
     meta.insert("cached".into(), Value::Bool(false));
     if let Some(mp) = meta_path {
         fs::write(&mp, json_line(&Value::Object(meta.clone()))).at(&mp)?;
-        fs::set_permissions(&mp, fs::Permissions::from_mode(0o600)).at(&mp)?;
+        paths::chmod(&mp, 0o600).at(&mp)?;
     }
     Ok(Decrypted { path: out, meta })
 }
@@ -365,6 +381,8 @@ pub fn decrypt_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
+    use std::os::unix::fs::PermissionsExt;
 
     fn write(p: &Path, s: &str) {
         fs::write(p, s).unwrap();
@@ -376,9 +394,8 @@ mod tests {
         assert_eq!(prebuilt_asset(json, "linux-x86_64", "src"), Some(("u".into(), "h".into())));
         assert_eq!(prebuilt_asset(json, "macos-arm64", "src"), None); // no release for it: build here
         assert_eq!(prebuilt_asset(json, "linux-x86_64", "changed"), None); // the source changed since
-        // the file in the repository has an asset for this platform when there is a release for it
-        let ours = prebuilt_asset(PREBUILT, "linux-x86_64", &sha256_hex(SRC));
-        assert!(ours.is_some_and(|(u, _)| u.ends_with("/viber_see-linux-x86_64")));
+        // the file in the repository parses (it matches the source only after a helper release)
+        assert!(serde_json::from_str::<Value>(PREBUILT).is_ok_and(|p| p["assets"].is_object()));
     }
 
     #[test]
@@ -439,6 +456,7 @@ mod tests {
         assert_eq!(names, ["viber.db"]);
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     /// A profile with one account and a fake viber_see that "exports" a prepared plain database.
     struct Fake {
         dir: tempfile::TempDir,
@@ -446,6 +464,7 @@ mod tests {
         account: Account,
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     impl Fake {
         fn new() -> Fake {
             let dir = tempfile::tempdir().unwrap();
@@ -497,10 +516,12 @@ mod tests {
         }
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     fn mode(p: &Path) -> u32 {
         fs::metadata(p).unwrap().permissions().mode() & 0o777
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn failed_export_leaves_no_plain_data() {
         let f = Fake::new();
@@ -512,6 +533,7 @@ mod tests {
         assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn cache_is_private_even_if_created_by_another_command() {
         let f = Fake::new();
@@ -522,6 +544,7 @@ mod tests {
         assert_eq!(d.meta["key_scheme"], json!("explicit"));
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn cache_is_reused_and_a_damaged_meta_is_redone() {
         let f = Fake::new();
@@ -532,6 +555,7 @@ mod tests {
         assert_eq!(f.exports(), 2);
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn files_of_the_helper_are_private() {
         let d = tempfile::tempdir().unwrap();

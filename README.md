@@ -3,11 +3,13 @@
 [Русская версия](README.ru.md)
 
 Read-only command line access to the local database of Viber Desktop for
-Linux and macOS (Apple Silicon): chats, messages, contacts and received files.
+Linux, macOS (Apple Silicon) and Windows: chats, messages, contacts and received
+files.
 
 Viber keeps its history in `<profile>/<phone>/viber.db`, an SQLite database
-encrypted with SQLite SEE; the profile is `~/.ViberPC` on Linux and
-`~/Library/Application Support/ViberPC` on macOS.
+encrypted with SQLite SEE; the profile is `~/.ViberPC` on Linux,
+`~/Library/Application Support/ViberPC` on macOS and `%APPDATA%\ViberPC` on
+Windows.
 `viberdb` derives the key, opens a snapshot of the database with the SQLite
 driver shipped with Viber itself and works on a decrypted copy.
 The live database of a running Viber is never opened or modified.
@@ -16,7 +18,8 @@ The live database of a running Viber is never opened or modified.
 
 viberdb is one binary from the
 [releases](https://github.com/mbutov/viberdb/releases):
-`viberdb-linux-x86_64` (static) or `viberdb-macos-arm64`.
+`viberdb-linux-x86_64` (static), `viberdb-macos-arm64` or
+`viberdb-windows-x86_64.exe`.
 It works without installation (on macOS take `viberdb-macos-arm64`):
 
 ```bash
@@ -34,8 +37,16 @@ viberdb upgrade          # the newest release, checked by sha256 (--version X.Y.
 viberdb uninstall        # removes the command and ~/.cache/viberdb (--keep-cache to keep it)
 ```
 
+On Windows (PowerShell):
+
+```powershell
+curl.exe -fsSLo viberdb.exe https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe
+.\viberdb.exe info
+.\viberdb.exe install   # into %LOCALAPPDATA%\Programs\viberdb; add it to PATH
+```
+
 On Linux without an installed Viber run `viberdb get-viber` once; on macOS
-install Viber Desktop into `/Applications`.
+and Windows install Viber Desktop as usual.
 On other architectures build it: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Requirements
@@ -52,7 +63,10 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
 * macOS: Viber Desktop in `/Applications/Viber.app` (or `--viber-dir`); its
   driver (`Contents/PlugIns/sqldrivers/libqsqlite.dylib`) and Qt frameworks are
   used. Checked with Viber 29.9.2.
-* Nothing else on x86_64 Linux and Apple Silicon macOS: `viberdb` is one binary, and the small Qt
+* Windows: Viber Desktop in `%LOCALAPPDATA%\Viber` (or `--viber-dir`); its
+  driver (`plugins\sqldrivers\qsqlite.dll`) and Qt DLLs are used. Checked with
+  Viber 29.9.2 and the Qt of 27.3.0.
+* Nothing else on x86_64 Linux, Apple Silicon macOS and x86_64 Windows: `viberdb` is one binary, and the small Qt
   helper `viber_see` (it loads the Viber driver) is downloaded on first use
   from the [releases](https://github.com/mbutov/viberdb/releases) of this
   repository and checked against the sha256 in `helper/prebuilt.json`.
@@ -64,7 +78,9 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
   `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`); on macOS clang (Command Line Tools) and a Qt 6
   SDK (`aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives
-  qtbase`, or `QT_DIR`).
+  qtbase`, or `QT_DIR`); on Windows MSVC (Build Tools with C++) and a Qt 6
+  SDK for MSVC (`aqt install-qt windows desktop 6.10.2 win64_msvc2022_64
+  --outputdir C:\Qt --archives qtbase`), built by `helper\build.ps1`.
   `viberdb build-helper` builds it locally on purpose.
 * Building viberdb itself (no release for the machine, or development):
   Rust 1.85 or newer and a C compiler (`cargo build --release`).
@@ -95,8 +111,8 @@ From a checkout of this repository: `cargo run --release -- <command>`.
 
 `viberdb` reads your own Viber history.
 
-* By default it uses the profile of the current user, `~/.ViberPC` or
-  `~/Library/Application Support/ViberPC`.
+* By default it uses the profile of the current user, `~/.ViberPC`,
+  `~/Library/Application Support/ViberPC` or `%APPDATA%\ViberPC`.
 * If your history is in a profile of another account on the same machine,
   pass it with `--profile /home/<user>/.ViberPC` (read access is needed).
 * If your history is on another machine, copy the profile from it and pass

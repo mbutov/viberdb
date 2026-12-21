@@ -7,8 +7,11 @@ const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 
 /// The Viber profile and installation of this machine, as the program looks for them.
 fn have_viber() -> bool {
-    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
-    let (profile, viber) = if cfg!(target_os = "macos") {
+    let var = |n: &str| std::path::PathBuf::from(std::env::var(n).unwrap_or_default());
+    let home = var("HOME");
+    let (profile, viber) = if cfg!(windows) {
+        (var("APPDATA").join("ViberPC"), var("LOCALAPPDATA").join("Viber"))
+    } else if cfg!(target_os = "macos") {
         (home.join("Library/Application Support/ViberPC"), Path::new("/Applications/Viber.app").to_path_buf())
     } else {
         (home.join(".ViberPC"), Path::new("/opt/viber").to_path_buf())
