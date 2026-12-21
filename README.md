@@ -23,9 +23,18 @@ The live database of a running Viber is never opened or modified.
   Checked with Viber 27.3 and 29.7; the driver of 29.7 also opens databases
   of 27.3.
 * Python 3.9 or newer, standard library only.
-* `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
-  Debian/Ubuntu `qt6-base-dev`) for the small native helper.
-  It is built automatically on first use into `~/.cache/viberdb/bin/`.
+* Nothing to compile on x86_64: the small native helper `viber_see` is
+  downloaded on first use from the
+  [releases](https://github.com/mbutov/viberdb/releases) of this repository
+  and checked against the sha256 in `native/prebuilt.json`.
+  It is built from `native/viber_see.cpp` by the workflow
+  `.github/workflows/helper.yml`, with a build provenance attestation
+  (`gh attestation verify <file> --repo mbutov/viberdb`).
+* Only when the download is not possible, on another architecture, or after a
+  change of `native/viber_see.cpp`, the helper is built locally: this needs
+  `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
+  Debian/Ubuntu `qt6-base-dev`).
+  `viberdb build-helper` builds it locally on purpose.
 
 ## Usage
 

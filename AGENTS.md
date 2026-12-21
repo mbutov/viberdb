@@ -15,8 +15,10 @@ SQLite SEE and only the driver shipped with Viber can open it.
   unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
   (`current` points to the latest; `--force` downloads again).
   Do not download it when `/opt/viber` exists.
-* First run builds `native/viber_see` into `~/.cache/viberdb/bin/` (needs
-  `g++` and Qt 6 headers) and decrypts `viber.db` into
+* First run downloads the released `viber_see` (sha256 in
+  `native/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
+  `native/viber_see.cpp` when that is not possible (needs `g++` and Qt 6
+  headers), and decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
   or its WAL changes (`--refresh` forces a new copy).
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
@@ -39,7 +41,8 @@ SQLite SEE and only the driver shipped with Viber can open it.
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
 * `decrypt [-o FILE]` - write a plain SQLite copy for other tools.
-* `build-helper` - rebuild the native helper (after a Viber update).
+* `build-helper` - build the native helper locally; a local build is used
+  instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
   installed; prints the directory, the version and whether it downloaded.
 
@@ -89,7 +92,15 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 * `viberdb/cli.py` - argparse commands and output formats.
 * `native/viber_see.cpp` - Qt program: `check` a key or `export` all tables
   and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
-* `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath.
+* `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath
+  (`VIBERSEE_RPATH=` - without, as in the release).
+* `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see` on
+  the oldest supported Ubuntu, attests it and publishes it as a release asset.
+  After changing `native/viber_see.cpp`: push a new tag, then put the asset
+  url, its sha256 and the sha256 of the source into `native/prebuilt.json`;
+  until then a changed source is built locally.
+* `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
+  `QT_PLUGIN_PATH` set in `decrypt.run_helper`.
 * `viberdb/fetch.py` - `get-viber`: the `.deb` (ar, control and data tars)
   is read with the standard library, only the driver and the Qt libraries are
   written, `ldd` checks that nothing is missing.
