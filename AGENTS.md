@@ -140,7 +140,7 @@ Helper and releases:
   `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
 * `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see`
   for every platform (Linux on the oldest supported Ubuntu, macOS on
-  `macos-14` with the Qt SDK from aqt), attests the files and publishes them
+  `macos-latest` (arm64) with the Qt SDK from aqt), attests the files and publishes them
   as one release. After changing `native/viber_see.cpp`: push a new tag, then
   put the urls, the sha256 and the sha256 of the source into
   `native/prebuilt.json`; until then a changed source is built locally.
