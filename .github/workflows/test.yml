@@ -19,10 +19,14 @@ jobs:
       - run: cargo test
 
   python:
-    runs-on: ubuntu-latest
+    # 3.9 is the oldest supported version; setup-python has it only for older runners
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python: ['3.9', '3.x']
+        include:
+          - {python: '3.9', os: ubuntu-22.04}
+          - {python: '3.x', os: ubuntu-latest}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
