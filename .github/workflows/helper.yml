@@ -25,7 +25,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++ qt6-base-dev
 
       - name: Viber libraries
-        run: bin/viberdb get-viber
+        run: cargo run --release --quiet -- get-viber
 
       - name: Build
         run: |

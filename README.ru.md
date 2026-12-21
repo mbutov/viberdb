@@ -17,14 +17,16 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
 ```
 
-Скрипт кладёт исходники в `~/.local/share/viberdb`, команду - в
-`~/.local/bin/viberdb`; если Viber не установлен, запускает ещё и
-`viberdb get-viber`.
+Скрипт кладёт команду в `~/.local/bin/viberdb`: на x86_64 - статический
+бинарник из последнего [релиза](https://github.com/mbutov/viberdb/releases)
+(со сверкой sha256), на других машинах или если релиза нет - собирает
+viberdb из исходников через `cargo`.
+Если Viber не установлен, запускает ещё и `viberdb get-viber`.
 Эта же команда обновляет viberdb.
-Параметры - в начале [install.sh](install.sh): ветка, тег или коммит
-(`VIBERDB_REF`), другие каталоги, без скачивания Viber.
-Удалить: `rm -rf ~/.local/share/viberdb ~/.local/bin/viberdb
-~/.cache/viberdb`.
+Параметры - в начале [install.sh](install.sh): релиз (`VIBERDB_VERSION`),
+ветка, тег или коммит для сборки (`VIBERDB_REF`), другой каталог, без
+скачивания Viber.
+Удалить: `rm -f ~/.local/bin/viberdb; rm -rf ~/.cache/viberdb`.
 
 ## Что нужно
 
@@ -33,22 +35,24 @@ curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | 
   Либо Viber установлен (`/opt/viber` или `--viber-dir`), либо
   `viberdb get-viber` скачивает последний `.deb` с CDN Viber (около 150 МБ)
   и распаковывает только эти библиотеки (около 50 МБ) в
-  `~/.cache/viberdb/viber/`; сам `.deb` остаётся там же.
+  `~/.cache/viberdb/viber/`; хранится только последний пакет.
   Установленный Viber используется в первую очередь.
   Проверено с Viber 27.3 и 29.7; драйвер 29.7 открывает и базы 27.3.
-* Python 3.9 или новее, только стандартная библиотека.
-* На x86_64 ничего компилировать не нужно: небольшая вспомогательная
-  программа `viber_see` скачивается при первом запуске из
+* На x86_64 больше ничего не нужно: `viberdb` - один статический бинарник,
+  а небольшая вспомогательная программа `viber_see` (она загружает драйвер
+  Viber) скачивается при первом запуске из
   [релизов](https://github.com/mbutov/viberdb/releases) этого репозитория и
   сверяется с sha256 из `native/prebuilt.json`.
-  Её собирает из `native/viber_see.cpp` workflow
-  `.github/workflows/helper.yml` и подписывает происхождение сборки
+  Оба собирают workflow `.github/workflows/release.yml` и `helper.yml` и
+  подписывают происхождение сборки
   (`gh attestation verify <файл> --repo mbutov/viberdb`).
 * Только если скачать нельзя, на другой архитектуре или после изменения
-  `native/viber_see.cpp` программа собирается на месте: для этого нужны
-  `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`, Debian/Ubuntu
-  `qt6-base-dev`).
+  `native/viber_see.cpp` вспомогательная программа собирается на месте: для
+  этого нужны `g++` и заголовки Qt 6 из дистрибутива (Arch `qt6-base`,
+  Debian/Ubuntu `qt6-base-dev`).
   `viberdb build-helper` собирает её на месте принудительно.
+* Чтобы собрать сам viberdb (нет релиза для этой машины или разработка):
+  Rust 1.85 или новее и компилятор C (`cargo build --release`).
 
 ## Как пользоваться
 
@@ -70,8 +74,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 Время местное, `ГГГГ-ММ-ДД[ ЧЧ:ММ[:СС]]`.
 Форматы вывода: `text` (по умолчанию), `tsv`, `json` (JSON Lines).
 
-Без установки `bin/viberdb` запускает пакет прямо из рабочей копии
-репозитория.
+Из рабочей копии репозитория: `cargo run --release -- <команда>`.
 
 ## Профили
 

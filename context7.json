@@ -5,10 +5,9 @@
   "projectTitle": "viberdb",
   "description": "Read-only command line access to your own Viber Desktop history on Linux: chats, messages, contacts and received files from the encrypted local database, as text, TSV or JSON Lines.",
   "excludeFolders": [
-    "bin",
     "native",
     "tests",
-    "viberdb"
+    "src"
   ],
   "excludeFiles": [
     "CLAUDE.md",
@@ -16,8 +15,8 @@
     "README.ru.md"
   ],
   "rules": [
-    "Command line tool, not a library: install with curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh, or run bin/viberdb from a checkout. No PyPI package; the Python modules are internal, not a public API.",
-    "Needs Linux, Python 3.9+, and Viber Desktop installed or fetched once with viberdb get-viber. On x86_64 the native helper is downloaded from the releases (sha256-checked); otherwise it is built with g++ and Qt 6 headers.",
+    "Command line tool, not a library: install with curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh (one static binary), or cargo run --release from a checkout. The Rust modules are internal, not a public API.",
+    "Needs Linux and Viber Desktop installed or fetched once with viberdb get-viber. On x86_64 viberdb and its native helper are downloaded from the releases (sha256-checked); otherwise viberdb is built with cargo and the helper with g++ and Qt 6 headers.",
     "Do not open ~/.ViberPC/<phone>/viber.db with sqlite3: it is encrypted with SQLite SEE. Use viberdb commands, viberdb sql \"QUERY\" for read-only SQL, or viberdb decrypt -o FILE for a plain SQLite copy.",
     "Start with viberdb info when something fails; after a Viber update run viberdb build-helper. --refresh forces a new decrypted copy.",
     "Parse --format json (JSON Lines) or --format tsv, not the text output. Data goes to stdout, diagnostics to stderr, exit code 1 on errors.",
