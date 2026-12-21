@@ -28,7 +28,7 @@ To keep it as a command:
 
 ```bash
 ./viberdb install        # copies itself into ~/.local/bin (or --dir DIR)
-viberdb upgrade          # the newest release, checked by sha256 (--version vX.Y.Z for another)
+viberdb upgrade          # the newest release, checked by sha256 (--version X.Y.Z for another)
 viberdb uninstall        # removes the command and ~/.cache/viberdb (--keep-cache to keep it)
 ```
 

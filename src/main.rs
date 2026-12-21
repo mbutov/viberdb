@@ -168,7 +168,7 @@ enum Cmd {
     },
     /// replace this binary with the newest release (sha256-checked)
     Upgrade {
-        /// this release instead of the newest, e.g. v0.3.0
+        /// this release instead of the newest, e.g. 0.4.0
         #[arg(long, value_name = "TAG")]
         version: Option<String>,
         /// download even if it is the same version
@@ -709,7 +709,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             if u.changed && u.from == u.to {
                 out.line(&format!("reinstalled viberdb {} ({})", u.to, show(&u.path)))?;
             } else if u.changed {
-                out.line(&format!("upgraded viberdb {} -> {} ({})", u.from, u.to, show(&u.path)))?;
+                out.line(&format!("viberdb {} -> {} ({})", u.from, u.to, show(&u.path)))?;
             } else if u.from == u.to {
                 out.line(&format!("viberdb {} is up to date", u.from))?;
             } else {

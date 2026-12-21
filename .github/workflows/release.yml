@@ -1,12 +1,12 @@
-# Builds the static viberdb binary for x86_64 Linux on a tag vX.Y.Z and publishes it as a release
+# Builds the static viberdb binary for x86_64 Linux on a version tag X.Y.Z and publishes it as a release
 # with its sha256 and a build provenance attestation; it is run as downloaded or installed with
 # `viberdb install`, and `viberdb upgrade` finds it.
-# Run: set the version in Cargo.toml, push a tag v<version>.
+# Run: set the version in Cargo.toml, push a tag with the same version, no prefix (0.4.0).
 name: release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: write
@@ -22,7 +22,7 @@ jobs:
       - name: Version matches the tag
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
+          [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
 
       - name: Test
         run: cargo test --locked
