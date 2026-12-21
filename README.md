@@ -145,7 +145,9 @@ refreshed only when `viber.db` changes; delete it when it is not needed.
 
 ## Documentation
 
-* `AGENTS.md` - how coding agents should use and change the tool.
+* `AGENTS.md` - how coding agents should use and change the tool;
+  [`llms.txt`](https://mbutov.github.io/viberdb/llms.txt) - the short version
+  for agents and language models.
 * `docs/keys.md` - how the key is derived.
 * `docs/schema.md` - tables and codes of the Viber database.
 

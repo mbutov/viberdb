@@ -148,7 +148,9 @@ rsync -a host:.ViberPC/<phone>/Thumbnails/ copy/<phone>/Thumbnails/
 
 Документация для агентов и подробности - на английском:
 
-* `AGENTS.md` - как агентам пользоваться утилитой и менять её.
+* `AGENTS.md` - как агентам пользоваться утилитой и менять её;
+  [`llms.txt`](https://mbutov.github.io/viberdb/llms.txt) - краткая версия для
+  агентов и языковых моделей.
 * `docs/keys.md` - как вычисляется ключ.
 * `docs/schema.md` - таблицы и коды базы Viber.
 

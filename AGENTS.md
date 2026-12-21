@@ -52,7 +52,9 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
-* `decrypt [-o FILE]` - write a plain SQLite copy for other tools; later
+* `decrypt [-o FILE] [--force]` - write a plain SQLite copy for other tools
+  (never inside the Viber profile; an existing file is replaced only when it
+  is an SQLite database, or with `--force`); later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
 * `build-helper` - build the helper locally; a local build is used
@@ -176,6 +178,10 @@ Why the helper works this way:
 * `-DQT_NO_VERSION_TAGGING`: the Qt headers of the distribution are newer than
   the Qt libraries inside Viber; without it the helper needs a Qt version tag
   that those libraries do not have.
+
+`llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
+short version of this file for agents outside the repository; keep both in
+step (`tests/docs.rs` checks that they name every command).
 
 Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
 nothing where there is none), `cargo clippy --all-targets -- -D warnings` and
