@@ -4,6 +4,7 @@ mod data;
 mod db;
 mod decrypt;
 mod error;
+mod fetch;
 mod keys;
 mod out;
 mod paths;
@@ -157,7 +158,8 @@ enum Cmd {
     Sql { query: String },
     /// (re)build the native helper for --viber-dir
     BuildHelper,
-    /// download the latest Viber .deb and unpack the libraries viberdb needs (when Viber is not installed)
+    /// download the latest Viber .deb and unpack the libraries viberdb needs into ~/.cache/viberdb/viber
+    /// (when Viber is not installed)
     GetViber {
         /// download again even if the latest one is here
         #[arg(long)]
@@ -657,7 +659,20 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             out.line(&show(&helper(&a.src.viber_dir()?, true)?))?;
             Ok(0)
         }
-        Cmd::GetViber { .. } => fail("get-viber is not ported yet; run the Python version: bin/viberdb get-viber"),
+        Cmd::GetViber { force } => {
+            let got = fetch::get_viber(*force)?;
+            let state = if got.downloaded { "downloaded" } else { "up to date" };
+            out.line(&format!("{}\t{}\t{state}", show(&got.dir), got.version))?;
+            if viber::has_driver(Path::new(viber::INSTALLED)) {
+                out.flush()?;
+                eprintln!(
+                    "note: {} is installed and is used by default; pass --viber-dir {} to use this one",
+                    viber::INSTALLED,
+                    show(&got.dir)
+                );
+            }
+            Ok(0)
+        }
     }
 }
 
