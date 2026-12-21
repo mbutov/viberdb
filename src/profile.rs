@@ -1,0 +1,194 @@
+//! Locating a Viber Desktop profile (~/.ViberPC or a copy of it) and its accounts.
+
+use std::env;
+use std::ffi::CStr;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use crate::db;
+use crate::error::{Result, fail};
+use crate::paths::{abspath, expand_user, home, show};
+
+#[derive(Clone, Debug)]
+pub struct Account {
+    pub id: String,
+    pub nick: String,
+    /// Accounts.TimeStamp as stored (an integer in practice); part of the machine-id key.
+    pub timestamp: Value,
+    pub default: bool,
+    pub dir: PathBuf,
+    pub db: PathBuf,
+    pub has_db: bool,
+}
+
+impl Account {
+    pub fn timestamp_text(&self) -> Option<String> {
+        match &self.timestamp {
+            Value::Null => None,
+            Value::String(s) => Some(s.clone()),
+            other => Some(other.to_string()),
+        }
+    }
+
+    pub fn to_json(&self) -> Map<String, Value> {
+        let v = json!({
+            "id": self.id, "nick": self.nick, "timestamp": self.timestamp, "default": self.default,
+            "dir": show(&self.dir), "db": show(&self.db), "has_db": self.has_db,
+        });
+        v.as_object().cloned().unwrap_or_default()
+    }
+}
+
+/// A .ViberPC directory: config.db and one subdirectory per account (phone number).
+pub struct Profile {
+    pub path: PathBuf,
+    config_db: PathBuf,
+    machine_id: Option<String>,
+    user: Option<String>,
+    downloads: Option<String>,
+}
+
+impl Profile {
+    pub fn new(
+        path: Option<&str>,
+        machine_id: Option<&str>,
+        user: Option<&str>,
+        downloads: Option<&str>,
+    ) -> Result<Profile> {
+        let path = abspath(expand_user(path.unwrap_or("~/.ViberPC")));
+        let config_db = path.join("config.db");
+        if !config_db.is_file() {
+            return fail(format!(
+                "no config.db in {} - not a Viber profile directory (use --profile DIR)",
+                path.display()
+            ));
+        }
+        let own = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(str::to_string);
+        Ok(Profile { path, config_db, machine_id: own(machine_id), user: own(user), downloads: own(downloads) })
+    }
+
+    // --- accounts ---------------------------------------------------------------------
+    pub fn accounts(&self) -> Result<Vec<Account>> {
+        let con = db::open_ro(&self.config_db)?;
+        let mut st = con.prepare("select ID, NickName, TimeStamp, IsDefault from Accounts")?;
+        let mut rows = st.query([])?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next()? {
+            let id = db::text(r.get_ref(0)?);
+            let dir = self.path.join(&id);
+            let db_path = dir.join("viber.db");
+            out.push(Account {
+                nick: db::clean(&db::text(r.get_ref(1)?)),
+                timestamp: db::json(r.get_ref(2)?),
+                default: is_true(&db::json(r.get_ref(3)?)),
+                has_db: db_path.is_file(),
+                db: db_path,
+                dir,
+                id,
+            });
+        }
+        Ok(out)
+    }
+
+    pub fn account(&self, wanted: Option<&str>) -> Result<Account> {
+        let accs: Vec<Account> = self.accounts()?.into_iter().filter(|a| a.has_db).collect();
+        if accs.is_empty() {
+            return fail(format!("no account with viber.db in {}", self.path.display()));
+        }
+        if let Some(wanted) = wanted.filter(|w| !w.is_empty()) {
+            let w = wanted.trim_start_matches('+');
+            return match accs.iter().find(|a| a.id == w) {
+                Some(a) => Ok(a.clone()),
+                None => {
+                    let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();
+                    fail(format!("account {wanted} not found; known: {}", known.join(", ")))
+                }
+            };
+        }
+        Ok(accs.iter().find(|a| a.default).unwrap_or(&accs[0]).clone())
+    }
+
+    // --- inputs of the key --------------------------------------------------------------
+    /// Login name of the profile owner: --user, the owner of the directory, $USER.
+    pub fn owner(&self) -> String {
+        if let Some(u) = &self.user {
+            return u.clone();
+        }
+        fs::metadata(&self.path)
+            .ok()
+            .and_then(|m| user_name(m.uid()))
+            .unwrap_or_else(|| env::var("USER").unwrap_or_default())
+    }
+
+    /// --machine-id (value or file), <profile>/machine-id of a copied profile, /etc/machine-id.
+    pub fn machine_id(&self) -> String {
+        if let Some(v) = &self.machine_id {
+            if Path::new(v).is_file() {
+                return fs::read_to_string(v).unwrap_or_default().trim().to_string();
+            }
+            return v.trim().to_string();
+        }
+        for p in [self.path.join("machine-id"), PathBuf::from("/etc/machine-id")] {
+            if p.is_file() {
+                return fs::read_to_string(&p).unwrap_or_default().trim().to_string();
+            }
+        }
+        String::new()
+    }
+
+    pub fn machine_id_given(&self) -> bool {
+        self.machine_id.is_some()
+    }
+
+    pub fn is_copy(&self) -> bool {
+        self.path.join("machine-id").is_file()
+    }
+
+    pub fn is_default_location(&self) -> bool {
+        self.path == home().join(".ViberPC")
+    }
+
+    // --- attachments --------------------------------------------------------------------
+    /// Where Viber saved received files: --downloads, a ViberDownloads dir of a copy, ~/Documents/ViberDownloads.
+    pub fn downloads_dirs(&self) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        if let Some(d) = &self.downloads {
+            out.push(abspath(expand_user(d)));
+        }
+        let parent = self.path.parent().unwrap_or(Path::new("/"));
+        for p in [self.path.join("ViberDownloads"), parent.join("Documents").join("ViberDownloads")] {
+            if p.is_dir() {
+                out.push(p);
+            }
+        }
+        out
+    }
+}
+
+fn is_true(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// The login name of a uid, None when the uid has no passwd entry.
+fn user_name(uid: u32) -> Option<String> {
+    let mut buf = vec![0 as libc::c_char; 16384];
+    let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };
+    let mut result: *mut libc::passwd = std::ptr::null_mut();
+    // SAFETY: getpwuid_r writes into pwd and buf, both outlive the call; result is checked before use.
+    let rc = unsafe { libc::getpwuid_r(uid, &mut pwd, buf.as_mut_ptr(), buf.len(), &mut result) };
+    if rc != 0 || result.is_null() {
+        return None;
+    }
+    // SAFETY: on success pw_name points to a NUL-terminated string inside buf.
+    let name = unsafe { CStr::from_ptr(pwd.pw_name) };
+    Some(name.to_string_lossy().into_owned())
+}

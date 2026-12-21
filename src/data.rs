@@ -1,0 +1,699 @@
+//! Queries over a decrypted (plain) copy of viber.db.
+
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::fs::{self, File};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use base64::Engine;
+use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
+use md5::{Digest, Md5};
+use rusqlite::Connection;
+use rusqlite::functions::FunctionFlags;
+use rusqlite::types::ValueRef;
+use serde_json::{Map, Value};
+
+use crate::db::{self, clean};
+use crate::error::{Result, fail};
+use crate::keys::hex;
+use crate::out::{py_str, truthy};
+use crate::paths::show;
+use crate::profile::{Account, Profile};
+
+pub const EVENT_MESSAGE: i64 = 0;
+pub const EVENT_REACTION: i64 = 3;
+
+/// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/schema.md.
+fn message_type(code: i64) -> Option<&'static str> {
+    Some(match code {
+        1 => "text",
+        2 => "photo",
+        3 => "video",
+        4 => "sticker",
+        5 => "location",
+        6 | 7 => "voice",
+        8 => "formatted",
+        9 => "link",
+        10 => "contact",
+        11 => "file",
+        15 => "pin",
+        66 => "deleted",
+        72 | 77 => "service",
+        80 => "call",
+        _ => return None,
+    })
+}
+
+/// Local time of an epoch-ms timestamp, "YYYY-MM-DD HH:MM:SS".
+pub fn ts_local(ms: &Value) -> String {
+    let ms = ms.as_f64().unwrap_or(0.0);
+    let secs = (ms / 1000.0).floor() as i64;
+    match Local.timestamp_opt(secs, 0).earliest() {
+        Some(t) => t.format("%Y-%m-%d %H:%M:%S").to_string(),
+        None => String::new(),
+    }
+}
+
+/// '2026-11-01' or '2026-11-01 12:30' (local time) -> epoch ms.
+pub fn parse_time(s: &str) -> Result<i64> {
+    let naive = NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+        .or_else(|_| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M"))
+        .or_else(|_| NaiveDate::parse_from_str(s, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap_or_default()));
+    let Ok(naive) = naive else {
+        return fail(format!("bad time '{s}', use YYYY-MM-DD[ HH:MM[:SS]]"));
+    };
+    // a time inside a DST gap does not exist: take the same wall time an hour later
+    let local = Local
+        .from_local_datetime(&naive)
+        .earliest()
+        .or_else(|| Local.from_local_datetime(&(naive + chrono::Duration::hours(1))).earliest());
+    match local {
+        Some(t) => Ok(t.timestamp_millis()),
+        None => fail(format!("bad time '{s}', use YYYY-MM-DD[ HH:MM[:SS]]")),
+    }
+}
+
+/// Case-insensitive substring test for any script; SQLite LIKE folds ASCII only.
+fn contains(haystack: ValueRef<'_>, needle: &str) -> bool {
+    match haystack {
+        ValueRef::Null => false,
+        other => db::text(other).to_lowercase().contains(needle),
+    }
+}
+
+/// fileInfo.FileHash (base64 of md5) as hex; "" when it is absent or malformed.
+pub fn md5_hex(file_hash: Option<&Value>) -> String {
+    match file_hash.and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        Some(s) => base64::engine::general_purpose::STANDARD.decode(s).map(|b| hex(&b)).unwrap_or_default(),
+        None => String::new(),
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Contact {
+    pub id: i64,
+    pub name: String,
+    pub phone: String,
+}
+
+impl Contact {
+    pub fn to_json(&self) -> Map<String, Value> {
+        let mut m = Map::new();
+        m.insert("id".into(), Value::from(self.id));
+        m.insert("name".into(), Value::from(self.name.clone()));
+        m.insert("phone".into(), Value::from(self.phone.clone()));
+        m
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Chat {
+    pub id: i64,
+    pub name: String,
+    pub kind: &'static str,
+    pub members: usize,
+    pub phones: Vec<String>,
+    pub messages: i64,
+    pub first: String,
+    pub last: String,
+}
+
+/// One message (or reaction) as an ordered JSON object, the record printed by `messages` and `search`.
+pub type Message = Map<String, Value>;
+
+#[derive(Default)]
+pub struct Query<'a> {
+    pub chat_ids: Option<&'a [i64]>,
+    pub since: Option<i64>,
+    pub until: Option<i64>,
+    pub text: Option<&'a str>,
+    pub limit: Option<i64>,
+    pub reactions: bool,
+    pub newest_first: bool,
+}
+
+pub struct Data {
+    pub con: Connection,
+    pub contacts: Vec<Contact>,
+    by_id: HashMap<i64, usize>,
+    pub self_id: i64,
+    /// Viber 29.x keeps message fields in Events and reactions in their own table,
+    /// Viber 27.x has Events (Type 0 message, 3 reaction) joined with Messages.
+    merged: bool,
+    chats: OnceCell<Vec<Chat>>,
+}
+
+impl Data {
+    pub fn open(path: &Path, account_id: Option<&str>) -> Result<Data> {
+        let con = db::open_ro(path)?;
+        let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+        con.create_scalar_function("vdb_contains", 2, flags, |ctx| {
+            let needle = db::text(ctx.get_raw(1));
+            Ok(contains(ctx.get_raw(0), &needle))
+        })?;
+        let mut contacts = Vec::new();
+        let mut by_id = HashMap::new();
+        {
+            let mut st = con.prepare("select ContactID, Name, ClientName, Number from Contact")?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
+                let name = clean(&db::text(r.get_ref(1)?));
+                let name = if name.is_empty() { clean(&db::text(r.get_ref(2)?)) } else { name };
+                let c = Contact { id, name, phone: db::text(r.get_ref(3)?) };
+                match by_id.get(&id) {
+                    Some(&i) => contacts[i] = c, // a repeated id replaces the earlier row, as in a dict
+                    None => {
+                        by_id.insert(id, contacts.len());
+                        contacts.push(c);
+                    }
+                }
+            }
+        }
+        let mut self_id = 1;
+        if let Some(acc) = account_id {
+            for c in &contacts {
+                if c.phone.trim_start_matches('+') == acc {
+                    self_id = c.id;
+                }
+            }
+        }
+        let merged = {
+            let mut st = con.prepare("pragma table_info(Events)")?;
+            let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
+            names.iter().any(|n| n == "MessageType")
+        };
+        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new() })
+    }
+
+    pub fn contact(&self, id: i64) -> Option<&Contact> {
+        self.by_id.get(&id).map(|&i| &self.contacts[i])
+    }
+
+    pub fn contact_name(&self, id: &Value) -> String {
+        match id.as_i64().and_then(|i| self.contact(i)) {
+            Some(c) if !c.name.is_empty() => c.name.clone(),
+            Some(c) => c.phone.clone(),
+            None => String::new(),
+        }
+    }
+
+    // --- chats --------------------------------------------------------------------------
+    pub fn chats(&self) -> Result<&[Chat]> {
+        if let Some(c) = self.chats.get() {
+            return Ok(c);
+        }
+        let chats = self.load_chats()?;
+        Ok(self.chats.get_or_init(|| chats))
+    }
+
+    fn load_chats(&self) -> Result<Vec<Chat>> {
+        let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut st = self.con.prepare("select ChatID, ContactID from ChatRelation")?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if let (Some(chat), Some(contact)) =
+                    (db::json(r.get_ref(0)?).as_i64(), db::json(r.get_ref(1)?).as_i64())
+                {
+                    members.entry(chat).or_default().push(contact);
+                }
+            }
+        }
+        let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
+        {
+            let sql = format!(
+                "select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from Events {}group by ChatID",
+                if self.merged { "" } else { "where Type=0 " }
+            );
+            let mut st = self.con.prepare(&sql)?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if let Some(chat) = db::json(r.get_ref(0)?).as_i64() {
+                    stats.insert(chat, (r.get(1)?, db::json(r.get_ref(2)?), db::json(r.get_ref(3)?)));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut st = self.con.prepare("select ChatID, Name from ChatInfo")?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
+            let others: Vec<i64> = members
+                .get(&id)
+                .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
+                .unwrap_or_default();
+            let mut name = clean(&db::text(r.get_ref(1)?));
+            let kind = if !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
+            if name.is_empty() {
+                let names: Vec<String> = others.iter().map(|&c| self.contact_name(&Value::from(c))).collect();
+                name = names.join(", ");
+                if name.is_empty() {
+                    name = format!("chat {id}");
+                }
+            }
+            let s = stats.get(&id);
+            out.push(Chat {
+                id,
+                name,
+                kind,
+                members: others.len() + 1,
+                phones: others.iter().filter_map(|&c| self.contact(c)).map(|c| c.phone.clone()).collect(),
+                messages: s.map(|s| s.0).unwrap_or(0),
+                first: s.map(|s| ts_local(&s.1)).unwrap_or_default(),
+                last: s.map(|s| ts_local(&s.2)).unwrap_or_default(),
+            });
+        }
+        out.sort_by(|a, b| b.last.cmp(&a.last)); // stable, like Python's sort(reverse=True)
+        Ok(out)
+    }
+
+    /// Chat by id, exact name, phone number of a direct chat, or a unique name substring.
+    pub fn resolve_chat(&self, spec: &str) -> Result<Chat> {
+        let chats = self.chats()?;
+        if !spec.is_empty() && spec.chars().all(|c| c.is_ascii_digit()) && spec.len() < 9 {
+            if let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id)) {
+                return Ok(c.clone());
+            }
+        }
+        let low = spec.to_lowercase();
+        let exact: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase() == low).collect();
+        if exact.len() == 1 {
+            return Ok(exact[0].clone());
+        }
+        let digits: String = spec.chars().filter(|c| c.is_ascii_digit()).collect();
+        if digits.len() >= 7 {
+            let tail = &digits[digits.len().saturating_sub(9)..];
+            let byphone: Vec<&Chat> =
+                chats.iter().filter(|c| c.kind == "direct" && c.phones.iter().any(|p| p.ends_with(tail))).collect();
+            if byphone.len() == 1 {
+                return Ok(byphone[0].clone());
+            }
+        }
+        let part: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase().contains(&low)).collect();
+        if part.len() == 1 {
+            return Ok(part[0].clone());
+        }
+        if part.is_empty() && exact.is_empty() {
+            return fail(format!("no chat matches '{spec}'; see `viberdb chats`"));
+        }
+        let many = if exact.is_empty() { &part } else { &exact };
+        let listing: Vec<String> =
+            many.iter().take(20).map(|c| format!("  {}\t{}\t{} messages", c.id, c.name, c.messages)).collect();
+        fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+    }
+
+    // --- messages -----------------------------------------------------------------------
+    /// Calls `each` for every message matching the query, in time order (or newest first).
+    pub fn messages(&self, q: &Query<'_>, mut each: impl FnMut(Message) -> Result<()>) -> Result<()> {
+        let mut wheres: Vec<String> = Vec::new();
+        let mut args: Vec<rusqlite::types::Value> = Vec::new();
+        if let Some(ids) = q.chat_ids.filter(|ids| !ids.is_empty()) {
+            wheres.push(format!("e.ChatID in ({})", vec!["?"; ids.len()].join(",")));
+            args.extend(ids.iter().map(|&i| i.into()));
+        }
+        if let Some(since) = q.since.filter(|&t| t != 0) {
+            wheres.push("e.TimeStamp >= ?".into());
+            args.push(since.into());
+        }
+        if let Some(until) = q.until.filter(|&t| t != 0) {
+            wheres.push("e.TimeStamp < ?".into());
+            args.push(until.into());
+        }
+        if let Some(text) = q.text.filter(|t| !t.is_empty()) {
+            wheres.push("(vdb_contains(e.Body, ?) or vdb_contains(e.Info, ?))".into());
+            let needle = text.to_lowercase();
+            args.push(needle.clone().into());
+            args.push(needle.into());
+        }
+        let mut sql = format!(
+            "select * from {} e where {} order by e.TimeStamp {}",
+            self.events_source(q.reactions),
+            if wheres.is_empty() { "1".to_string() } else { wheres.join(" and ") },
+            if q.newest_first { "desc" } else { "asc" }
+        );
+        if let Some(limit) = q.limit.filter(|&l| l != 0) {
+            sql += &format!(" limit {limit}");
+        }
+        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let mut st = self.con.prepare(&sql)?;
+        let mut rows = st.query(rusqlite::params_from_iter(args))?;
+        while let Some(r) = rows.next()? {
+            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+            each(self.message(&cols, &names))?;
+        }
+        Ok(())
+    }
+
+    /// Subquery with one row per message (and reaction) in the same columns for both schemas.
+    fn events_source(&self, reactions: bool) -> String {
+        if !self.merged {
+            return format!(
+                "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
+                 m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
+                 from Events e left join Messages m on m.EventID = e.EventID \
+                 where e.Type in ({}))",
+                if reactions { "0, 3" } else { "0" }
+            );
+        }
+        let mut src = format!(
+            "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
+             MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
+        );
+        if reactions {
+            src += &format!(
+                " union all select ReactionID, TimeStamp, ContactID = {}, {EVENT_REACTION}, \
+                 ChatID, ContactID, Token, null, MessageToken, null, null, null from Reactions",
+                self.self_id
+            );
+        }
+        format!("({src})")
+    }
+
+    /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
+    /// PayloadPath, ThumbnailPath.
+    fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
+        let [_, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
+            unreachable!("events_source has 12 columns")
+        };
+        let info: Map<String, Value> = match info.as_str().filter(|s| !s.is_empty()).map(serde_json::from_str) {
+            Some(Ok(Value::Object(m))) => m,
+            _ => Map::new(),
+        };
+        let fi = match info.get("fileInfo") {
+            Some(Value::Object(m)) => m.clone(),
+            _ => Map::new(),
+        };
+        let kind = if etype.as_i64() == Some(EVENT_REACTION) {
+            "reaction".to_string()
+        } else {
+            mtype
+                .as_i64()
+                .and_then(message_type)
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("type{}", py_str(mtype)))
+        };
+        let body = if truthy(body) { py_str(body) } else { String::new() };
+        let get = |k: &str| info.get(k).cloned().unwrap_or(Value::from(""));
+        let text = match kind.as_str() {
+            "contact" => {
+                Value::from(format!("{} {}", py_str(&get("Name")), py_str(&get("PhoneNumber"))).trim().to_string())
+            }
+            "reaction" => Value::from(format!("reaction to message {body}")),
+            "deleted" | "service" | "voice" | "call" => Value::from(""),
+            "link" if body.is_empty() => get("URL"),
+            _ => Value::from(body.clone()),
+        };
+        let quote = match info.get("quote") {
+            Some(Value::Object(m)) => Some(m),
+            _ => None,
+        };
+        let from_quote = |k: &str| quote.and_then(|q| q.get(k)).cloned().unwrap_or(Value::Null);
+        let outgoing = direction.as_f64() == Some(1.0);
+        let chat_name = chat_id.as_i64().and_then(|i| chat_names.get(&i)).cloned().unwrap_or_default();
+        let sender_phone = if outgoing {
+            String::new()
+        } else {
+            contact_id.as_i64().and_then(|i| self.contact(i)).map(|c| c.phone.clone()).unwrap_or_default()
+        };
+        let path_or_empty = |v: &Value| if truthy(v) { v.clone() } else { Value::from("") };
+
+        let mut m = Map::new();
+        m.insert("time".into(), Value::from(ts_local(ts)));
+        m.insert("ts".into(), ts.clone());
+        m.insert("chat_id".into(), chat_id.clone());
+        m.insert("chat".into(), Value::from(chat_name));
+        m.insert("outgoing".into(), Value::Bool(outgoing));
+        m.insert("sender".into(), Value::from(if outgoing { "me".to_string() } else { self.contact_name(contact_id) }));
+        m.insert("sender_phone".into(), Value::from(sender_phone));
+        m.insert("type".into(), Value::from(kind));
+        m.insert("text".into(), text);
+        m.insert("token".into(), token.clone());
+        m.insert("reply_to".into(), from_quote("token"));
+        m.insert("reply_text".into(), from_quote("text"));
+        m.insert("file_name".into(), fi.get("FileName").cloned().unwrap_or(Value::from("")));
+        m.insert("file_size".into(), fi.get("FileSize").cloned().unwrap_or(Value::Null));
+        m.insert("file_md5".into(), Value::from(md5_hex(fi.get("FileHash"))));
+        m.insert("payload_path".into(), path_or_empty(payload));
+        m.insert("thumbnail_path".into(), path_or_empty(thumb));
+        m
+    }
+}
+
+/// A string field of a message ("" when absent or not a string).
+pub fn field<'a>(m: &'a Message, k: &str) -> &'a str {
+    m.get(k).and_then(Value::as_str).unwrap_or("")
+}
+
+pub fn has_file(m: &Message) -> bool {
+    ["payload_path", "file_name", "thumbnail_path"].iter().any(|k| m.get(*k).is_some_and(truthy))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Found {
+    File,
+    Thumbnail,
+    Missing,
+}
+
+impl Found {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Found::File => "file",
+            Found::Thumbnail => "thumbnail",
+            Found::Missing => "missing",
+        }
+    }
+}
+
+/// Finds files of messages: the stored path, the same name in the downloads folders, the md5 of
+/// fileInfo.FileHash among the downloads, the thumbnail (also inside a copied profile).
+pub struct Attachments {
+    dirs: Vec<PathBuf>,
+    thumb_dir: PathBuf,
+    md5: OnceCell<HashMap<String, PathBuf>>,
+}
+
+fn basename(p: &str) -> &str {
+    p.rsplit('/').next().unwrap_or(p)
+}
+
+/// Files under `dir` at any depth, skipping hidden names like glob('**/*') does.
+fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    let mut entries: Vec<_> = entries.flatten().collect();
+    entries.sort_by_key(|e| e.file_name());
+    for e in entries {
+        if e.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let Ok(t) = e.file_type() else { continue };
+        let p = e.path();
+        if t.is_dir() {
+            walk(&p, out);
+        } else if p.is_file() {
+            out.push(p);
+        }
+    }
+}
+
+fn md5_file(path: &Path) -> Option<String> {
+    let mut f = File::open(path).ok()?;
+    let mut h = Md5::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Some(hex(&h.finalize()))
+}
+
+impl Attachments {
+    pub fn new(profile: &Profile, account: &Account) -> Attachments {
+        Attachments::with_dirs(profile.downloads_dirs(), account.dir.join("Thumbnails"))
+    }
+
+    pub fn with_dirs(dirs: Vec<PathBuf>, thumb_dir: PathBuf) -> Attachments {
+        Attachments { dirs, thumb_dir, md5: OnceCell::new() }
+    }
+
+    fn md5_index(&self) -> &HashMap<String, PathBuf> {
+        self.md5.get_or_init(|| {
+            let mut files = Vec::new();
+            for d in &self.dirs {
+                walk(d, &mut files);
+            }
+            files.into_iter().filter_map(|p| md5_file(&p).map(|h| (h, p))).collect()
+        })
+    }
+
+    /// (path, found); ("", Missing) when nothing is on disk.
+    pub fn resolve(&self, m: &Message) -> (String, Found) {
+        let p = field(m, "payload_path");
+        if !p.is_empty() {
+            if Path::new(p).is_file() {
+                return (p.to_string(), Found::File);
+            }
+            for d in &self.dirs {
+                let q = d.join(basename(p));
+                if q.is_file() {
+                    return (show(&q), Found::File);
+                }
+            }
+        }
+        let md5 = field(m, "file_md5");
+        if !md5.is_empty() {
+            if let Some(q) = self.md5_index().get(md5) {
+                return (show(q), Found::File);
+            }
+        }
+        let t = field(m, "thumbnail_path");
+        if !t.is_empty() {
+            for q in [PathBuf::from(t), self.thumb_dir.join(basename(t))] {
+                if q.is_file() {
+                    return (show(&q), Found::Thumbnail);
+                }
+            }
+        }
+        (String::new(), Found::Missing)
+    }
+}
+
+#[cfg(test)]
+pub mod fixtures {
+    //! A small plain database in the Viber 29.x layout (message fields in Events), like tests/fixtures.py.
+    use super::*;
+
+    pub const T0: i64 = 1765000000000;
+
+    /// Contacts 1 (owner) and 2 (Alice), direct chat 10 between them; messages are
+    /// (body, info JSON or None, payload path) tuples, one minute apart, all incoming.
+    pub fn make_db(path: &Path, messages: &[(&str, Option<Value>, Option<&str>)]) {
+        let con = Connection::open(path).unwrap();
+        con.execute_batch(
+            "create table Contact(ContactID INT, Name TEXT, ClientName TEXT, Number TEXT);
+             create table ChatRelation(ChatID INT, ContactID INT);
+             create table ChatInfo(ChatID INT, Name TEXT);
+             create table Events(EventID INT, TimeStamp INT, Direction INT, ChatID INT, ContactID INT, Token INT,
+                                 MessageType INT, Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT);
+             insert into Contact values (1, 'Me', '', '+375000000001'), (2, 'Alice', '', '+375000000002');
+             insert into ChatRelation values (10, 1), (10, 2);
+             insert into ChatInfo values (10, '');",
+        )
+        .unwrap();
+        for (i, (body, info, payload)) in messages.iter().enumerate() {
+            let i = i as i64;
+            con.execute(
+                "insert into Events values (?, ?, 0, 10, 2, ?, ?, ?, ?, ?, '')",
+                rusqlite::params![
+                    i + 1,
+                    T0 + i * 60000,
+                    1000 + i,
+                    if payload.is_some() { 11 } else { 1 },
+                    body,
+                    info.as_ref().map(|v| v.to_string()),
+                    payload.unwrap_or(""),
+                ],
+            )
+            .unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixtures::make_db;
+    use super::*;
+    use serde_json::json;
+
+    fn found(data: &Data, text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        data.messages(&Query { text: Some(text), ..Default::default() }, |m| {
+            out.push(field(&m, "text").to_string());
+            Ok(())
+        })
+        .unwrap();
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn search_is_case_insensitive_beyond_ascii_and_literal() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("plain.db");
+        let texts = ["Привет, как дела?", "ПРИВЕТ", "hello", "a_b", "axb", "100%", "1000"];
+        make_db(&db, &texts.iter().map(|t| (*t, None, None)).collect::<Vec<_>>());
+        let data = Data::open(&db, None).unwrap();
+        assert_eq!(found(&data, "привет"), ["ПРИВЕТ", "Привет, как дела?"]);
+        assert_eq!(found(&data, "HELLO"), ["hello"]);
+        assert_eq!(found(&data, "a_b"), ["a_b"]);
+        assert_eq!(found(&data, "100%"), ["100%"]);
+    }
+
+    #[test]
+    fn md5_hex_of_file_hash() {
+        assert_eq!(md5_hex(Some(&json!("AAECAwQFBgcICQoLDA0ODw=="))), "000102030405060708090a0b0c0d0e0f");
+        for bad in [json!("not base64!"), json!("AAE"), json!(null), json!(""), json!(5)] {
+            assert_eq!(md5_hex(Some(&bad)), "");
+        }
+    }
+
+    #[test]
+    fn message_record() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("my #1? 100%.db");
+        make_db(
+            &db,
+            &[(
+                "",
+                Some(json!({"fileInfo": {"FileName": "a.jpg", "FileHash": "%%%", "FileSize": 3}})),
+                Some("/x/a.jpg"),
+            )],
+        );
+        let data = Data::open(&db, Some("375000000001")).unwrap();
+        let mut got = Vec::new();
+        data.messages(&Query::default(), |m| {
+            got.push(m);
+            Ok(())
+        })
+        .unwrap();
+        let keys: Vec<&str> = got[0].keys().map(String::as_str).collect();
+        assert_eq!(
+            keys,
+            [
+                "time",
+                "ts",
+                "chat_id",
+                "chat",
+                "outgoing",
+                "sender",
+                "sender_phone",
+                "type",
+                "text",
+                "token",
+                "reply_to",
+                "reply_text",
+                "file_name",
+                "file_size",
+                "file_md5",
+                "payload_path",
+                "thumbnail_path"
+            ]
+        );
+        let m = &got[0];
+        assert_eq!((field(m, "type"), field(m, "file_name"), field(m, "file_md5")), ("file", "a.jpg", ""));
+        assert_eq!((field(m, "sender"), field(m, "chat")), ("Alice", "Alice"));
+        assert_eq!(m["file_size"], json!(3));
+    }
+
+    #[test]
+    fn parse_time_formats() {
+        assert!(parse_time("2026-11-01").is_ok());
+        assert_eq!(parse_time("2026-11-01 12:30").unwrap() + 15000, parse_time("2026-11-01 12:30:15").unwrap());
+        assert!(parse_time("01.11.2026").is_err());
+    }
+}

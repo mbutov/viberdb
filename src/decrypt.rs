@@ -1,0 +1,555 @@
+//! Snapshot of viber.db, key selection and export into a plain SQLite file via native/viber_see.
+
+use std::env;
+use std::fs::{self, DirBuilder, File};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::thread::sleep;
+use std::time::Duration;
+
+use serde_json::{Map, Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::error::{Error, IoContext, Result, fail};
+use crate::keys;
+use crate::out::py_json;
+use crate::paths::{self, show};
+use crate::profile::{Account, Profile};
+
+/// The helper source and its build script travel inside the binary, so a local build needs no checkout.
+const SRC: &[u8] = include_bytes!("../native/viber_see.cpp");
+const BUILD_SH: &[u8] = include_bytes!("../native/build.sh");
+/// The viber_see built by .github/workflows/helper.yml from this very source and published as a release asset.
+const PREBUILT: &str = include_str!("../native/prebuilt.json");
+
+const SNAPSHOT_TRIES: u32 = 5;
+
+fn sha256_hex(data: &[u8]) -> String {
+    keys::hex(&Sha256::digest(data))
+}
+
+fn sha256_file(path: &Path) -> Result<String> {
+    let mut f = File::open(path).at(path)?;
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        let n = f.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+    }
+    Ok(keys::hex(&h.finalize()))
+}
+
+fn bin_tag(viber_dir: &Path) -> String {
+    let tag = show(viber_dir).trim_matches('/').replace('/', "_");
+    if tag.is_empty() { "root".into() } else { tag }
+}
+
+/// The released viber_see, downloaded once and checked by sha256; None when it does not fit or fails.
+fn prebuilt() -> Option<PathBuf> {
+    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+        return None;
+    }
+    let p: Value = serde_json::from_str(PREBUILT).ok()?;
+    let (url, sha, source) = (p["url"].as_str()?, p["sha256"].as_str()?, p["source_sha256"].as_str()?);
+    if source != sha256_hex(SRC) {
+        return None; // the source was changed after the release: build it here
+    }
+    let exe = paths::cache().join("bin").join("prebuilt").join(&sha[..16.min(sha.len())]).join("viber_see");
+    if exe.is_file() {
+        return Some(exe);
+    }
+    let part = exe.with_extension("part");
+    if let Err(e) = download(url, &part) {
+        eprintln!("viberdb: cannot download the prebuilt helper ({e}), building it here");
+        let _ = fs::remove_file(&part);
+        return None;
+    }
+    if sha256_file(&part).ok().as_deref() != Some(sha) {
+        let _ = fs::remove_file(&part);
+        eprintln!("viberdb: the prebuilt helper has a wrong sha256, building it here");
+        return None;
+    }
+    fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).ok()?;
+    fs::rename(&part, &exe).ok()?;
+    Some(exe)
+}
+
+pub fn download(url: &str, dest: &Path) -> Result<()> {
+    if let Some(d) = dest.parent() {
+        fs::create_dir_all(d).at(d)?;
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(60)))
+        .timeout_per_read(Some(Duration::from_secs(60)))
+        .user_agent("viberdb")
+        .build()
+        .into();
+    let resp = agent.get(url).call().map_err(|e| Error::Msg(e.to_string()))?;
+    let mut body = resp.into_body();
+    let mut f = File::create(dest).at(dest)?;
+    io::copy(&mut body.as_reader(), &mut f)?;
+    f.flush()?;
+    Ok(())
+}
+
+/// viber_see built here from the embedded native/ sources (needs g++ and Qt 6 headers).
+pub fn build(viber_dir: &Path) -> Result<PathBuf> {
+    let exe = paths::cache().join("bin").join(bin_tag(viber_dir)).join("viber_see");
+    let src = tempfile::Builder::new().prefix("viberdb-build-").tempdir()?;
+    fs::write(src.path().join("viber_see.cpp"), SRC)?;
+    fs::write(src.path().join("build.sh"), BUILD_SH)?;
+    let r = Command::new("bash")
+        .arg(src.path().join("build.sh"))
+        .arg(viber_dir)
+        .arg(&exe)
+        .output()
+        .map_err(|e| Error::Msg(format!("cannot build the native helper: bash: {e}")))?;
+    if !r.status.success() {
+        let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
+        return fail(format!("cannot build the native helper:\n{}", String::from_utf8_lossy(err).trim()));
+    }
+    fs::write(source_mark(&exe), sha256_hex(SRC))?;
+    Ok(exe)
+}
+
+/// Next to a local build: the sha256 of the source it was built from.
+fn source_mark(exe: &Path) -> PathBuf {
+    exe.with_extension("source-sha256")
+}
+
+/// Path of viber_see: one built here by build-helper from this source, else the released one, else build it now.
+pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
+    if rebuild {
+        return build(viber_dir);
+    }
+    let local = paths::cache().join("bin").join(bin_tag(viber_dir)).join("viber_see");
+    let built_from = fs::read_to_string(source_mark(&local)).unwrap_or_default();
+    if local.is_file() && built_from.trim() == sha256_hex(SRC) {
+        return Ok(local);
+    }
+    match prebuilt() {
+        Some(exe) => Ok(exe),
+        None => build(viber_dir),
+    }
+}
+
+pub fn run_helper(exe: &Path, viber_dir: &Path, args: &[&Path], hexkey: &str) -> Result<Output> {
+    let lib = show(&viber_dir.join("lib")); // the released helper has no rpath
+    let ld = match env::var("LD_LIBRARY_PATH") {
+        Ok(old) if !old.is_empty() => format!("{lib}:{old}"),
+        _ => lib,
+    };
+    let mut cmd = Command::new(exe);
+    cmd.args(args)
+        .env("VIBER_HEXKEY", hexkey)
+        .env("QT_PLUGIN_PATH", viber_dir.join("plugins"))
+        .env("QT_QPA_PLATFORM", "offscreen")
+        .env("LD_LIBRARY_PATH", ld);
+    // SAFETY: umask is async-signal-safe; the plain copy the helper writes is owner-only from its first byte.
+    unsafe {
+        cmd.pre_exec(|| {
+            libc::umask(0o077);
+            Ok(())
+        });
+    }
+    cmd.output().map_err(|e| Error::Msg(format!("cannot run {}: {e}", exe.display())))
+}
+
+/// Size and mtime (ns) of viber.db and its WAL; the WAL is reused after a checkpoint and often keeps its size.
+pub fn source_state(db_path: &Path) -> Value {
+    let mut st = Map::new();
+    for suffix in ["", "-wal"] {
+        if let Ok(m) = fs::metadata(with_suffix(db_path, suffix)) {
+            let ns = m.mtime() as i128 * 1_000_000_000 + m.mtime_nsec() as i128;
+            let key = if suffix.is_empty() { "db" } else { suffix };
+            st.insert(key.into(), json!([m.size(), ns as i64]));
+        }
+    }
+    Value::Object(st)
+}
+
+fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// true when viber.db and its -wal/-shm were copied; false when a -wal/-shm vanished meanwhile.
+fn copy_db_files(db_path: &Path, dest_dir: &Path) -> Result<bool> {
+    for suffix in ["", "-wal", "-shm"] {
+        let p = with_suffix(db_path, suffix);
+        let target = dest_dir.join(format!("viber.db{suffix}"));
+        if target.symlink_metadata().is_ok() {
+            fs::remove_file(&target)?; // left by an earlier attempt
+        }
+        if !suffix.is_empty() && !p.exists() {
+            continue;
+        }
+        match fs::copy(&p, &target) {
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !suffix.is_empty() => return Ok(false),
+            Err(e) => return Err(e).at(&p),
+        }
+    }
+    Ok(true)
+}
+
+/// Copy viber.db with its -wal/-shm: the live database of a running Viber is never opened.
+/// The files are copied one by one, so the copy is repeated when Viber changed them meanwhile
+/// (a checkpoint between the copies would lose data). Returns (copy, source_state of what was copied).
+pub fn snapshot(db_path: &Path, dest_dir: &Path) -> Result<(PathBuf, Value)> {
+    snapshot_with(db_path, dest_dir, source_state, sleep)
+}
+
+pub fn snapshot_with(
+    db_path: &Path,
+    dest_dir: &Path,
+    mut state: impl FnMut(&Path) -> Value,
+    mut pause: impl FnMut(Duration),
+) -> Result<(PathBuf, Value)> {
+    for attempt in 0..SNAPSHOT_TRIES {
+        let before = state(db_path);
+        if copy_db_files(db_path, dest_dir)? && state(db_path) == before {
+            return Ok((dest_dir.join("viber.db"), before));
+        }
+        pause(Duration::from_millis(200 * (attempt as u64 + 1)));
+    }
+    fail(format!("{} kept changing while it was copied; try again", db_path.display()))
+}
+
+pub fn find_key(
+    exe: &Path,
+    viber_dir: &Path,
+    snap: &Path,
+    profile: &Profile,
+    account: &Account,
+    explicit: Option<&str>,
+) -> Result<(&'static str, String)> {
+    let users = [profile.owner(), env::var("USER").unwrap_or_default()];
+    let ts = account.timestamp_text();
+    let mut tried = Vec::new();
+    for (scheme, k) in keys::candidates(&profile.machine_id(), ts.as_deref(), &users, explicit) {
+        let r = run_helper(exe, viber_dir, &[Path::new("check"), snap], &k)?;
+        if r.status.success() {
+            return Ok((scheme, k));
+        }
+        tried.push(scheme);
+    }
+    let mut hint = String::new();
+    if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
+        hint = format!(
+            "\nFor a profile copied from another machine put that machine's /etc/machine-id into \
+             {}/machine-id or pass --machine-id.",
+            profile.path.display()
+        );
+    }
+    let tried = if tried.is_empty() { "nothing".to_string() } else { tried.join(", ") };
+    fail(format!("no key opened {} (tried: {tried}){hint}", account.db.display()))
+}
+
+/// The cache holds decrypted histories: owner only, whichever command created it first.
+pub fn private_cache(cache: &Path) -> Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(cache).at(cache)?;
+    fs::set_permissions(cache, fs::Permissions::from_mode(0o700)).at(cache)?;
+    Ok(())
+}
+
+/// Metadata of a cached copy; None when it is absent or damaged (then the copy is made again).
+fn load_meta(path: &Path) -> Option<Map<String, Value>> {
+    let text = fs::read_to_string(path).ok()?;
+    match serde_json::from_str(&text).ok()? {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }
+}
+
+fn remove_db(path: &Path) {
+    for p in [path.to_path_buf(), with_suffix(path, "-journal")] {
+        if p.symlink_metadata().is_ok() {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn add_indexes(path: &Path) -> Result<()> {
+    let con = rusqlite::Connection::open(path)?;
+    for sql in [
+        "create index if not exists vdb_events_chat on Events(ChatID, TimeStamp)",
+        "create index if not exists vdb_events_id on Events(EventID)",
+        "create index if not exists vdb_messages_id on Messages(EventID)", // Viber 27.x only
+    ] {
+        let _ = con.execute(sql, []);
+    }
+    Ok(())
+}
+
+pub struct Decrypted {
+    pub path: PathBuf,
+    pub meta: Map<String, Value>,
+}
+
+/// Plain copy of the account database. Without `out` a per-account cache is used and refreshed
+/// only when viber.db or its WAL changed.
+pub fn decrypt(
+    profile: &Profile,
+    account: &Account,
+    out: Option<PathBuf>,
+    viber_dir: &Path,
+    explicit_key: Option<&str>,
+    refresh: bool,
+) -> Result<Decrypted> {
+    let job = Job { profile, account, viber_dir, explicit_key };
+    decrypt_in(&paths::cache(), || helper(viber_dir, false), &job, out, refresh)
+}
+
+#[derive(Clone, Copy)]
+pub struct Job<'a> {
+    pub profile: &'a Profile,
+    pub account: &'a Account,
+    pub viber_dir: &'a Path,
+    pub explicit_key: Option<&'a str>,
+}
+
+/// decrypt() with the cache directory and the helper given; tests pass a fake helper.
+pub fn decrypt_in(
+    cache: &Path,
+    exe: impl FnOnce() -> Result<PathBuf>,
+    job: &Job<'_>,
+    out: Option<PathBuf>,
+    refresh: bool,
+) -> Result<Decrypted> {
+    let Job { profile, account, viber_dir, explicit_key } = *job;
+    private_cache(cache)?;
+    let (out, meta_path) = match out {
+        Some(o) => (o, None),
+        None => {
+            let o = cache.join(format!("{}.db", account.id));
+            let meta_path = with_suffix(&o, ".json");
+            if !refresh && o.exists() {
+                if let Some(mut meta) = load_meta(&meta_path) {
+                    let same_source = meta.get("source").and_then(Value::as_str) == Some(&show(&account.db));
+                    if same_source && meta.get("state") == Some(&source_state(&account.db)) {
+                        meta.insert("cached".into(), Value::Bool(true));
+                        return Ok(Decrypted { path: o, meta });
+                    }
+                }
+            }
+            (o, Some(meta_path))
+        }
+    };
+    let exe = exe()?;
+    let part = with_suffix(&out, ".part");
+    remove_db(&part);
+    let made = (|| -> Result<(Value, &'static str)> {
+        let tmp = tempfile::Builder::new().prefix("viberdb-").tempdir()?;
+        let (snap, state) = snapshot(&account.db, tmp.path())?;
+        let (scheme, k) = find_key(&exe, viber_dir, &snap, profile, account, explicit_key)?;
+        let r = run_helper(&exe, viber_dir, &[Path::new("export"), &snap, &part], &k)?;
+        if !r.status.success() {
+            let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
+            return fail(format!("export failed: {}", String::from_utf8_lossy(err).trim()));
+        }
+        add_indexes(&part)?;
+        fs::set_permissions(&part, fs::Permissions::from_mode(0o600)).at(&part)?;
+        fs::rename(&part, &out).at(&out)?;
+        Ok((state, scheme))
+    })();
+    let (state, scheme) = match made {
+        Ok(v) => v,
+        Err(e) => {
+            remove_db(&part); // a partial plain copy of the history must not stay on disk
+            return Err(e);
+        }
+    };
+    let mut meta = Map::new();
+    meta.insert("source".into(), Value::from(show(&account.db)));
+    meta.insert("account".into(), Value::from(account.id.clone()));
+    meta.insert("state".into(), state);
+    meta.insert("key_scheme".into(), Value::from(scheme));
+    meta.insert("created".into(), Value::from(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()));
+    meta.insert("cached".into(), Value::Bool(false));
+    if let Some(mp) = meta_path {
+        fs::write(&mp, py_json(&Value::Object(meta.clone()))).at(&mp)?;
+        fs::set_permissions(&mp, fs::Permissions::from_mode(0o600)).at(&mp)?;
+    }
+    Ok(Decrypted { path: out, meta })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(p: &Path, s: &str) {
+        fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn state_sees_changes_within_a_second() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("viber.db");
+        write(&db, "db");
+        let f = File::options().write(true).open(&db).unwrap();
+        let t = std::time::UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+        f.set_modified(t).unwrap();
+        let before = source_state(&db);
+        f.set_modified(t + Duration::from_nanos(500)).unwrap();
+        assert_ne!(source_state(&db), before);
+    }
+
+    #[test]
+    fn copy_is_repeated_while_the_source_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("viber.db");
+        write(&db, "db");
+        let snap_dir = d.path().join("snap");
+        fs::create_dir(&snap_dir).unwrap();
+        let mut states =
+            vec![json!({"db": [1, 1]}), json!({"db": [1, 2]}), json!({"db": [1, 2]}), json!({"db": [1, 2]})]
+                .into_iter();
+        let (snap, state) = snapshot_with(&db, &snap_dir, |_| states.next().unwrap(), |_| {}).unwrap();
+        assert_eq!((snap, state), (snap_dir.join("viber.db"), json!({"db": [1, 2]})));
+    }
+
+    #[test]
+    fn gives_up_when_the_source_keeps_changing() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("viber.db");
+        write(&db, "db");
+        let mut n = 0;
+        let r = snapshot_with(
+            &db,
+            d.path(),
+            |_| {
+                n += 1;
+                json!({"db": [1, n]})
+            },
+            |_| {},
+        );
+        assert!(r.is_err());
+    }
+
+    #[test]
+    fn wal_of_an_earlier_attempt_is_not_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("viber.db");
+        write(&db, "db");
+        let snap_dir = d.path().join("snap");
+        fs::create_dir(&snap_dir).unwrap();
+        write(&snap_dir.join("viber.db-wal"), "stale");
+        snapshot(&db, &snap_dir).unwrap();
+        let names: Vec<_> = fs::read_dir(&snap_dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, ["viber.db"]);
+    }
+
+    /// A profile with one account and a fake viber_see that "exports" a prepared plain database.
+    struct Fake {
+        dir: tempfile::TempDir,
+        profile: Profile,
+        account: Account,
+    }
+
+    impl Fake {
+        fn new() -> Fake {
+            let dir = tempfile::tempdir().unwrap();
+            let prof_dir = dir.path().join("profile");
+            fs::create_dir_all(prof_dir.join("375000000001")).unwrap();
+            let con = rusqlite::Connection::open(prof_dir.join("config.db")).unwrap();
+            con.execute_batch(
+                "create table Accounts(ID TEXT, NickName TEXT, TimeStamp INT, IsDefault INT);
+                 insert into Accounts values ('375000000001', 'me', 1, 1);",
+            )
+            .unwrap();
+            write(&prof_dir.join("375000000001").join("viber.db"), "encrypted");
+            let plain = dir.path().join("prepared.db");
+            rusqlite::Connection::open(&plain)
+                .unwrap()
+                .execute_batch("create table Events(EventID INT, ChatID INT, TimeStamp INT)")
+                .unwrap();
+            let script = format!(
+                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) echo x >> '{log}'; cp '{plain}' \"$3\"\n    \
+                 if [ -e '{fail}' ]; then echo 'viber_see: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
+                log = dir.path().join("exports.log").display(),
+                plain = plain.display(),
+                fail = dir.path().join("fail").display()
+            );
+            let exe = dir.path().join("viber_see");
+            write(&exe, &script);
+            fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+            let profile = Profile::new(Some(prof_dir.to_str().unwrap()), Some("0123"), None, None).unwrap();
+            let account = profile.account(None).unwrap();
+            Fake { dir, profile, account }
+        }
+
+        fn cache(&self) -> PathBuf {
+            self.dir.path().join("cache").join("viberdb")
+        }
+
+        fn run(&self, out: Option<PathBuf>, refresh: bool) -> Result<Decrypted> {
+            let job = Job {
+                profile: &self.profile,
+                account: &self.account,
+                viber_dir: self.dir.path(),
+                explicit_key: Some("ff"),
+            };
+            decrypt_in(&self.cache(), || Ok(self.dir.path().join("viber_see")), &job, out, refresh)
+        }
+
+        fn exports(&self) -> usize {
+            fs::read_to_string(self.dir.path().join("exports.log")).map(|s| s.lines().count()).unwrap_or(0)
+        }
+    }
+
+    fn mode(p: &Path) -> u32 {
+        fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    fn failed_export_leaves_no_plain_data() {
+        let f = Fake::new();
+        write(&f.dir.path().join("fail"), "");
+        let out_dir = f.dir.path().join("out");
+        fs::create_dir(&out_dir).unwrap();
+        let err = f.run(Some(out_dir.join("plain.db")), true).err().unwrap();
+        assert!(err.to_string().contains("disk full"), "{err}");
+        assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn cache_is_private_even_if_created_by_another_command() {
+        let f = Fake::new();
+        fs::create_dir_all(f.cache()).unwrap();
+        fs::set_permissions(f.cache(), fs::Permissions::from_mode(0o755)).unwrap();
+        let d = f.run(None, false).unwrap();
+        assert_eq!((mode(&f.cache()), mode(&d.path), d.meta["cached"].clone()), (0o700, 0o600, json!(false)));
+        assert_eq!(d.meta["key_scheme"], json!("explicit"));
+    }
+
+    #[test]
+    fn cache_is_reused_and_a_damaged_meta_is_redone() {
+        let f = Fake::new();
+        f.run(None, false).unwrap();
+        assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(true));
+        write(&f.cache().join("375000000001.db.json"), "{broken");
+        assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
+        assert_eq!(f.exports(), 2);
+    }
+
+    #[test]
+    fn files_of_the_helper_are_private() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("plain.db");
+        let script = d.path().join("helper.sh");
+        write(&script, "#!/bin/sh\necho \"$VIBER_HEXKEY\" > \"$1\"\n");
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        let r = run_helper(&script, d.path(), &[&out], "ff").unwrap();
+        assert!(r.status.success());
+        assert_eq!(fs::read_to_string(&out).unwrap(), "ff\n");
+        assert_eq!(fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+}

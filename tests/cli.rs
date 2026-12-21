@@ -1,0 +1,100 @@
+//! The command line as a whole: the built binary on a small plain database.
+
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
+
+/// Contacts 1 (owner) and 2 (Alice), direct chat 10, three incoming messages.
+fn plain_db(dir: &Path) -> PathBuf {
+    let path = dir.join("plain.db");
+    let con = rusqlite::Connection::open(&path).unwrap();
+    con.execute_batch(
+        "create table Contact(ContactID INT, Name TEXT, ClientName TEXT, Number TEXT);
+         create table ChatRelation(ChatID INT, ContactID INT);
+         create table ChatInfo(ChatID INT, Name TEXT);
+         create table Events(EventID INT, TimeStamp INT, Direction INT, ChatID INT, ContactID INT, Token INT,
+                             MessageType INT, Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT);
+         insert into Contact values (1, 'Me', '', '+375000000001'), (2, 'Alice', '', '+375000000002');
+         insert into ChatRelation values (10, 1), (10, 2);
+         insert into ChatInfo values (10, '');
+         insert into Events values (1, 1765000000000, 0, 10, 2, 1000, 1, 'Привет', null, '', ''),
+                                   (2, 1765000060000, 0, 10, 2, 1001, 1, 'hi', null, '', ''),
+                                   (3, 1765000120000, 1, 10, 1, 1002, 1, 'ПРИВЕТ всем', null, '', '');",
+    )
+    .unwrap();
+    path
+}
+
+fn viberdb(args: &[&str]) -> (i32, String, String) {
+    let r = Command::new(BIN).args(args).output().unwrap();
+    (r.status.code().unwrap_or(-1), String::from_utf8(r.stdout).unwrap(), String::from_utf8(r.stderr).unwrap())
+}
+
+#[test]
+fn version() {
+    assert_eq!(viberdb(&["--version"]).1.trim(), env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn info_with_plain_copy_needs_no_profile() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let (rc, out, err) =
+        viberdb(&["--plain", db.to_str().unwrap(), "--profile", "/nonexistent", "--format", "json", "info"]);
+    assert_eq!(rc, 0, "{err}");
+    let info: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((info["events"].as_i64(), info["chats"].as_i64()), (Some(3), Some(1)));
+    assert!(info.get("error").is_none());
+}
+
+#[test]
+fn search_and_messages_as_json_lines() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let (rc, out, _) = viberdb(&["--plain", plain, "--format", "json", "search", "привет"]);
+    assert_eq!(rc, 0);
+    let texts: Vec<String> =
+        out.lines().map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap()["text"].to_string()).collect();
+    assert_eq!(texts, ["\"ПРИВЕТ всем\"", "\"Привет\""]);
+    let (rc, out, _) = viberdb(&["--plain", plain, "--format", "tsv", "messages", "Alice", "--last", "2"]);
+    assert_eq!(rc, 0);
+    let lines: Vec<&str> = out.lines().collect();
+    assert!(lines[0].starts_with("time\tts\tchat_id\tchat\toutgoing\tsender"));
+    assert_eq!(lines.len(), 3);
+    assert!(lines[2].contains("\tTrue\tme\t"));
+}
+
+#[test]
+fn closed_pipe_is_not_an_error() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let many = "with recursive n(i) as (select 1 union all select i + 1 from n limit 300000) select i from n";
+    let mut child = Command::new(BIN)
+        .args(["--plain", db.to_str().unwrap(), "sql", many])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap(); // reader dropped: `| head -1`
+    let mut err = String::new();
+    child.stderr.take().unwrap().read_to_string(&mut err).unwrap();
+    assert_eq!((child.wait().unwrap().code(), err.as_str()), (Some(0), ""));
+}
+
+#[test]
+fn errors_go_to_stderr_with_exit_code() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let (rc, out, err) = viberdb(&["--plain", plain, "messages", "nobody"]);
+    assert_eq!((rc, out.as_str(), err.as_str()), (1, "", "viberdb: no chat matches 'nobody'; see `viberdb chats`\n"));
+    assert_eq!(viberdb(&["--plain", plain, "attachments", "10"]).0, 2);
+    assert_eq!(
+        viberdb(&["--plain", plain, "sql", "delete from Events"]).2,
+        "viberdb: attempt to write a readonly database\n"
+    );
+}
