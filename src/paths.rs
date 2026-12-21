@@ -83,8 +83,16 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(unix)]
     fn abspath_normalizes() {
         assert_eq!(abspath("/a/./b/../c"), PathBuf::from("/a/c"));
         assert_eq!(abspath("/../x"), PathBuf::from("/x"));
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn abspath_normalizes() {
+        assert_eq!(abspath(r"C:\a\.\b\..\c"), PathBuf::from(r"C:\a\c"));
+        assert_eq!(abspath(r"C:\..\x"), PathBuf::from(r"C:\x"));
     }
 }
