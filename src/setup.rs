@@ -230,7 +230,7 @@ mod tests {
             assert_eq!(fs::metadata(&installed).unwrap().permissions().mode() & 0o777, 0o755);
         }
         // installing the installed binary again changes nothing
-        let again = install(&fs::canonicalize(&installed).unwrap(), &bin).unwrap();
+        let again = install(&paths::plain_windows_path(&fs::canonicalize(&installed).unwrap()), &bin).unwrap();
         assert!(again.already);
 
         let cache = d.path().join("cache");
