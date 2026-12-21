@@ -25,5 +25,5 @@ rpath=${VIBERSEE_RPATH-$viber/lib}
 g++ -std=c++17 -O2 -fPIC -DQT_NO_VERSION_TAGGING \
   -I"$inc" -I"$inc/QtCore" -I"$inc/QtSql" \
   -o "$out" "$here/viber_see.cpp" \
-  -L"$tmp" ${rpath:+-Wl,-rpath,"$rpath"} -lQt6Core -lQt6Sql
+  -L"$tmp" -Wl,-rpath-link,"$viber/lib" ${rpath:+-Wl,-rpath,"$rpath"} -lQt6Core -lQt6Sql
 echo "$out"
