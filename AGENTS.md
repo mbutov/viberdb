@@ -44,7 +44,9 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
-* `decrypt [-o FILE]` - write a plain SQLite copy for other tools.
+* `decrypt [-o FILE]` - write a plain SQLite copy for other tools; later
+  `--plain FILE` reads such a copy without a profile (`--account PHONE`
+  names the owner, default contact 1).
 * `build-helper` - build the native helper locally; a local build is used
   instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not

@@ -98,3 +98,26 @@ fn errors_go_to_stderr_with_exit_code() {
         "viberdb: attempt to write a readonly database\n"
     );
 }
+
+#[test]
+fn plain_copy_owner_from_account() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let name = |args: &[&str]| {
+        let (rc, out, err) = viberdb(&[&["--plain", plain, "--format", "json"], args, &["chats"]].concat());
+        assert_eq!(rc, 0, "{err}");
+        serde_json::from_str::<serde_json::Value>(out.lines().next().unwrap()).unwrap()["name"].to_string()
+    };
+    assert_eq!(name(&[]), "\"Alice\""); // contact 1 is the owner by default
+    assert_eq!(name(&["--account", "+375000000002"]), "\"Me\""); // Alice's copy: the other person is Me
+}
+
+#[test]
+fn key_must_be_hex() {
+    for bad in ["zz", "abc", "61'; drop"] {
+        let (rc, _, err) = viberdb(&["--profile", "/nonexistent", "--key", bad, "decrypt"]);
+        assert_eq!(rc, 1);
+        assert_eq!(err, "viberdb: --key must be a hex string with an even number of digits\n");
+    }
+}

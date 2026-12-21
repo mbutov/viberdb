@@ -51,7 +51,7 @@ struct Source {
     /// Viber profile directory or its copy (default ~/.ViberPC)
     #[arg(long, value_name = "DIR", global = true)]
     profile: Option<String>,
-    /// account (phone number directory) if the profile has several
+    /// account (phone number directory) if the profile has several; with --plain: the owner's phone
     #[arg(long, value_name = "PHONE", global = true)]
     account: Option<String>,
     /// machine-id of the machine the profile comes from (default: <profile>/machine-id, then /etc/machine-id)
@@ -60,7 +60,7 @@ struct Source {
     /// OS user of the profile owner (older key scheme)
     #[arg(long, value_name = "NAME", global = true)]
     user: Option<String>,
-    /// raw hexkey, skips the key search
+    /// raw hexkey (hex digits), skips the key search
     #[arg(long, value_name = "HEX", global = true)]
     key: Option<String>,
     /// folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
@@ -234,17 +234,29 @@ impl Source {
         Ok(d)
     }
 
+    /// --key as given, checked: hex digits only, an even number of them.
+    fn key(&self) -> Result<Option<&str>> {
+        match self.key.as_deref().filter(|k| !k.is_empty()) {
+            None => Ok(None),
+            Some(k) if k.len() % 2 == 0 && k.chars().all(|c| c.is_ascii_hexdigit()) => Ok(Some(k)),
+            Some(_) => fail("--key must be a hex string with an even number of digits"),
+        }
+    }
+
     fn open(&self) -> Result<Opened> {
+        let key = self.key()?;
         if let Some(plain) = &self.plain {
             let mut meta = Map::new();
             meta.insert("source".into(), Value::from(plain.clone()));
             meta.insert("cached".into(), Value::Bool(true));
-            let data = Data::open(Path::new(plain), None)?;
+            // the owner of a plain copy is the contact with the --account phone (default: contact 1)
+            let owner = self.account.as_deref().map(|a| a.trim_start_matches('+'));
+            let data = Data::open(Path::new(plain), owner)?;
             return Ok(Opened { data, profile: None, account: None, path: PathBuf::from(plain), meta });
         }
         let prof = self.profile()?;
         let acc = prof.account(self.account.as_deref())?;
-        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, self.key.as_deref(), self.refresh)?;
+        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh)?;
         let data = Data::open(&d.path, Some(&acc.id))?;
         Ok(Opened { data, profile: Some(prof), account: Some(acc), path: d.path, meta: d.meta })
     }
@@ -361,10 +373,11 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
 
 fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>) -> Result<u8> {
     let s = &a.src;
+    let key = s.key()?;
     let prof = s.profile()?;
     let acc = prof.account(s.account.as_deref())?;
     let target = output.as_deref().map(abspath);
-    let d = decrypt(&prof, &acc, target, &s.viber_dir()?, s.key.as_deref(), true)?;
+    let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true)?;
     out.line(&show(&d.path))?;
     out.flush()?;
     eprintln!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
