@@ -1,6 +1,7 @@
 // viber_see - opens a Viber Desktop database encrypted with SQLite SEE through the SQLite
 // driver shipped with Viber (<viber>/plugins/sqldrivers/libqsqlite.so) and either checks a
-// key or exports every table into a plain (unencrypted) SQLite file.
+// key or exports the whole database (tables with their definitions, data, indexes, views, triggers)
+// into a plain (unencrypted) SQLite file.
 //
 //   VIBER_HEXKEY=<hex> viber_see check  <encrypted.db>
 //   VIBER_HEXKEY=<hex> viber_see export <encrypted.db> <plain.db>
@@ -13,6 +14,8 @@
 #include <QCoreApplication>
 #include <QSqlDatabase>
 #include <QSqlError>
+#include <QList>
+#include <QRegularExpression>
 #include <QSqlQuery>
 #include <QStringList>
 
@@ -23,6 +26,102 @@
 static int fail(const char* what, const QString& detail, int code) {
     std::fprintf(stderr, "viber_see: %s: %s\n", what, detail.toUtf8().constData());
     return code;
+}
+
+struct Object {
+    QString type, name, sql;
+};
+
+static QString quoted(QString name) {
+    name.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+    return QLatin1Char('"') + name + QLatin1Char('"');
+}
+
+// "CREATE [UNIQUE|VIRTUAL] TABLE|INDEX|VIEW|TRIGGER [IF NOT EXISTS] name ..." -> the same object in the
+// plain database; empty when the statement has another form
+static QString inPlain(const QString& sql) {
+    static const QRegularExpression head(
+        QStringLiteral("^\\s*CREATE\\s+(?:(?:UNIQUE|VIRTUAL)\\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\\s+"
+                       "(?:IF\\s+NOT\\s+EXISTS\\s+)?"),
+        QRegularExpression::CaseInsensitiveOption);
+    const QRegularExpressionMatch m = head.match(sql);
+    if (!m.hasMatch())
+        return QString();
+    QString out = sql;
+    out.insert(m.capturedEnd(), QStringLiteral("plain."));
+    return out;
+}
+
+static bool exists(QSqlQuery& q, const QString& schema, const QString& name) {
+    q.prepare(QStringLiteral("SELECT 1 FROM %1.sqlite_master WHERE name = ?").arg(schema));
+    q.addBindValue(name);
+    return q.exec() && q.next();
+}
+
+// Copies every table with its original definition (keys, defaults, types), then indexes, views and
+// triggers (last, so that they do not fire while copying) into the plain file `dst`.
+// A table whose definition does not work here keeps its data through CREATE TABLE AS.
+static int exportPlain(QSqlQuery& q, const QString& dst) {
+    QList<Object> objects;
+    q.exec(QStringLiteral("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
+                          "ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid"));
+    while (q.next())
+        objects.append({q.value(0).toString(), q.value(1).toString(), q.value(2).toString()});
+
+    QString attach = dst;
+    attach.replace(QLatin1Char('\''), QStringLiteral("''"));
+    if (!q.exec(QStringLiteral("ATTACH DATABASE '%1' AS plain KEY ''").arg(attach)))
+        return fail("attach", q.lastError().text(), 4);
+    if (!q.exec(QStringLiteral("BEGIN")))
+        return fail("begin", q.lastError().text(), 4);
+
+    int tables = 0, simplified = 0, others = 0, skipped = 0;
+    for (const Object& o : objects) {
+        if (o.type != QLatin1String("table"))
+            continue;
+        const QString n = quoted(o.name);
+        if (exists(q, QStringLiteral("plain"), o.name))
+            continue; // a shadow table made by a virtual table created before; filled through it
+        const QString create = inPlain(o.sql);
+        bool copied = !create.isEmpty() && q.exec(create);
+        if (copied && !q.exec(QStringLiteral("INSERT INTO plain.%1 SELECT * FROM main.%1").arg(n))) {
+            q.exec(QStringLiteral("DROP TABLE plain.%1").arg(n));
+            copied = false;
+        }
+        if (!copied) {
+            std::fprintf(stderr, "viber_see: %s: original definition not usable (%s), copied as plain columns\n",
+                         o.name.toUtf8().constData(), q.lastError().text().toUtf8().constData());
+            if (!q.exec(QStringLiteral("CREATE TABLE plain.%1 AS SELECT * FROM main.%1").arg(n)))
+                return fail("copy table", o.name + QStringLiteral(": ") + q.lastError().text(), 4);
+            ++simplified;
+        }
+        ++tables;
+    }
+    // AUTOINCREMENT counters
+    if (exists(q, QStringLiteral("main"), QStringLiteral("sqlite_sequence")) &&
+        exists(q, QStringLiteral("plain"), QStringLiteral("sqlite_sequence"))) {
+        if (!q.exec(QStringLiteral("DELETE FROM plain.sqlite_sequence")) ||
+            !q.exec(QStringLiteral("INSERT INTO plain.sqlite_sequence SELECT * FROM main.sqlite_sequence")))
+            return fail("copy sqlite_sequence", q.lastError().text(), 4);
+    }
+    for (const Object& o : objects) {
+        if (o.type == QLatin1String("table"))
+            continue;
+        const QString create = inPlain(o.sql);
+        if (!create.isEmpty() && q.exec(create)) {
+            ++others;
+        } else {
+            ++skipped;
+            std::fprintf(stderr, "viber_see: %s %s not copied: %s\n", o.type.toUtf8().constData(),
+                         o.name.toUtf8().constData(), q.lastError().text().toUtf8().constData());
+        }
+    }
+    if (!q.exec(QStringLiteral("COMMIT")))
+        return fail("commit", q.lastError().text(), 4);
+    q.exec(QStringLiteral("DETACH DATABASE plain"));
+    std::printf("exported %d tables (%d as plain columns), %d indexes, views and triggers (%d skipped)\n", tables,
+                simplified, others, skipped);
+    return 0;
 }
 
 int main(int argc, char* argv[]) {
@@ -56,39 +155,9 @@ int main(int argc, char* argv[]) {
             std::printf("ok %d\n", objects);
         } else {
             const QString dst = QString::fromLocal8Bit(argv[3]);
-            QStringList tables, indexes;
-            q.exec(QStringLiteral("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"));
-            while (q.next())
-                tables << q.value(0).toString();
-            q.exec(QStringLiteral("SELECT sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL"));
-            while (q.next())
-                indexes << q.value(0).toString();
-            QString attach = dst;
-            attach.replace(QLatin1Char('\''), QStringLiteral("''"));
-            if (!q.exec(QStringLiteral("ATTACH DATABASE '%1' AS plain KEY ''").arg(attach)))
-                return fail("attach", q.lastError().text(), 4);
-            if (!q.exec(QStringLiteral("BEGIN")))
-                return fail("begin", q.lastError().text(), 4);
-            for (const QString& t : tables) {
-                QString n = t;
-                n.replace(QLatin1Char('"'), QStringLiteral("\"\""));
-                if (!q.exec(QStringLiteral("CREATE TABLE plain.\"%1\" AS SELECT * FROM main.\"%1\"").arg(n)))
-                    return fail("copy table", t + QStringLiteral(": ") + q.lastError().text(), 4);
-            }
-            int copiedIdx = 0;
-            for (QString sql : indexes) {
-                // "CREATE [UNIQUE] INDEX name ON table(...)" -> same index in the plain database
-                const int on = sql.indexOf(QStringLiteral(" INDEX "), 0, Qt::CaseInsensitive);
-                if (on < 0)
-                    continue;
-                sql.insert(on + 7, QStringLiteral("plain."));
-                if (q.exec(sql))
-                    ++copiedIdx;
-            }
-            if (!q.exec(QStringLiteral("COMMIT")))
-                return fail("commit", q.lastError().text(), 4);
-            q.exec(QStringLiteral("DETACH DATABASE plain"));
-            std::printf("exported %lld tables, %d indexes\n", static_cast<long long>(tables.size()), copiedIdx);
+            const int rc = exportPlain(q, dst);
+            if (rc)
+                return rc;
         }
         db.close();
     }
