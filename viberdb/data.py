@@ -1,5 +1,6 @@
 """Queries over a decrypted (plain) copy of viber.db."""
 import base64
+import binascii
 import datetime
 import glob
 import hashlib
@@ -7,7 +8,7 @@ import json
 import os
 import sqlite3
 
-from viberdb.profile import clean
+from viberdb.profile import clean, connect_ro
 
 # Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/schema.md.
 MESSAGE_TYPES = {
@@ -31,10 +32,26 @@ def parse_time(s):
     raise ValueError(f'bad time {s!r}, use YYYY-MM-DD[ HH:MM[:SS]]')
 
 
+def contains(haystack, needle):
+    """Case-insensitive substring test for any script; SQLite LIKE folds ASCII only."""
+    return haystack is not None and needle in str(haystack).casefold()
+
+
+def md5_hex(file_hash):
+    """fileInfo.FileHash (base64 of md5) as hex; '' when it is absent or malformed."""
+    if not isinstance(file_hash, str) or not file_hash:
+        return ''
+    try:
+        return base64.b64decode(file_hash, validate=True).hex()
+    except (binascii.Error, ValueError):
+        return ''
+
+
 class Data:
     def __init__(self, path, account_id=None):
-        self.con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+        self.con = connect_ro(path)
         self.con.row_factory = sqlite3.Row
+        self.con.create_function('vdb_contains', 2, contains, deterministic=True)
         self.contacts = {}
         for r in self.con.execute('select ContactID, Name, ClientName, Number from Contact'):
             self.contacts[r['ContactID']] = {'id': r['ContactID'], 'name': clean(r['Name']) or clean(r['ClientName']),
@@ -116,7 +133,7 @@ class Data:
         if until:
             where.append('e.TimeStamp < ?'); args.append(until)
         if text:
-            where.append("(e.Body like ? or e.Info like ?)"); args += [f'%{text}%'] * 2
+            where.append('(vdb_contains(e.Body, ?) or vdb_contains(e.Info, ?))'); args += [text.casefold()] * 2
         order = 'desc' if newest_first else 'asc'
         sql = (f'select * from {self._events_source(reactions)} e '
                f'where {" and ".join(where) or "1"} order by e.TimeStamp {order}')
@@ -173,7 +190,7 @@ class Data:
             'type': kind, 'text': text, 'token': r['Token'],
             'reply_to': (quote or {}).get('token'), 'reply_text': (quote or {}).get('text'),
             'file_name': fi.get('FileName', ''), 'file_size': fi.get('FileSize'),
-            'file_md5': base64.b64decode(fi['FileHash']).hex() if fi.get('FileHash') else '',
+            'file_md5': md5_hex(fi.get('FileHash')),
             'payload_path': r['PayloadPath'] or '', 'thumbnail_path': r['ThumbnailPath'] or '',
         }
 

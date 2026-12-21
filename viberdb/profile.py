@@ -1,5 +1,6 @@
 """Locating a Viber Desktop profile (~/.ViberPC or a copy of it) and its accounts."""
 import os
+import pathlib
 import pwd
 import re
 import sqlite3
@@ -9,6 +10,11 @@ BIDI = re.compile('[⁦-⁩‎‏]')
 
 def clean(s):
     return BIDI.sub('', s or '').strip()
+
+
+def connect_ro(path):
+    """Read-only connection; the path goes into a file: URI, so ?, # and % in it are escaped."""
+    return sqlite3.connect(pathlib.Path(os.path.abspath(path)).as_uri() + '?mode=ro', uri=True)
 
 
 class ProfileError(Exception):
@@ -30,7 +36,7 @@ class Profile:
 
     # --- accounts ---------------------------------------------------------------------
     def accounts(self):
-        con = sqlite3.connect(f'file:{self.config_db}?mode=ro', uri=True)
+        con = connect_ro(self.config_db)
         try:
             rows = con.execute('select ID, NickName, TimeStamp, IsDefault from Accounts').fetchall()
         finally:
