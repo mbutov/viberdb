@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use crate::error::{Error, IoContext, Result, fail};
-use crate::out::py_json_pretty;
+use crate::out::json_pretty;
 use crate::viber::{self, DRIVER};
 
 pub const URL: &str = "https://download.cdn.viber.com/cdn/desktop/Linux/viber.deb";
@@ -263,7 +263,7 @@ fn install(cache: &Path, part: &Path) -> Result<Got> {
     fs::rename(part, work.join("viber.deb")).at(&work)?;
     meta.insert("version".into(), Value::from(version.clone()));
     meta.insert("downloaded".into(), Value::from(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()));
-    fs::write(work.join("viber.json"), py_json_pretty(&Value::Object(meta)))?;
+    fs::write(work.join("viber.json"), json_pretty(&Value::Object(meta)))?;
     let _ = fs::remove_dir_all(&dest);
     fs::rename(&work, &dest).at(&dest)?;
     let tmp_link = cache.join("current.part");

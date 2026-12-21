@@ -22,7 +22,7 @@ use serde_json::{Map, Value};
 use crate::data::{Attachments, Chat, Data, Found, Message, Query, field, has_file, parse_time};
 use crate::decrypt::{decrypt, helper};
 use crate::error::{Error, IoContext, Result, fail};
-use crate::out::{Format, Out, py_json, py_json_pretty, py_str, truthy};
+use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
 use crate::paths::{abspath, show};
 use crate::profile::{Account, Profile};
 
@@ -239,12 +239,12 @@ fn fmt_message(m: &Message, with_chat: bool, path: Option<&str>) -> String {
         head += &format!("[{}] ", field(m, "chat"));
     }
     head += field(m, "sender");
-    let mut body = py_str(&m["text"]);
+    let mut body = plain(&m["text"]);
     let kind = field(m, "type");
     if kind != "text" {
         let mut label = kind.to_string();
         if truthy(&m["file_name"]) {
-            label += &format!(": {}", py_str(&m["file_name"]));
+            label += &format!(": {}", plain(&m["file_name"]));
         }
         body = format!("[{label}] {body}").trim_end().to_string();
     }
@@ -252,7 +252,7 @@ fn fmt_message(m: &Message, with_chat: bool, path: Option<&str>) -> String {
         body += &format!("  <{p}>");
     }
     if truthy(&m["reply_text"]) {
-        body = format!("(reply to: {}) {body}", chars(&py_str(&m["reply_text"]), 60));
+        body = format!("(reply to: {}) {body}", chars(&plain(&m["reply_text"]), 60));
     }
     format!("{head}: {}", body.replace('\n', "\n    "))
 }
@@ -298,19 +298,19 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
                     for acc in v.as_array().into_iter().flatten() {
                         out.line(&format!(
                             "account     : {} {} default={} viber.db={}",
-                            py_str(&acc["id"]),
-                            py_str(&acc["nick"]),
-                            py_str(&acc["default"]),
-                            py_str(&acc["has_db"])
+                            plain(&acc["id"]),
+                            plain(&acc["nick"]),
+                            plain(&acc["default"]),
+                            plain(&acc["has_db"])
                         ))?;
                     }
                 } else {
-                    out.line(&format!("{k:12}: {}", py_str(v)))?;
+                    out.line(&format!("{k:12}: {}", plain(v)))?;
                 }
             }
         }
-        Format::Json => out.line(&py_json_pretty(&Value::Object(info.clone())))?,
-        Format::Tsv => out.line(&py_json(&Value::Object(info.clone())))?,
+        Format::Json => out.line(&json_pretty(&Value::Object(info.clone())))?,
+        Format::Tsv => out.line(&json_line(&Value::Object(info.clone())))?,
     }
     Ok(if info.contains_key("error") { 1 } else { 0 })
 }
@@ -341,7 +341,7 @@ fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>) -> Result<u8> {
     let d = decrypt(&prof, &acc, target, &s.viber_dir()?, s.key.as_deref(), true)?;
     out.line(&show(&d.path))?;
     out.flush()?;
-    eprintln!("key scheme: {}", py_str(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
+    eprintln!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
     Ok(0)
 }
 
@@ -499,7 +499,7 @@ fn cmd_search(
     Ok(0)
 }
 
-/// os.path.splitext(p)[1]: the extension with its dot, leading dots of the name do not count.
+/// The extension of a file name with its dot; leading dots of the name (hidden files) do not count.
 fn extension(p: &str) -> &str {
     let base = p.rsplit('/').next().unwrap_or(p);
     let stripped = base.trim_start_matches('.');
@@ -509,7 +509,7 @@ fn extension(p: &str) -> &str {
     }
 }
 
-/// shutil.copy2: contents, permissions and modification time.
+/// Copy contents, permissions and modification time.
 fn copy2(from: &Path, to: &Path) -> Result<()> {
     fs::copy(from, to).at(from)?;
     if let Ok(mtime) = fs::metadata(from).and_then(|m| m.modified()) {
@@ -572,7 +572,7 @@ fn attachments(
         let mut copied = String::new();
         if let (Some(dir), false) = (&copy_to, path.is_empty()) {
             let ext = match extension(&path) {
-                "" => extension(&py_str(&m["file_name"])).to_string(),
+                "" => extension(&plain(&m["file_name"])).to_string(),
                 e => e.to_string(),
             };
             let safe: String = sender.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).take(30).collect();
@@ -603,7 +603,7 @@ fn attachments(
         d.insert("path".into(), Value::from(path.clone()));
         d.insert("copied_to".into(), Value::from(copied.clone()));
         d.insert("token".into(), m["token"].clone());
-        let what = if truthy(&m["file_name"]) { py_str(&m["file_name"]) } else { field(&m, "type").to_string() };
+        let what = if truthy(&m["file_name"]) { plain(&m["file_name"]) } else { field(&m, "type").to_string() };
         let text = format!(
             "{time}  {:9}  {:20}  {what}  {}",
             kind.as_str(),
@@ -631,7 +631,7 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
         for (c, v) in cols.iter().zip(&vals) {
             d.insert(c.clone(), v.clone());
         }
-        let text: Vec<String> = vals.iter().map(|v| if v.is_null() { String::new() } else { py_str(v) }).collect();
+        let text: Vec<String> = vals.iter().map(|v| if v.is_null() { String::new() } else { plain(v) }).collect();
         out.row(&d, &text.join("|"))?;
     }
     Ok(0)

@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use crate::db::{self, clean};
 use crate::error::{Result, fail};
 use crate::keys::hex;
-use crate::out::{py_str, truthy};
+use crate::out::{plain, truthy};
 use crate::paths::show;
 use crate::profile::{Account, Profile};
 
@@ -163,7 +163,7 @@ impl Data {
                 let name = if name.is_empty() { clean(&db::text(r.get_ref(2)?)) } else { name };
                 let c = Contact { id, name, phone: db::text(r.get_ref(3)?) };
                 match by_id.get(&id) {
-                    Some(&i) => contacts[i] = c, // a repeated id replaces the earlier row, as in a dict
+                    Some(&i) => contacts[i] = c, // a repeated id replaces the earlier row
                     None => {
                         by_id.insert(id, contacts.len());
                         contacts.push(c);
@@ -265,7 +265,7 @@ impl Data {
                 last: s.map(|s| ts_local(&s.2)).unwrap_or_default(),
             });
         }
-        out.sort_by(|a, b| b.last.cmp(&a.last)); // stable, like Python's sort(reverse=True)
+        out.sort_by(|a, b| b.last.cmp(&a.last)); // stable: equal times keep the ChatInfo order
         Ok(out)
     }
 
@@ -392,13 +392,13 @@ impl Data {
                 .as_i64()
                 .and_then(message_type)
                 .map(str::to_string)
-                .unwrap_or_else(|| format!("type{}", py_str(mtype)))
+                .unwrap_or_else(|| if mtype.is_null() { "unknown".into() } else { format!("type{}", plain(mtype)) })
         };
-        let body = if truthy(body) { py_str(body) } else { String::new() };
+        let body = if truthy(body) { plain(body) } else { String::new() };
         let get = |k: &str| info.get(k).cloned().unwrap_or(Value::from(""));
         let text = match kind.as_str() {
             "contact" => {
-                Value::from(format!("{} {}", py_str(&get("Name")), py_str(&get("PhoneNumber"))).trim().to_string())
+                Value::from(format!("{} {}", plain(&get("Name")), plain(&get("PhoneNumber"))).trim().to_string())
             }
             "reaction" => Value::from(format!("reaction to message {body}")),
             "deleted" | "service" | "voice" | "call" => Value::from(""),
@@ -479,7 +479,7 @@ fn basename(p: &str) -> &str {
     p.rsplit('/').next().unwrap_or(p)
 }
 
-/// Files under `dir` at any depth, skipping hidden names like glob('**/*') does.
+/// Files under `dir` at any depth, skipping hidden files and directories.
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = entries.flatten().collect();
@@ -565,7 +565,7 @@ impl Attachments {
 
 #[cfg(test)]
 pub mod fixtures {
-    //! A small plain database in the Viber 29.x layout (message fields in Events), like tests/fixtures.py.
+    //! A small plain database in the Viber 29.x layout (message fields in Events).
     use super::*;
 
     pub const T0: i64 = 1765000000000;

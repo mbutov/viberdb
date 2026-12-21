@@ -1,10 +1,8 @@
-//! Output of rows as text, tsv or JSON Lines, byte for byte as the Python version printed them:
-//! JSON with ", " and ": " separators and non-ASCII kept, TSV quoted like Python's csv module.
+//! Output of rows as text, tsv or JSON Lines.
 
 use std::io::{self, BufWriter, Write};
 
 use clap::ValueEnum;
-use serde_json::ser::{Formatter, PrettyFormatter, Serializer};
 use serde_json::{Map, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -14,64 +12,27 @@ pub enum Format {
     Json,
 }
 
-/// serde_json formatter with Python's default separators: `{"a": 1, "b": [1, 2]}`.
-struct PyFormatter;
-
-impl Formatter for PyFormatter {
-    fn begin_array_value<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
-        if first { Ok(()) } else { w.write_all(b", ") }
-    }
-
-    fn begin_object_key<W: ?Sized + Write>(&mut self, w: &mut W, first: bool) -> io::Result<()> {
-        if first { Ok(()) } else { w.write_all(b", ") }
-    }
-
-    fn begin_object_value<W: ?Sized + Write>(&mut self, w: &mut W) -> io::Result<()> {
-        w.write_all(b": ")
-    }
+/// One JSON line, non-ASCII kept as is.
+pub fn json_line(v: &Value) -> String {
+    v.to_string()
 }
 
-/// json.dumps(v, ensure_ascii=False)
-pub fn py_json(v: &Value) -> String {
-    let mut buf = Vec::new();
-    let mut ser = Serializer::with_formatter(&mut buf, PyFormatter);
-    serde::Serialize::serialize(v, &mut ser).expect("serializing a Value cannot fail");
-    String::from_utf8(buf).expect("serde_json writes UTF-8")
+/// Indented JSON for a single object (`info --format json`).
+pub fn json_pretty(v: &Value) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
-/// json.dumps(v, ensure_ascii=False, indent=2)
-pub fn py_json_pretty(v: &Value) -> String {
-    let mut buf = Vec::new();
-    let mut ser = Serializer::with_formatter(&mut buf, PrettyFormatter::with_indent(b"  "));
-    serde::Serialize::serialize(v, &mut ser).expect("serializing a Value cannot fail");
-    String::from_utf8(buf).expect("serde_json writes UTF-8")
-}
-
-/// Python's str() of a value: None, True/False, numbers, strings as is, lists as repr.
-pub fn py_str(v: &Value) -> String {
+/// A value as text: strings as they are, null empty, lists joined with ", ", objects as JSON.
+pub fn plain(v: &Value) -> String {
     match v {
+        Value::Null => String::new(),
         Value::String(s) => s.clone(),
-        other => py_repr(other),
+        Value::Array(a) => a.iter().map(plain).collect::<Vec<_>>().join(", "),
+        other => other.to_string(),
     }
 }
 
-/// Python's repr() of a JSON-like value.
-pub fn py_repr(v: &Value) -> String {
-    match v {
-        Value::Null => "None".into(),
-        Value::Bool(true) => "True".into(),
-        Value::Bool(false) => "False".into(),
-        Value::Number(n) => n.to_string(),
-        Value::String(s) => format!("'{}'", s.replace('\\', "\\\\").replace('\'', "\\'")),
-        Value::Array(a) => format!("[{}]", a.iter().map(py_repr).collect::<Vec<_>>().join(", ")),
-        Value::Object(m) => {
-            let items: Vec<String> = m.iter().map(|(k, v)| format!("'{k}': {}", py_repr(v))).collect();
-            format!("{{{}}}", items.join(", "))
-        }
-    }
-}
-
-/// Python truthiness: None, False, 0, "" and empty containers are false.
+/// Whether a value counts as given: null, false, 0, "" and empty containers do not.
 pub fn truthy(v: &Value) -> bool {
     match v {
         Value::Null => false,
@@ -83,7 +44,7 @@ pub fn truthy(v: &Value) -> bool {
     }
 }
 
-/// One TSV row as Python's csv.writer(delimiter='\t', lineterminator='\n') writes it.
+/// One TSV row; a field with a tab, a quote or a line break is quoted, quotes doubled (as CSV does).
 pub fn tsv_row(fields: &[String]) -> String {
     if fields.len() == 1 && fields[0].is_empty() {
         return "\"\"\n".into();
@@ -116,17 +77,14 @@ impl Out {
 
     pub fn row(&mut self, d: &Map<String, Value>, text: &str) -> io::Result<()> {
         match self.fmt {
-            Format::Json => writeln!(self.w, "{}", py_json(&Value::Object(d.clone()))),
+            Format::Json => writeln!(self.w, "{}", json_line(&Value::Object(d.clone()))),
             Format::Tsv => {
                 if !self.header {
                     let keys: Vec<String> = d.keys().cloned().collect();
                     self.w.write_all(tsv_row(&keys).as_bytes())?;
                     self.header = true;
                 }
-                let vals: Vec<String> = d
-                    .values()
-                    .map(|v| if v.is_null() { String::new() } else { py_str(v).replace('\n', " / ") })
-                    .collect();
+                let vals: Vec<String> = d.values().map(|v| plain(v).replace('\n', " / ")).collect();
                 self.w.write_all(tsv_row(&vals).as_bytes())
             }
             Format::Text => writeln!(self.w, "{text}"),
@@ -148,14 +106,13 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn json_like_python() {
-        let v = json!({"a": 1, "b": [true, null], "c": "Привет\n\"x\"", "d": {}});
-        assert_eq!(py_json(&v), r#"{"a": 1, "b": [true, null], "c": "Привет\n\"x\"", "d": {}}"#);
-        assert_eq!(py_json_pretty(&json!({"a": [1], "b": []})), "{\n  \"a\": [\n    1\n  ],\n  \"b\": []\n}");
+    fn json_keeps_non_ascii() {
+        let v = json!({"a": 1, "c": "Привет\n\"x\""});
+        assert_eq!(json_line(&v), r#"{"a":1,"c":"Привет\n\"x\""}"#);
     }
 
     #[test]
-    fn tsv_like_python_csv() {
+    fn tsv_quoting() {
         let f = |v: &[&str]| tsv_row(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
         assert_eq!(f(&["a", "b c", ""]), "a\tb c\t\n");
         assert_eq!(f(&["x\ty", "say \"hi\"", "r\r"]), "\"x\ty\"\t\"say \"\"hi\"\"\"\t\"r\r\"\n");
@@ -163,9 +120,9 @@ mod tests {
     }
 
     #[test]
-    fn python_str() {
-        assert_eq!(py_str(&json!(true)), "True");
-        assert_eq!(py_str(&json!(null)), "None");
-        assert_eq!(py_str(&json!(["a", 1])), "['a', 1]");
+    fn plain_text() {
+        assert_eq!(plain(&json!(true)), "true");
+        assert_eq!(plain(&json!(null)), "");
+        assert_eq!(plain(&json!(["a", 1])), "a, 1");
     }
 }

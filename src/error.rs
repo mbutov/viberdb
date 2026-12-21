@@ -54,7 +54,7 @@ impl From<String> for Error {
     }
 }
 
-/// Adds the path to an io::Error, like Python's "[Errno 2] No such file or directory: 'x'".
+/// Adds the path to an io::Error: "No such file or directory (os error 2): /x".
 pub trait IoContext<T> {
     fn at(self, path: &std::path::Path) -> Result<T>;
 }

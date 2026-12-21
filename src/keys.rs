@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn machine_id_key_vector() {
-        // the same regression vector as tests/test_keys.py
+        // regression vector; the formula matches the original research script
         assert_eq!(
             machine_id_key("0123456789abcdef0123456789abcdef", "1700000000"),
             "a8ada8e3c093e42ce6bae39a2bb9ec25ee3a6a1e9f8062971c377be147d84624"
