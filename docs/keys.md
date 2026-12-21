@@ -15,8 +15,15 @@ with `SELECT count(*) FROM sqlite_master`.
 
 ## machine-id (Viber 27.x and 29.x)
 
-Inputs: `/etc/machine-id` of the machine where Viber wrote the database and
+Inputs: the machine id of the machine where Viber wrote the database and
 `Accounts.TimeStamp` from `config.db`.
+The machine id is taken as the system stores it:
+
+| System | Machine id | Example form |
+| --- | --- | --- |
+| Linux | `/etc/machine-id` | 32 hex digits, lower case |
+| macOS | `IOPlatformUUID` (`ioreg -rd1 -c IOPlatformExpertDevice`) | upper case, with dashes |
+| Windows | `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` without the dashes | 32 hex digits, lower case |
 
 ```text
 A = machine_id[0:30] zero-padded to 30 bytes + "0987654321" + str(timestamp)
@@ -25,8 +32,10 @@ key = sha256( hex( sha1(A)[-15:] + sha1(B)[:5] ) )      # 64 hex chars
 ```
 
 The same formula is used by Windows tools for Viber.
-On Linux it opens databases of current builds (checked with 27.3.0.2 and
-29.7.0.15).
+It opens databases of current builds: Linux 27.3.0.2 and 29.7.0.15, macOS
+29.9.2, Windows 29.9.2 (a GUID with dashes or in upper case does not work on
+Windows). The encryption is the same everywhere: a copy from any of them opens
+on Linux with the right machine id.
 
 A profile copied to another machine opens only with the original
 machine-id: keep it as `<copy>/machine-id` or pass `--machine-id`.

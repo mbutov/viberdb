@@ -5,9 +5,15 @@ use std::process::Command;
 
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 
+/// The Viber profile and installation of this machine, as the program looks for them.
 fn have_viber() -> bool {
-    let home = std::env::var("HOME").unwrap_or_default();
-    Path::new(&home).join(".ViberPC/config.db").is_file() && Path::new("/opt/viber/plugins").is_dir()
+    let home = std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default());
+    let (profile, viber) = if cfg!(target_os = "macos") {
+        (home.join("Library/Application Support/ViberPC"), Path::new("/Applications/Viber.app").to_path_buf())
+    } else {
+        (home.join(".ViberPC"), Path::new("/opt/viber").to_path_buf())
+    };
+    profile.join("config.db").is_file() && viber.is_dir()
 }
 
 fn json_lines(args: &[&str]) -> Vec<serde_json::Value> {

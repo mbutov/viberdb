@@ -1,4 +1,4 @@
-//! Where the Viber libraries come from: an installed Viber or the one unpacked by `get-viber`.
+//! Where the Viber libraries come from: an installed Viber or (Linux) the one unpacked by `get-viber`.
 //!
 //! Layout of a downloaded one: <cache>/viber/<version>/{viber.deb, lib/, plugins/sqldrivers/}
 //! and <cache>/viber/current -> <version>, the same lib/ and plugins/ layout as /opt/viber.
@@ -6,10 +6,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::paths;
+use crate::{paths, platform};
 
-pub const INSTALLED: &str = "/opt/viber";
-pub const DRIVER: &str = "plugins/sqldrivers/libqsqlite.so";
+/// Where an installed Viber is on this platform.
+pub fn installed() -> PathBuf {
+    platform::installed()
+}
 
 pub fn viber_cache() -> PathBuf {
     paths::cache().join("viber")
@@ -20,12 +22,12 @@ pub fn current() -> PathBuf {
 }
 
 pub fn has_driver(viber_dir: &Path) -> bool {
-    viber_dir.join(DRIVER).is_file()
+    platform::driver(viber_dir).is_file()
 }
 
 /// Installed Viber, else the downloaded one; the real path, so the helper is built per version.
 pub fn default_dir() -> PathBuf {
-    let installed = PathBuf::from(INSTALLED);
+    let installed = installed();
     if has_driver(&installed) || !has_driver(&current()) {
         return installed;
     }

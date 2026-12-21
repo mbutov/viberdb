@@ -16,7 +16,10 @@ use serde_json::{Map, Value};
 
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::json_pretty;
-use crate::viber::{self, DRIVER};
+use crate::viber;
+
+/// The SQLite driver inside the Linux package (relative to opt/viber).
+const DRIVER: &str = "plugins/sqldrivers/libqsqlite.so";
 
 pub const URL: &str = "https://download.cdn.viber.com/cdn/desktop/Linux/viber.deb";
 /// Qt and the SEE SQLite driver are required; the other libraries Qt needs differ between builds
@@ -210,6 +213,9 @@ pub struct Got {
 
 /// Download the latest Viber .deb unless it is already here.
 pub fn get_viber(force: bool) -> Result<Got> {
+    if !cfg!(target_os = "linux") {
+        return fail("get-viber downloads the Linux package of Viber; install Viber Desktop from viber.com here");
+    }
     let cache = viber::viber_cache();
     let current = viber::current();
     if !force && viber::has_driver(&current) {

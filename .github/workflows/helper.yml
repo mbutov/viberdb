@@ -1,12 +1,18 @@
-# Builds native/viber_see for x86_64 Linux and publishes it as a release asset with its sha256 and a
-# build provenance attestation; viberdb downloads it (native/prebuilt.json) instead of compiling.
-# Run: push a tag helper-N, then put the printed sha256 into native/prebuilt.json.
-# The Viber libraries are downloaded from the Viber CDN only to link against; they are not published.
+# Builds native/viber_see for every platform and publishes the files as one release with their sha256 and
+# build provenance attestations; viberdb downloads the one for its platform (native/prebuilt.json).
+# Run: push a tag helper-N, then put the urls, the sha256 and the sha256 of the source into
+# native/prebuilt.json.
+# Linux: linked against the Qt of the Viber package (downloaded from the Viber CDN only to link against,
+# not published). macOS: against the Qt SDK of the oldest Qt among the supported Viber versions (Viber 27
+# ships Qt 6.10, Viber 29 Qt 6.11; Qt is backward compatible), at run time the frameworks of Viber.
 name: helper
 
 on:
   push:
     tags: ['helper-*']
+  # a pull request that changes the helper or this workflow builds it everywhere; only a tag publishes
+  pull_request:
+    paths: ['native/**', '.github/workflows/helper.yml']
 
 permissions:
   contents: write
@@ -14,8 +20,11 @@ permissions:
   attestations: write
   artifact-metadata: write
 
+env:
+  QT_VERSION: 6.10.2
+
 jobs:
-  build:
+  linux-x86_64:
     # the oldest supported Ubuntu: glibc and Qt headers old enough for current distributions
     runs-on: ubuntu-22.04
     steps:
@@ -33,17 +42,59 @@ jobs:
           VIBERSEE_RPATH= native/build.sh "$viber" dist/viber_see-linux-x86_64
           strip dist/viber_see-linux-x86_64
           LD_LIBRARY_PATH="$viber/lib" ldd dist/viber_see-linux-x86_64
-          (cd dist && sha256sum viber_see-linux-x86_64 > SHA256SUMS && cat SHA256SUMS)
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-x86_64
+          path: dist/
+
+  macos-arm64:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Qt SDK (headers and frameworks to link against)
+        run: |
+          python3 -m pip install --quiet aqtinstall
+          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$HOME/Qt" --archives qtbase
+
+      - name: Build
+        run: |
+          QT_DIR="$HOME/Qt/$QT_VERSION/macos" VIBERSEE_RPATH=/Applications/Viber.app/Contents/Frameworks \
+            native/build.sh /Applications/Viber.app dist/viber_see-macos-arm64
+          otool -L dist/viber_see-macos-arm64
+          codesign -dv dist/viber_see-macos-arm64
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-arm64
+          path: dist/
+
+  release:
+    needs: [linux-x86_64, macos-arm64]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        run: |
+          (cd dist && sha256sum viber_see-* > SHA256SUMS && cat SHA256SUMS)
           sha256sum native/viber_see.cpp
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: dist/viber_see-linux-x86_64
+          subject-path: dist/viber_see-*
 
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/viber_see-linux-x86_64 dist/SHA256SUMS \
+          gh release create "$GITHUB_REF_NAME" dist/viber_see-* dist/SHA256SUMS \
             --title "viber_see $GITHUB_REF_NAME" --latest=false \
-            --notes "Native helper of viberdb (native/viber_see.cpp at $GITHUB_SHA), built for x86_64 Linux by the helper workflow. It loads the Qt libraries of Viber at run time; they are not included."
+            --notes "Native helper of viberdb (native/viber_see.cpp at $GITHUB_SHA) for x86_64 Linux and Apple Silicon macOS, built by the helper workflow. It loads the Qt libraries of Viber at run time; they are not included."

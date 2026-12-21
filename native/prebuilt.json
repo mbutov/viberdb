@@ -1,6 +1,10 @@
 {
   "tag": "helper-3",
-  "url": "https://github.com/mbutov/viberdb/releases/download/helper-3/viber_see-linux-x86_64",
-  "sha256": "dff127b42f8d533cdb6a101481b361ae69d0c4cc317cfc8f4a8e9de3cc54d697",
-  "source_sha256": "fd2558ce4c253c92df8af025c55aa46e1c2ea329b24c4037b6d34a96c1a97f30"
+  "source_sha256": "fd2558ce4c253c92df8af025c55aa46e1c2ea329b24c4037b6d34a96c1a97f30",
+  "assets": {
+    "linux-x86_64": {
+      "url": "https://github.com/mbutov/viberdb/releases/download/helper-3/viber_see-linux-x86_64",
+      "sha256": "dff127b42f8d533cdb6a101481b361ae69d0c4cc317cfc8f4a8e9de3cc54d697"
+    }
+  }
 }

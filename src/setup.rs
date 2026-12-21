@@ -69,8 +69,8 @@ pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
 }
 
 /// The release asset with the binary for this machine.
-pub fn asset_name() -> Option<&'static str> {
-    if cfg!(all(target_os = "linux", target_arch = "x86_64")) { Some("viberdb-linux-x86_64") } else { None }
+pub fn asset_name() -> Option<String> {
+    crate::platform::TARGET.map(|t| format!("viberdb-{t}"))
 }
 
 /// The numbers of a release tag: "0.4.0" (an old "v0.3.0" too); None for other tags such as helper-2.
@@ -125,7 +125,7 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
     let wanted = version.filter(|v| !v.is_empty());
     let releases: Value =
         serde_json::from_str(&net::text(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))?)?;
-    let Some(tag) = pick_tag(&releases, asset, wanted) else {
+    let Some(tag) = pick_tag(&releases, &asset, wanted) else {
         return fail(match wanted {
             Some(w) => format!("no viberdb release {w} with {asset}"),
             None => format!("no viberdb release with {asset} found"),
@@ -139,11 +139,11 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
     }
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
     let sums = net::text(&format!("{base}/SHA256SUMS"))?;
-    let Some(want) = sum_of(&sums, asset) else {
+    let Some(want) = sum_of(&sums, &asset) else {
         return fail(format!("no {asset} in SHA256SUMS of {tag}"));
     };
     let tmp = tempfile::Builder::new().prefix("viberdb-upgrade-").tempdir()?;
-    let file = tmp.path().join(asset);
+    let file = tmp.path().join(&asset);
     net::download(&format!("{base}/{asset}"), &file)?;
     if sha256_file(&file)? != want {
         return fail(format!("{asset} of {tag} has a wrong sha256; nothing changed"));
