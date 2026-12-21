@@ -1,6 +1,6 @@
 //! Queries over a decrypted (plain) copy of viber.db.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Read;
@@ -509,7 +509,10 @@ impl Found {
 pub struct Attachments {
     dirs: Vec<PathBuf>,
     thumb_dir: PathBuf,
-    md5: OnceCell<HashMap<String, PathBuf>>,
+    /// Downloaded files by size, listed once on first use.
+    by_size: OnceCell<HashMap<u64, Vec<PathBuf>>>,
+    /// md5 of the files hashed so far: only files of the size in question are read.
+    hashed: RefCell<HashMap<PathBuf, Option<String>>>,
 }
 
 fn basename(p: &str) -> &str {
@@ -535,7 +538,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn md5_file(path: &Path) -> Option<String> {
+pub fn md5_file(path: &Path) -> Option<String> {
     let mut f = File::open(path).ok()?;
     let mut h = Md5::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -555,17 +558,42 @@ impl Attachments {
     }
 
     pub fn with_dirs(dirs: Vec<PathBuf>, thumb_dir: PathBuf) -> Attachments {
-        Attachments { dirs, thumb_dir, md5: OnceCell::new() }
+        Attachments { dirs, thumb_dir, by_size: OnceCell::new(), hashed: RefCell::new(HashMap::new()) }
     }
 
-    fn md5_index(&self) -> &HashMap<String, PathBuf> {
-        self.md5.get_or_init(|| {
+    fn by_size(&self) -> &HashMap<u64, Vec<PathBuf>> {
+        self.by_size.get_or_init(|| {
             let mut files = Vec::new();
             for d in &self.dirs {
                 walk(d, &mut files);
             }
-            files.into_iter().filter_map(|p| md5_file(&p).map(|h| (h, p))).collect()
+            let mut index: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+            for p in files {
+                if let Ok(m) = fs::metadata(&p) {
+                    index.entry(m.len()).or_default().push(p);
+                }
+            }
+            index
         })
+    }
+
+    fn md5_of(&self, p: &Path) -> Option<String> {
+        if let Some(h) = self.hashed.borrow().get(p) {
+            return h.clone();
+        }
+        let h = md5_file(p);
+        self.hashed.borrow_mut().insert(p.to_path_buf(), h.clone());
+        h
+    }
+
+    /// A downloaded file with this md5; only files of `size` are hashed when the size is known.
+    fn find_by_md5(&self, md5: &str, size: Option<u64>) -> Option<PathBuf> {
+        let index = self.by_size();
+        let candidates: Vec<&PathBuf> = match size {
+            Some(size) => index.get(&size).map(|v| v.iter().collect()).unwrap_or_default(),
+            None => index.values().flatten().collect(),
+        };
+        candidates.into_iter().find(|p| self.md5_of(p).as_deref() == Some(md5)).cloned()
     }
 
     /// (path, found); ("", Missing) when nothing is on disk.
@@ -584,8 +612,13 @@ impl Attachments {
         }
         let md5 = field(m, "file_md5");
         if !md5.is_empty() {
-            if let Some(q) = self.md5_index().get(md5) {
-                return (show(q), Found::File);
+            let size = match m.get("file_size") {
+                Some(Value::Number(n)) => n.as_u64(),
+                Some(Value::String(s)) => s.parse().ok(),
+                _ => None,
+            };
+            if let Some(q) = self.find_by_md5(md5, size) {
+                return (show(&q), Found::File);
             }
         }
         let t = field(m, "thumbnail_path");
@@ -699,6 +732,28 @@ mod tests {
         assert_eq!(found("fileinfo", false), 0); // JSON keys do not match
         assert_eq!(found("fileinfo", true), 1);
         assert_eq!(found("report", true), 2);
+    }
+
+    #[test]
+    fn attachment_by_md5_reads_only_files_of_its_size() {
+        let d = tempfile::tempdir().unwrap();
+        let downloads = d.path().join("ViberDownloads");
+        fs::create_dir_all(downloads.join("sub")).unwrap();
+        fs::write(downloads.join("sub").join("renamed.jpg"), "photo").unwrap();
+        fs::write(downloads.join("big.mp4"), "a much longer video file").unwrap();
+        fs::write(downloads.join("other.txt"), "other").unwrap(); // same size, other content
+        fs::write(downloads.join(".hidden"), "photo").unwrap();
+        let att = Attachments::with_dirs(vec![downloads.clone()], d.path().join("Thumbnails"));
+        let md5 = md5_file(&downloads.join("sub").join("renamed.jpg")).unwrap();
+        let mut m = Message::new();
+        m.insert("payload_path".into(), json!("/elsewhere/photo.jpg"));
+        m.insert("file_md5".into(), json!(md5));
+        m.insert("file_size".into(), json!(5));
+        let (path, found) = att.resolve(&m);
+        assert_eq!((path, found), (show(&downloads.join("sub").join("renamed.jpg")), Found::File));
+        assert!(att.hashed.borrow().len() <= 2); // the two files of 5 bytes, never the video
+        m.insert("file_size".into(), json!(7));
+        assert_eq!(att.resolve(&m).1, Found::Missing);
     }
 
     #[test]

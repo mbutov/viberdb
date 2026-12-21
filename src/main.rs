@@ -21,7 +21,7 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
-use crate::data::{Attachments, Chat, Data, Found, Message, Query, field, has_file, parse_time};
+use crate::data::{Attachments, Chat, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
 use crate::decrypt::{decrypt, helper};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
@@ -597,7 +597,7 @@ fn attachments(
     if let Some(d) = &copy_to {
         fs::create_dir_all(d).at(d)?;
     }
-    let (mut files, mut thumbs, mut absent) = (0, 0, 0);
+    let (mut files, mut thumbs, mut absent, mut fresh, mut already) = (0, 0, 0, 0, 0);
     let q = Query { chat_ids: Some(&[chat.id]), since, until, ..Default::default() };
     data.messages(&q, |m| {
         if !has_file(&m) {
@@ -629,14 +629,25 @@ fn attachments(
             let base = dir.join(chars(time, 7)).join(name);
             let mut target = format!("{}{ext}", show(&base));
             let mut n = 1;
+            // a file copied by an earlier run is reused: same size and md5
+            let mut same = false;
             while Path::new(&target).exists() {
+                if same_file(Path::new(&path), Path::new(&target)) {
+                    same = true;
+                    break;
+                }
                 n += 1;
                 target = format!("{}_{n}{ext}", show(&base));
             }
-            if let Some(parent) = Path::new(&target).parent() {
-                fs::create_dir_all(parent).at(parent)?;
+            if same {
+                already += 1;
+            } else {
+                if let Some(parent) = Path::new(&target).parent() {
+                    fs::create_dir_all(parent).at(parent)?;
+                }
+                copy2(Path::new(&path), Path::new(&target))?;
+                fresh += 1;
             }
-            copy2(Path::new(&path), Path::new(&target))?;
             copied = target;
         }
         let mut d = Map::new();
@@ -658,8 +669,15 @@ fn attachments(
         Ok(out.row(&d, &text)?)
     })?;
     out.flush()?;
-    eprintln!("files {files}, thumbnails only {thumbs}, missing {absent}");
+    let copies = if copy_to.is_some() { format!("; copied {fresh}, already there {already}") } else { String::new() };
+    eprintln!("files {files}, thumbnails only {thumbs}, missing {absent}{copies}");
     Ok(0)
+}
+
+/// Whether two files have the same size and contents (md5).
+fn same_file(a: &Path, b: &Path) -> bool {
+    let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
+    size(a).is_some() && size(a) == size(b) && md5_file(a).is_some() && md5_file(a) == md5_file(b)
 }
 
 fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
@@ -845,6 +863,35 @@ mod tests {
             text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap()["file_name"].to_string()).collect();
         assert_eq!(names, ["\"b.jpg\""]);
         assert_eq!(fs::read_dir(&copy_to).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn copy_to_twice_copies_once() {
+        let d = tempfile::tempdir().unwrap();
+        let downloads = d.path().join("ViberDownloads");
+        fs::create_dir(&downloads).unwrap();
+        fs::write(downloads.join("a.jpg"), "jpg").unwrap();
+        let db = d.path().join("files.db");
+        make_db(&db, &[("", Some(json!({"fileInfo": {"FileName": "a.jpg"}})), Some("/elsewhere/a.jpg"))]);
+        let data = Data::open(&db, None).unwrap();
+        let att = Attachments::with_dirs(vec![downloads], d.path().join("Thumbnails"));
+        let chat = data.resolve_chat("10").unwrap();
+        let copy_to = d.path().join("out");
+        let copied = || {
+            let buf = Captured::default();
+            let mut out = Out::to(Format::Json, Box::new(buf.clone()));
+            attachments(&data, &att, &mut out, &chat, None, None, Some(&show(&copy_to)), false).unwrap();
+            out.flush().unwrap();
+            let text = String::from_utf8(buf.0.borrow().clone()).unwrap();
+            serde_json::from_str::<Value>(text.trim()).unwrap()["copied_to"].clone()
+        };
+        let first = copied();
+        assert_eq!(copied(), first);
+        let mut all = Vec::new();
+        for month in fs::read_dir(&copy_to).unwrap() {
+            all.extend(fs::read_dir(month.unwrap().path()).unwrap().map(|e| e.unwrap().file_name()));
+        }
+        assert_eq!(all.len(), 1);
     }
 
     #[test]

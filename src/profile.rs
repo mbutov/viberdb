@@ -159,13 +159,35 @@ impl Profile {
             out.push(abspath(expand_user(d)));
         }
         let parent = self.path.parent().unwrap_or(Path::new("/"));
-        for p in [self.path.join("ViberDownloads"), parent.join("Documents").join("ViberDownloads")] {
-            if p.is_dir() {
+        let mut candidates = vec![self.path.join("ViberDownloads"), parent.join("Documents").join("ViberDownloads")];
+        // the local profile: the documents folder of the desktop may be localized (~/Документы)
+        if parent == home() {
+            let config = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
+            let config = config.unwrap_or_else(|| home().join(".config"));
+            if let Some(docs) = xdg_documents(&config, &home()) {
+                candidates.push(docs.join("ViberDownloads"));
+            }
+        }
+        for p in candidates {
+            if p.is_dir() && !out.contains(&p) {
                 out.push(p);
             }
         }
         out
     }
+}
+
+/// XDG_DOCUMENTS_DIR from <config>/user-dirs.dirs ("$HOME/Документы" style), None when not set.
+pub fn xdg_documents(config: &Path, home: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(config.join("user-dirs.dirs")).ok()?;
+    let line = text.lines().map(str::trim).find(|l| l.starts_with("XDG_DOCUMENTS_DIR="))?;
+    let value = line["XDG_DOCUMENTS_DIR=".len()..].trim().trim_matches('"');
+    let path = match value.strip_prefix("$HOME") {
+        Some(rest) => home.join(rest.trim_start_matches('/')),
+        None if value.starts_with('/') => PathBuf::from(value),
+        None => return None, // relative paths are not allowed by the spec
+    };
+    (path != home).then_some(path) // "$HOME/" means the documents folder is disabled
 }
 
 fn is_true(v: &Value) -> bool {
@@ -191,4 +213,26 @@ fn user_name(uid: u32) -> Option<String> {
     // SAFETY: on success pw_name points to a NUL-terminated string inside buf.
     let name = unsafe { CStr::from_ptr(pwd.pw_name) };
     Some(name.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn documents_folder_from_user_dirs() {
+        let d = tempfile::tempdir().unwrap();
+        let home = Path::new("/home/u");
+        assert_eq!(xdg_documents(d.path(), home), None);
+        fs::write(
+            d.path().join("user-dirs.dirs"),
+            "# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR=\"$HOME/Рабочий стол\"\nXDG_DOCUMENTS_DIR=\"$HOME/Документы\"\n",
+        )
+        .unwrap();
+        assert_eq!(xdg_documents(d.path(), home), Some(PathBuf::from("/home/u/Документы")));
+        fs::write(d.path().join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"/data/docs\"\n").unwrap();
+        assert_eq!(xdg_documents(d.path(), home), Some(PathBuf::from("/data/docs")));
+        fs::write(d.path().join("user-dirs.dirs"), "XDG_DOCUMENTS_DIR=\"$HOME/\"\n").unwrap();
+        assert_eq!(xdg_documents(d.path(), home), None);
+    }
 }
