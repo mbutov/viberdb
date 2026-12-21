@@ -32,16 +32,23 @@ New-Item -ItemType Directory -Force (Split-Path $Out) | Out-Null
 $obj = Join-Path ([IO.Path]::GetTempPath()) ('viber_see_' + [guid]::NewGuid())
 New-Item -ItemType Directory $obj | Out-Null
 
-# cl needs the environment of vcvars64.bat: run both in one cmd script
+# cl needs the environment of vcvars64.bat: run both in one cmd script. The paths go through environment
+# variables, which cmd keeps in Unicode; written into the script they would pass through a code page and
+# break on a non-ASCII user name (C:\Users\Максим\...).
+$env:VDB_VCVARS = "$vs\VC\Auxiliary\Build\vcvars64.bat"
+$env:VDB_QT = $qt
+$env:VDB_SRC = "$PSScriptRoot\viber_see.cpp"
+$env:VDB_OBJ = "$obj\\"   # the doubled backslash keeps the closing quote of /Fo"..." a quote
+$env:VDB_OUT = $Out
 $cmdFile = Join-Path $obj 'build.cmd'
-@"
+@'
 @echo off
-call "$vs\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 1
+call "%VDB_VCVARS%" >nul || exit /b 1
 cl /nologo /std:c++17 /O2 /EHsc /MD /Zc:__cplusplus /permissive- ^
-  /I"$qt\include" /I"$qt\include\QtCore" /I"$qt\include\QtSql" ^
-  "$PSScriptRoot\viber_see.cpp" /Fo"$obj\\" /Fe"$Out" ^
-  /link /LIBPATH:"$qt\lib" Qt6Core.lib Qt6Sql.lib
-"@ | Set-Content -Encoding ascii $cmdFile
+  /I"%VDB_QT%\include" /I"%VDB_QT%\include\QtCore" /I"%VDB_QT%\include\QtSql" ^
+  "%VDB_SRC%" /Fo"%VDB_OBJ%" /Fe"%VDB_OUT%" ^
+  /link /LIBPATH:"%VDB_QT%\lib" Qt6Core.lib Qt6Sql.lib
+'@ | Set-Content -Encoding ascii $cmdFile
 cmd /c $cmdFile
 $rc = $LASTEXITCODE
 Remove-Item -Recurse -Force $obj

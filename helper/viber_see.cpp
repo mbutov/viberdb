@@ -19,6 +19,7 @@
 #include <QSqlQuery>
 #include <QStringList>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -63,10 +64,19 @@ static bool exists(QSqlQuery& q, const QString& schema, const QString& name) {
 // A table whose definition does not work here keeps its data through CREATE TABLE AS.
 static int exportPlain(QSqlQuery& q, const QString& dst) {
     QList<Object> objects;
-    q.exec(QStringLiteral("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
-                          "ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid"));
+    if (!q.exec(QStringLiteral("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' "
+                               "ORDER BY CASE type WHEN 'table' THEN 0 WHEN 'index' THEN 1 WHEN 'view' THEN 2 ELSE 3 END, rowid")))
+        return fail("list objects", q.lastError().text(), 4);
     while (q.next())
         objects.append({q.value(0).toString(), q.value(1).toString(), q.value(2).toString()});
+    // the database opened with the key has tables; none means the list could not be read
+    if (std::none_of(objects.begin(), objects.end(), [](const Object& o) { return o.type == QLatin1String("table"); }))
+        return fail("list objects", QStringLiteral("no tables found"), 4);
+    int userVersion = 0, applicationId = 0;
+    if (q.exec(QStringLiteral("PRAGMA main.user_version")) && q.next())
+        userVersion = q.value(0).toInt();
+    if (q.exec(QStringLiteral("PRAGMA main.application_id")) && q.next())
+        applicationId = q.value(0).toInt();
 
     QString attach = dst;
     attach.replace(QLatin1Char('\''), QStringLiteral("''"));
@@ -83,14 +93,18 @@ static int exportPlain(QSqlQuery& q, const QString& dst) {
         if (exists(q, QStringLiteral("plain"), o.name))
             continue; // a shadow table made by a virtual table created before; filled through it
         const QString create = inPlain(o.sql);
+        QString why; // the reason the original definition is not used, kept before any further statement
         bool copied = !create.isEmpty() && q.exec(create);
+        if (!copied)
+            why = create.isEmpty() ? QStringLiteral("unknown form of CREATE") : q.lastError().text();
         if (copied && !q.exec(QStringLiteral("INSERT INTO plain.%1 SELECT * FROM main.%1").arg(n))) {
+            why = q.lastError().text();
             q.exec(QStringLiteral("DROP TABLE plain.%1").arg(n));
             copied = false;
         }
         if (!copied) {
             std::fprintf(stderr, "viber_see: %s: original definition not usable (%s), copied as plain columns\n",
-                         o.name.toUtf8().constData(), q.lastError().text().toUtf8().constData());
+                         o.name.toUtf8().constData(), why.toUtf8().constData());
             if (!q.exec(QStringLiteral("CREATE TABLE plain.%1 AS SELECT * FROM main.%1").arg(n)))
                 return fail("copy table", o.name + QStringLiteral(": ") + q.lastError().text(), 4);
             ++simplified;
@@ -116,6 +130,9 @@ static int exportPlain(QSqlQuery& q, const QString& dst) {
                          o.name.toUtf8().constData(), q.lastError().text().toUtf8().constData());
         }
     }
+    // PRAGMA values of the header, set before COMMIT so that they are part of the copy
+    q.exec(QStringLiteral("PRAGMA plain.user_version = %1").arg(userVersion));
+    q.exec(QStringLiteral("PRAGMA plain.application_id = %1").arg(applicationId));
     if (!q.exec(QStringLiteral("COMMIT")))
         return fail("commit", q.lastError().text(), 4);
     q.exec(QStringLiteral("DETACH DATABASE plain"));

@@ -556,14 +556,18 @@ fn cmd_search(
     Ok(0)
 }
 
-/// The extension of a file name with its dot; leading dots of the name (hidden files) do not count.
+/// The extension of a file name with its dot: only letters and digits (at most 10), so that a name the
+/// sender chose cannot add directories to a copy; "" otherwise. Both / and \\ separate directories, and
+/// leading dots of the name (hidden files) do not count.
 fn extension(p: &str) -> &str {
-    let base = p.rsplit('/').next().unwrap_or(p);
+    let base = p.rsplit(['/', '\\']).next().unwrap_or(p);
     let stripped = base.trim_start_matches('.');
-    match stripped.rfind('.') {
+    let ext = match stripped.rfind('.') {
         Some(i) => &stripped[i..],
-        None => "",
-    }
+        None => return "",
+    };
+    let body = &ext[1..];
+    if !body.is_empty() && body.len() <= 10 && body.chars().all(|c| c.is_ascii_alphanumeric()) { ext } else { "" }
 }
 
 /// Copy contents, permissions and modification time.
@@ -808,6 +812,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
 
 fn main() -> ExitCode {
     let a = Cli::parse();
+    setup::remove_stale_old();
     if a.version {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
@@ -917,5 +922,11 @@ mod tests {
         assert_eq!(extension("/a/.hidden"), "");
         assert_eq!(extension("a.tar.gz"), ".gz");
         assert_eq!(extension("noext"), "");
+        assert_eq!(extension(r"C:\Users\john.smith\Documents\ViberDownloads\README"), "");
+        assert_eq!(extension(r"C:\Users\john.smith\photo.JPG"), ".JPG");
+        assert_eq!(extension(r"x.\..\..\evil"), "", "the sender's name cannot climb directories");
+        assert_eq!(extension("x./../../evil"), "");
+        assert_eq!(extension("a.b c"), "");
+        assert_eq!(extension("archive.verylongextension"), "");
     }
 }
