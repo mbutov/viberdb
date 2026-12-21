@@ -130,7 +130,7 @@ enum Cmd {
         #[arg(long)]
         files: bool,
     },
-    /// find messages containing TEXT, newest first
+    /// find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
     Search {
         text: String,
         #[arg(long)]
@@ -141,6 +141,9 @@ enum Cmd {
         until: Option<String>,
         #[arg(long, default_value_t = 200)]
         limit: i64,
+        /// also match anywhere in the JSON metadata of messages (keys and technical values too)
+        #[arg(long)]
+        meta: bool,
     },
     /// files of a chat: where they are, copy them out
     Attachments {
@@ -511,6 +514,7 @@ fn cmd_messages(
     Ok(0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_search(
     a: &Cli,
     out: &mut Out,
@@ -519,6 +523,7 @@ fn cmd_search(
     since: &Option<String>,
     until: &Option<String>,
     limit: i64,
+    meta: bool,
 ) -> Result<u8> {
     let o = a.src.open()?;
     let ids = match chat {
@@ -532,6 +537,7 @@ fn cmd_search(
         text: Some(text),
         limit: Some(limit),
         newest_first: true,
+        meta,
         ..Default::default()
     };
     o.data.messages(&q, |m| Ok(out.row(&m, &fmt_message(&m, ids.is_none(), None))?))?;
@@ -707,7 +713,9 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Messages { chat, since, until, last, reactions, files } => {
             cmd_messages(a, out, chat, since, until, *last, *reactions, *files)
         }
-        Cmd::Search { text, chat, since, until, limit } => cmd_search(a, out, text, chat, since, until, *limit),
+        Cmd::Search { text, chat, since, until, limit, meta } => {
+            cmd_search(a, out, text, chat, since, until, *limit, *meta)
+        }
         Cmd::Attachments { chat, since, until, copy_to, missing } => {
             cmd_attachments(a, out, chat, since, until, copy_to, *missing)
         }

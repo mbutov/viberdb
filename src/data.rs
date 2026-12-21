@@ -82,6 +82,36 @@ fn contains(haystack: ValueRef<'_>, needle: &str) -> bool {
     }
 }
 
+/// Fields of Info (the JSON metadata of a message) that hold text a person would search for:
+/// file names, link previews, shared contacts, pins, invitations. The quoted text of a reply is
+/// left out: it belongs to the other message, which is found by itself.
+const INFO_TEXT: [&[&str]; 11] = [
+    &["fileInfo", "FileName"],
+    &["Text"],
+    &["Title"],
+    &["URL"],
+    &["Name"],
+    &["PhoneNumber"],
+    &["pin", "text"],
+    &["groupReferralInfo", "groupName"],
+    &["inviteCommunityInfo", "communityName"],
+    &["inviteCommunityInfo", "communityDescription"],
+    &["chatReferralInfo", "name"],
+];
+
+/// Whether one of the INFO_TEXT fields of a message contains the (lowercase) needle.
+fn info_contains(info: ValueRef<'_>, needle: &str) -> bool {
+    let ValueRef::Text(raw) = info else { return false };
+    let Ok(Value::Object(m)) = serde_json::from_slice::<Value>(raw) else { return false };
+    INFO_TEXT.iter().any(|path| {
+        let mut v = m.get(path[0]);
+        for key in &path[1..] {
+            v = v.and_then(|x| x.get(*key));
+        }
+        v.and_then(Value::as_str).is_some_and(|s| s.to_lowercase().contains(needle))
+    })
+}
+
 /// fileInfo.FileHash (base64 of md5) as hex; "" when it is absent or malformed.
 pub fn md5_hex(file_hash: Option<&Value>) -> String {
     match file_hash.and_then(Value::as_str).filter(|s| !s.is_empty()) {
@@ -131,6 +161,8 @@ pub struct Query<'a> {
     pub limit: Option<i64>,
     pub reactions: bool,
     pub newest_first: bool,
+    /// search the whole JSON metadata, not only the INFO_TEXT fields
+    pub meta: bool,
 }
 
 pub struct Data {
@@ -148,6 +180,10 @@ impl Data {
     pub fn open(path: &Path, account_id: Option<&str>) -> Result<Data> {
         let con = db::open_ro(path)?;
         let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
+        con.create_scalar_function("vdb_info_contains", 2, flags, |ctx| {
+            let needle = db::text(ctx.get_raw(1));
+            Ok(info_contains(ctx.get_raw(0), &needle))
+        })?;
         con.create_scalar_function("vdb_contains", 2, flags, |ctx| {
             let needle = db::text(ctx.get_raw(1));
             Ok(contains(ctx.get_raw(0), &needle))
@@ -322,7 +358,8 @@ impl Data {
             args.push(until.into());
         }
         if let Some(text) = q.text.filter(|t| !t.is_empty()) {
-            wheres.push("(vdb_contains(e.Body, ?) or vdb_contains(e.Info, ?))".into());
+            let info = if q.meta { "vdb_contains" } else { "vdb_info_contains" };
+            wheres.push(format!("(vdb_contains(e.Body, ?) or {info}(e.Info, ?))"));
             let needle = text.to_lowercase();
             args.push(needle.clone().into());
             args.push(needle.into());
@@ -632,6 +669,36 @@ mod tests {
         assert_eq!(found(&data, "HELLO"), ["hello"]);
         assert_eq!(found(&data, "a_b"), ["a_b"]);
         assert_eq!(found(&data, "100%"), ["100%"]);
+    }
+
+    #[test]
+    fn search_in_metadata_fields_not_keys() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("plain.db");
+        make_db(
+            &db,
+            &[
+                ("", Some(json!({"fileInfo": {"FileName": "Report.pdf", "FileHash": "x"}})), Some("/x/Report.pdf")),
+                ("see this", Some(json!({"quote": {"text": "the report is late"}})), None),
+                ("", Some(json!({"Name": "Иван", "PhoneNumber": "+375291112233"})), None),
+            ],
+        );
+        let data = Data::open(&db, None).unwrap();
+        let found = |text: &str, meta: bool| {
+            let mut n = 0;
+            data.messages(&Query { text: Some(text), meta, ..Default::default() }, |_| {
+                n += 1;
+                Ok(())
+            })
+            .unwrap();
+            n
+        };
+        assert_eq!(found("report", false), 1); // the file name, not the quote of a reply
+        assert_eq!(found("иван", false), 1);
+        assert_eq!(found("291112233", false), 1);
+        assert_eq!(found("fileinfo", false), 0); // JSON keys do not match
+        assert_eq!(found("fileinfo", true), 1);
+        assert_eq!(found("report", true), 2);
     }
 
     #[test]
