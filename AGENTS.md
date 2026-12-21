@@ -84,6 +84,15 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
   and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
 * `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath.
 
+Why the helper works this way:
+
+* The plain copy is made with `ATTACH DATABASE ... AS plain KEY ''` and
+  copying the tables, not with `PRAGMA hexrekey=''`: that one re-encrypts the
+  file in place, slowly, and would change the database.
+* `-DQT_NO_VERSION_TAGGING`: the Qt headers of the distribution are newer than
+  the Qt libraries inside Viber; without it the helper needs a Qt version tag
+  that those libraries do not have.
+
 Checks: `python3 -m unittest discover -s tests -t .` (the smoke test runs only
 where a Viber profile exists).
 Style: standard library only, Python 3.9+, small functions, English

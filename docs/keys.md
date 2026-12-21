@@ -5,6 +5,10 @@ The Qt SQLite driver shipped with Viber
 (`/opt/viber/plugins/sqldrivers/libqsqlite.so`) contains SEE and accepts the
 key as `PRAGMA hexkey='<hex>'`.
 `config.db` next to the account directories is not encrypted.
+Its `Accounts.DeviceKey` is not a database key: it is the credential of the
+device for the Viber servers, never print or share it.
+`<phone>/data.db` (cache and settings) is plain SQLite in Viber 27.3; the
+profile created by a 2025 build had it encrypted with the username key.
 
 Two schemes are known; `viberdb` tries them in this order and checks each
 with `SELECT count(*) FROM sqlite_master`.
@@ -39,6 +43,13 @@ It opened a profile created by a 2025 build of Viber.
 
 ## When nothing fits
 
+* `PRAGMA hexkey` accepts any key: a wrong key shows up only on the first
+  read, as "file is not a database".
+* The same error comes when Qt loads the SQLite driver of the system instead
+  of the one shipped with Viber: the system driver has no SEE and ignores
+  `hexkey`.
+  `viberdb` sets `QT_PLUGIN_PATH=<viber>/plugins` for its helper; own code
+  must do the same.
 * Run `viberdb info` to see the account, the machine-id source and the
   schemes tried.
 * A copy made while the machine had another machine-id (OS reinstalled)
