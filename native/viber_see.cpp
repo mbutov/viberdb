@@ -40,7 +40,6 @@ int main(int argc, char* argv[]) {
     const QString src = QString::fromLocal8Bit(argv[2]);
 
     QCoreApplication app(argc, argv);
-    int rc = 0;
     {
         QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("see"));
         db.setDatabaseName(src);
@@ -68,7 +67,8 @@ int main(int argc, char* argv[]) {
             attach.replace(QLatin1Char('\''), QStringLiteral("''"));
             if (!q.exec(QStringLiteral("ATTACH DATABASE '%1' AS plain KEY ''").arg(attach)))
                 return fail("attach", q.lastError().text(), 4);
-            q.exec(QStringLiteral("BEGIN"));
+            if (!q.exec(QStringLiteral("BEGIN")))
+                return fail("begin", q.lastError().text(), 4);
             for (const QString& t : tables) {
                 QString n = t;
                 n.replace(QLatin1Char('"'), QStringLiteral("\"\""));
@@ -85,12 +85,13 @@ int main(int argc, char* argv[]) {
                 if (q.exec(sql))
                     ++copiedIdx;
             }
-            q.exec(QStringLiteral("COMMIT"));
+            if (!q.exec(QStringLiteral("COMMIT")))
+                return fail("commit", q.lastError().text(), 4);
             q.exec(QStringLiteral("DETACH DATABASE plain"));
             std::printf("exported %lld tables, %d indexes\n", static_cast<long long>(tables.size()), copiedIdx);
         }
         db.close();
     }
     QSqlDatabase::removeDatabase(QStringLiteral("see"));
-    return rc;
+    return 0;
 }
