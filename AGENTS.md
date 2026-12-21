@@ -137,6 +137,8 @@ Helper and releases:
   still tagged `v0.3.0`); `helper-N` releases are published with
   `--latest=false`, so `releases/latest` is always a viberdb release.
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
+* Actions are pinned to commit SHAs with the version in a comment;
+  `.github/dependabot.yml` updates them and the crates monthly.
 
 Why the helper works this way:
 
