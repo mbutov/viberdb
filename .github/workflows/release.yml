@@ -1,5 +1,6 @@
 # Builds the static viberdb binary for x86_64 Linux on a tag vX.Y.Z and publishes it as a release
-# with its sha256 and a build provenance attestation; install.sh downloads it.
+# with its sha256 and a build provenance attestation; it is run as downloaded or installed with
+# `viberdb install`, and `viberdb upgrade` finds it.
 # Run: set the version in Cargo.toml, push a tag v<version>.
 name: release
 
@@ -46,4 +47,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/viberdb-linux-x86_64 dist/SHA256SUMS \
             --title "viberdb $GITHUB_REF_NAME" \
-            --notes "Static x86_64 Linux binary built from $GITHUB_SHA by the release workflow. Install: curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh"
+            --notes "Static x86_64 Linux binary built from $GITHUB_SHA by the release workflow. Run it as downloaded, or install it with: ./viberdb-linux-x86_64 install"

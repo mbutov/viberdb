@@ -9,8 +9,10 @@ SQLite SEE and only the driver shipped with Viber can open it.
 
 ## Running
 
-* `viberdb <command>` when installed (`install.sh`: one binary in
-  `~/.local/bin`), or `cargo run --release -- <command>` from a checkout.
+* `viberdb <command>` when installed, `./viberdb <command>` for a downloaded
+  release binary, or `cargo run --release -- <command>` from a checkout.
+  `install` copies the binary into `~/.local/bin`, `upgrade` replaces it with
+  the newest release, `uninstall` removes it and `~/.cache/viberdb`.
 * Viber's SQLite driver is taken from `/opt/viber`; without an installed
   Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
   unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
@@ -47,6 +49,10 @@ SQLite SEE and only the driver shipped with Viber can open it.
   instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
   installed; prints the directory, the version and whether it downloaded.
+* `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
+  `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run
+  `uninstall` without being asked: it deletes the cache with decrypted
+  copies and the downloaded Viber libraries.
 
 `CHAT` is an id (from `chats`), an exact name, a unique part of a name, or the
 phone number of the other person in a direct chat.
@@ -102,6 +108,7 @@ Rust, `src/`:
 * `fetch.rs` - `get-viber`: the `.deb` (ar, control and data tars) is read as
   a stream, only the driver and the Qt libraries are written, `ldd` checks
   that nothing is missing.
+* `setup.rs` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS.
 * `out.rs` - output formats: JSON Lines, TSV quoted like a CSV writer,
   text.
 * `db.rs`, `paths.rs`, `error.rs` - SQLite values, paths, the error type.
@@ -121,7 +128,8 @@ Helper and releases:
   until then a changed source is built locally.
 * `.github/workflows/release.yml` - on a tag `vX.Y.Z` (the version in
   `Cargo.toml`) builds the static musl binary, attests it and publishes it;
-  `install.sh` installs the latest `v*` release, or builds with cargo.
+  `viberdb upgrade` finds the newest `v*` release; `helper-N` releases are
+  published with `--latest=false`, so `releases/latest` is always a `v*`.
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
 
 Why the helper works this way:

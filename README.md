@@ -13,20 +13,27 @@ The live database of a running Viber is never opened or modified.
 
 ## Installation
 
+viberdb is one static binary (x86_64 Linux) from the
+[releases](https://github.com/mbutov/viberdb/releases).
+It works without installation:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
+curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
+chmod +x viberdb
+./viberdb info
+./viberdb uninstall && rm viberdb   # when done: removes the cache with decrypted copies
 ```
 
-The script puts the command into `~/.local/bin/viberdb`: on x86_64 the static
-binary of the latest [release](https://github.com/mbutov/viberdb/releases)
-(checked by sha256), elsewhere or when there is no release it builds viberdb
-from the sources with `cargo`.
-Without an installed Viber it also runs `viberdb get-viber`.
-The same command updates viberdb.
-Options are in the head of [install.sh](install.sh): a release
-(`VIBERDB_VERSION`), a branch, tag or commit to build (`VIBERDB_REF`), another
-directory, no Viber download.
-To remove: `rm -f ~/.local/bin/viberdb; rm -rf ~/.cache/viberdb`.
+To keep it as a command:
+
+```bash
+./viberdb install        # copies itself into ~/.local/bin (or --dir DIR)
+viberdb upgrade          # the newest release, checked by sha256 (--version vX.Y.Z for another)
+viberdb uninstall        # removes the command and ~/.cache/viberdb (--keep-cache to keep it)
+```
+
+Without an installed Viber run `viberdb get-viber` once.
+On other architectures build it: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Requirements
 

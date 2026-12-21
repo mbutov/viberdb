@@ -11,7 +11,6 @@ use std::io::{self, BufReader, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::Duration;
 
 use serde_json::{Map, Value};
 
@@ -25,15 +24,6 @@ pub const URL: &str = "https://download.cdn.viber.com/cdn/desktop/Linux/viber.de
 const REQUIRED: [&str; 2] = ["libQt6Core.so", "libQt6Sql.so"];
 const OPTIONAL: [&str; 5] = ["libicui18n.so", "libicuuc.so", "libicudata.so", "libdouble-conversion.so", "libb2.so"];
 const PREFIX: &str = "opt/viber/";
-
-fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(60)))
-        .timeout_per_read(Some(Duration::from_secs(60)))
-        .user_agent("viberdb")
-        .build()
-        .into()
-}
 
 /// (name, offset, size) of the members of an ar archive.
 fn ar_members(f: &mut File) -> Result<Vec<(String, u64, u64)>> {
@@ -172,7 +162,7 @@ fn header(resp: &ureq::http::Response<ureq::Body>, name: &str) -> Option<String>
 
 /// Download the .deb with a progress line on a terminal; the metadata to keep in viber.json.
 fn download(path: &Path) -> Result<Map<String, Value>> {
-    let resp = agent().get(URL).call().map_err(|e| Error::Msg(format!("cannot download {URL}: {e}")))?;
+    let resp = crate::net::agent().get(URL).call().map_err(|e| Error::Msg(format!("cannot download {URL}: {e}")))?;
     let last_modified = header(&resp, "last-modified");
     let total: u64 = header(&resp, "content-length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut body = resp.into_body();
@@ -206,7 +196,7 @@ fn download(path: &Path) -> Result<Map<String, Value>> {
 
 /// Last-Modified and Content-Length of the package on the CDN.
 fn remote_state() -> Result<(Value, Value)> {
-    let resp = agent().head(URL).call().map_err(|e| Error::Msg(e.to_string()))?;
+    let resp = crate::net::agent().head(URL).call().map_err(|e| Error::Msg(e.to_string()))?;
     let lm = header(&resp, "last-modified").map(Value::from).unwrap_or(Value::Null);
     let size = header(&resp, "content-length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
     Ok((lm, Value::from(size)))

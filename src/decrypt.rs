@@ -2,7 +2,7 @@
 
 use std::env;
 use std::fs::{self, DirBuilder, File};
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -31,7 +31,7 @@ fn sha256_hex(data: &[u8]) -> String {
     keys::hex(&Sha256::digest(data))
 }
 
-fn sha256_file(path: &Path) -> Result<String> {
+pub fn sha256_file(path: &Path) -> Result<String> {
     let mut f = File::open(path).at(path)?;
     let mut h = Sha256::new();
     let mut buf = vec![0u8; 1 << 20];
@@ -65,7 +65,7 @@ fn prebuilt() -> Option<PathBuf> {
         return Some(exe);
     }
     let part = exe.with_extension("part");
-    if let Err(e) = download(url, &part) {
+    if let Err(e) = crate::net::download(url, &part) {
         eprintln!("viberdb: cannot download the prebuilt helper ({e}), building it here");
         let _ = fs::remove_file(&part);
         return None;
@@ -78,24 +78,6 @@ fn prebuilt() -> Option<PathBuf> {
     fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).ok()?;
     fs::rename(&part, &exe).ok()?;
     Some(exe)
-}
-
-pub fn download(url: &str, dest: &Path) -> Result<()> {
-    if let Some(d) = dest.parent() {
-        fs::create_dir_all(d).at(d)?;
-    }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(60)))
-        .timeout_per_read(Some(Duration::from_secs(60)))
-        .user_agent("viberdb")
-        .build()
-        .into();
-    let resp = agent.get(url).call().map_err(|e| Error::Msg(e.to_string()))?;
-    let mut body = resp.into_body();
-    let mut f = File::create(dest).at(dest)?;
-    io::copy(&mut body.as_reader(), &mut f)?;
-    f.flush()?;
-    Ok(())
 }
 
 /// viber_see built here from the embedded native/ sources (needs g++ and Qt 6 headers).
