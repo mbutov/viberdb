@@ -47,8 +47,10 @@ pub fn sha256_file(path: &Path) -> Result<String> {
     Ok(keys::hex(&h.finalize()))
 }
 
+/// A directory name for the helper built for this Viber: the path with its separators (and the drive
+/// colon on Windows) replaced, so that it stays one name.
 fn bin_tag(viber_dir: &Path) -> String {
-    let tag = show(viber_dir).trim_matches('/').replace('/', "_");
+    let tag = show(viber_dir).trim_matches(['/', '\\']).replace(['/', '\\', ':'], "_");
     if tag.is_empty() { "root".into() } else { tag }
 }
 
@@ -386,6 +388,13 @@ mod tests {
 
     fn write(p: &Path, s: &str) {
         fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn helper_dir_name_is_one_name() {
+        assert_eq!(bin_tag(Path::new("/opt/viber")), "opt_viber");
+        assert_eq!(bin_tag(Path::new(r"C:\Users\u\AppData\Local\Viber")), "C__Users_u_AppData_Local_Viber");
+        assert_eq!(bin_tag(Path::new("/")), "root");
     }
 
     #[test]
