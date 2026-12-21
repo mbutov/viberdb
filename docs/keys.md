@@ -7,8 +7,8 @@ key as `PRAGMA hexkey='<hex>'`.
 `config.db` next to the account directories is not encrypted.
 Its `Accounts.DeviceKey` is not a database key: it is the credential of the
 device for the Viber servers, never print or share it.
-`<phone>/data.db` (cache and settings) is plain SQLite in Viber 27.3; in
-a profile created by a 2025 build had it encrypted with the username key.
+`<phone>/data.db` (cache and settings) is plain SQLite in Viber 27.3; in a
+profile created by a 2025 build it was encrypted with the username key.
 
 Two schemes are known; `viberdb` tries them in this order and checks each
 with `SELECT count(*) FROM sqlite_master`.
