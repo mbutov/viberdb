@@ -1,6 +1,8 @@
 #!/bin/bash
 # Build viber_see against the Qt libraries shipped with Viber.
 #   native/build.sh [VIBER_DIR [OUTPUT]]     defaults: /opt/viber, native/build/viber_see
+# VIBERSEE_RPATH overrides the rpath (default VIBER_DIR/lib); empty - no rpath, as in the released build,
+# which finds the Qt of Viber through LD_LIBRARY_PATH set by viberdb.
 # Needs g++ and the Qt 6 headers of the distribution (Arch: qt6-base, Debian/Ubuntu: qt6-base-dev).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -19,8 +21,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 ln -s "$viber/lib/libQt6Core.so.6" "$tmp/libQt6Core.so"
 ln -s "$viber/lib/libQt6Sql.so.6" "$tmp/libQt6Sql.so"
+rpath=${VIBERSEE_RPATH-$viber/lib}
 g++ -std=c++17 -O2 -fPIC -DQT_NO_VERSION_TAGGING \
   -I"$inc" -I"$inc/QtCore" -I"$inc/QtSql" \
   -o "$out" "$here/viber_see.cpp" \
-  -L"$tmp" -Wl,-rpath,"$viber/lib" -lQt6Core -lQt6Sql
+  -L"$tmp" ${rpath:+-Wl,-rpath,"$rpath"} -lQt6Core -lQt6Sql
 echo "$out"

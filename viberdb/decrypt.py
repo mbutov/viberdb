@@ -1,11 +1,15 @@
 """Snapshot of viber.db, key selection and export into a plain SQLite file via native/viber_see."""
+import hashlib
 import json
 import os
+import platform
 import shutil
 import sqlite3
 import subprocess
+import sys
 import tempfile
 import time
+import urllib.request
 
 from viberdb import keys
 
@@ -17,22 +21,74 @@ class DecryptError(Exception):
     pass
 
 
-def helper(viber_dir, rebuild=False):
-    """Path of the viber_see binary; built from native/ on first use or when the source changes."""
-    src = os.path.join(ROOT, 'native', 'viber_see.cpp')
-    tag = viber_dir.strip('/').replace('/', '_') or 'root'
-    exe = os.path.join(CACHE, 'bin', tag, 'viber_see')
-    if rebuild or not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
-        r = subprocess.run([os.path.join(ROOT, 'native', 'build.sh'), viber_dir, exe],
-                           capture_output=True, text=True)
-        if r.returncode != 0:
-            raise DecryptError('cannot build the native helper:\n' + (r.stderr or r.stdout).strip())
+SRC = os.path.join(ROOT, 'native', 'viber_see.cpp')
+# the viber_see built by .github/workflows/helper.yml from this very source and published as a release asset
+PREBUILT = os.path.join(ROOT, 'native', 'prebuilt.json')
+
+
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1 << 20), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def prebuilt():
+    """The released viber_see, downloaded once and checked by sha256; None when it does not fit or fails."""
+    if platform.machine() != 'x86_64' or not os.path.isfile(PREBUILT):
+        return None
+    with open(PREBUILT) as f:
+        p = json.load(f)
+    if p['source_sha256'] != _sha256(SRC):
+        return None  # the source was changed after the release: build it here
+    exe = os.path.join(CACHE, 'bin', 'prebuilt', p['sha256'][:16], 'viber_see')
+    if os.path.isfile(exe):
+        return exe
+    os.makedirs(os.path.dirname(exe), exist_ok=True)
+    part = exe + '.part'
+    try:
+        req = urllib.request.Request(p['url'], headers={'User-Agent': 'viberdb'})
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, 'wb') as out:
+            shutil.copyfileobj(r, out)
+    except OSError as e:
+        print(f'viberdb: cannot download the prebuilt helper ({e}), building it here', file=sys.stderr)
+        return None
+    if _sha256(part) != p['sha256']:
+        os.unlink(part)
+        print('viberdb: the prebuilt helper has a wrong sha256, building it here', file=sys.stderr)
+        return None
+    os.chmod(part, 0o755)
+    os.replace(part, exe)
     return exe
 
 
+def build(viber_dir):
+    """viber_see built here from native/ (needs g++ and Qt 6 headers)."""
+    tag = viber_dir.strip('/').replace('/', '_') or 'root'
+    exe = os.path.join(CACHE, 'bin', tag, 'viber_see')
+    r = subprocess.run([os.path.join(ROOT, 'native', 'build.sh'), viber_dir, exe], capture_output=True, text=True)
+    if r.returncode != 0:
+        raise DecryptError('cannot build the native helper:\n' + (r.stderr or r.stdout).strip())
+    return exe
+
+
+def helper(viber_dir, rebuild=False):
+    """Path of viber_see: one built here by build-helper, else the released one, else build it now."""
+    tag = viber_dir.strip('/').replace('/', '_') or 'root'
+    local = os.path.join(CACHE, 'bin', tag, 'viber_see')
+    if rebuild:
+        return build(viber_dir)
+    if os.path.exists(local) and os.path.getmtime(local) >= os.path.getmtime(SRC):
+        return local
+    return prebuilt() or build(viber_dir)
+
+
 def run_helper(exe, viber_dir, args, hexkey):
+    lib = os.path.join(viber_dir, 'lib')  # the released helper has no rpath
     env = dict(os.environ, VIBER_HEXKEY=hexkey, QT_PLUGIN_PATH=os.path.join(viber_dir, 'plugins'),
-               QT_QPA_PLATFORM='offscreen')
+               QT_QPA_PLATFORM='offscreen',
+               LD_LIBRARY_PATH=lib + (':' + os.environ['LD_LIBRARY_PATH'] if os.environ.get('LD_LIBRARY_PATH') else ''))
     return subprocess.run([exe] + args, capture_output=True, text=True, env=env)
 
 
