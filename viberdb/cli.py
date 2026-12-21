@@ -74,23 +74,30 @@ def fmt_message(m, with_chat, path=None):
 
 # --- commands -----------------------------------------------------------------------------
 def cmd_info(a):
-    prof = Profile(a.profile, a.machine_id, a.user, a.downloads)
-    vdir = a.viber_dir or default_viber_dir()
-    info = {'profile': prof.path, 'copy': prof.is_copy(), 'owner': prof.owner(),
-            'machine_id_source': 'given' if a.machine_id else ('profile/machine-id' if prof.is_copy() else '/etc/machine-id'),
-            'downloads': prof.downloads_dirs(), 'viber_dir': vdir, 'viber_found': has_driver(vdir),
-            'viber_downloaded': downloaded_version(vdir),
-            'accounts': prof.accounts()}
+    info = {}
+    if a.plain:
+        info['plain'] = os.path.abspath(a.plain)
+    else:
+        prof = Profile(a.profile, a.machine_id, a.user, a.downloads)
+        vdir = a.viber_dir or default_viber_dir()
+        info.update({'profile': prof.path, 'copy': prof.is_copy(), 'owner': prof.owner(),
+                     'machine_id_source': 'given' if a.machine_id else ('profile/machine-id' if prof.is_copy()
+                                                                        else '/etc/machine-id'),
+                     'downloads': prof.downloads_dirs(), 'viber_dir': vdir, 'viber_found': has_driver(vdir),
+                     'viber_downloaded': downloaded_version(vdir),
+                     'accounts': prof.accounts()})
     try:
         data, _, acc, path, meta = open_data(a)
         c = data.con
-        info.update({'account': acc['id'], 'decrypted': path, 'key_scheme': meta.get('key_scheme'),
+        if acc:
+            info['account'] = acc['id']
+        info.update({'decrypted': path, 'key_scheme': meta.get('key_scheme'),
                      'cached': meta.get('cached'),
                      'events': c.execute('select count(*) from Events').fetchone()[0],
                      'chats': c.execute('select count(*) from ChatInfo').fetchone()[0],
                      'contacts': c.execute('select count(*) from Contact').fetchone()[0],
                      'last_event': c.execute("select datetime(max(TimeStamp)/1000,'unixepoch','localtime') from Events").fetchone()[0]})
-    except (DecryptError, ProfileError) as e:
+    except (DecryptError, ProfileError, sqlite3.Error) as e:
         info['error'] = str(e)
     if a.format == 'text':
         for k, v in info.items():
@@ -194,6 +201,8 @@ def cmd_attachments(a):
             continue
         path, kind = att.resolve(m)
         counts[kind] += 1
+        if a.missing and kind != 'missing':
+            continue
         copied = ''
         if a.copy_to and path:
             ext = os.path.splitext(path)[1] or os.path.splitext(m['file_name'])[1]
@@ -206,8 +215,6 @@ def cmd_attachments(a):
                 copied = f'{base}_{n}{ext}'
             os.makedirs(os.path.dirname(copied), exist_ok=True)
             shutil.copy2(path, copied)
-        if a.missing and kind != 'missing':
-            continue
         d = {'time': m['time'], 'sender': m['sender'], 'type': m['type'], 'file_name': m['file_name'],
              'status': kind, 'path': path, 'copied_to': copied, 'token': m['token']}
         out.row(d, f"{m['time']}  {kind:9}  {m['sender'][:20]:20}  {m['file_name'] or m['type']}  {copied or path}")
@@ -315,9 +322,13 @@ def build_parser():
 def main(argv=None):
     a = build_parser().parse_args(argv)
     try:
-        return a.fn(a)
+        rc = a.fn(a)
+        sys.stdout.flush()  # a closed pipe shows up here for short outputs
+        return rc
+    except BrokenPipeError:
+        # the reader (head, less) has gone: stop quietly, also at the final flush of the interpreter
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0
     except (ProfileError, DecryptError, LookupError, ValueError, sqlite3.Error, OSError) as e:
         print(f'viberdb: {e}', file=sys.stderr)
         return 1
-    except BrokenPipeError:
-        return 0
