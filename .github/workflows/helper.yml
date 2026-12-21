@@ -55,8 +55,10 @@ jobs:
 
       - name: Qt SDK (headers and frameworks to link against)
         run: |
-          python3 -m pip install --quiet aqtinstall
-          python3 -m aqt install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$HOME/Qt" --archives qtbase
+          # the system Python is externally managed (PEP 668): aqt goes into its own venv
+          python3 -m venv "$RUNNER_TEMP/aqt"
+          "$RUNNER_TEMP/aqt/bin/pip" install --quiet aqtinstall
+          "$RUNNER_TEMP/aqt/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$HOME/Qt" --archives qtbase
 
       - name: Build
         run: |
