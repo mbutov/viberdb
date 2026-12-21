@@ -11,6 +11,21 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 самого Viber и работает с расшифрованной копией.
 Рабочая база запущенного Viber не открывается и не изменяется.
 
+## Установка
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
+```
+
+Скрипт кладёт исходники в `~/.local/share/viberdb`, команду - в
+`~/.local/bin/viberdb`; если Viber не установлен, запускает ещё и
+`viberdb get-viber`.
+Эта же команда обновляет viberdb.
+Параметры - в начале [install.sh](install.sh): ветка, тег или коммит
+(`VIBERDB_REF`), другие каталоги, без скачивания Viber.
+Удалить: `rm -rf ~/.local/share/viberdb ~/.local/bin/viberdb
+~/.cache/viberdb`.
+
 ## Что нужно
 
 * Драйвер SQLite из Viber Desktop (`plugins/sqldrivers/libqsqlite.so`) и
@@ -38,16 +53,16 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 ## Как пользоваться
 
 ```bash
-bin/viberdb get-viber                     # только если Viber не установлен
-bin/viberdb info                          # профиль, аккаунт, схема ключа
-bin/viberdb chats --limit 20              # чаты, сначала новые
-bin/viberdb messages "Семья" --last 50
-bin/viberdb messages +375291234567 --since 2026-08-01
-bin/viberdb search "счёт" --chat 23
-bin/viberdb attachments 23 --copy-to ./files
-bin/viberdb --format json messages 23 > chat.jsonl
-bin/viberdb sql "select count(*) from Events"
-bin/viberdb decrypt -o viber-plain.db     # обычная копия SQLite для других программ
+viberdb get-viber                     # только если Viber не установлен
+viberdb info                          # профиль, аккаунт, схема ключа
+viberdb chats --limit 20              # чаты, сначала новые
+viberdb messages "Семья" --last 50
+viberdb messages +375291234567 --since 2026-08-01
+viberdb search "счёт" --chat 23
+viberdb attachments 23 --copy-to ./files
+viberdb --format json messages 23 > chat.jsonl
+viberdb sql "select count(*) from Events"
+viberdb decrypt -o viber-plain.db     # обычная копия SQLite для других программ
 ```
 
 Чат задаётся номером, точным названием, уникальной частью названия или, для
@@ -55,8 +70,8 @@ bin/viberdb decrypt -o viber-plain.db     # обычная копия SQLite д�
 Время местное, `ГГГГ-ММ-ДД[ ЧЧ:ММ[:СС]]`.
 Форматы вывода: `text` (по умолчанию), `tsv`, `json` (JSON Lines).
 
-`bin/viberdb` запускает пакет прямо из рабочей копии репозитория.
-Его можно добавить в `PATH` ссылкой: `ln -s "$PWD/bin/viberdb" ~/.local/bin/`.
+Без установки `bin/viberdb` запускает пакет прямо из рабочей копии
+репозитория.
 
 ## Профили
 

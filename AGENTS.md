@@ -9,7 +9,9 @@ SQLite SEE and only the driver shipped with Viber can open it.
 
 ## Running
 
-* `bin/viberdb <command>` from this directory; no installation step.
+* `viberdb <command>` when installed (`install.sh`: sources in
+  `~/.local/share/viberdb`, command in `~/.local/bin`), or
+  `bin/viberdb <command>` from a checkout.
 * Viber's SQLite driver is taken from `/opt/viber`; without an installed
   Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
   unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`

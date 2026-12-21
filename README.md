@@ -11,6 +11,21 @@ encrypted with SQLite SEE.
 driver shipped with Viber itself and works on a decrypted copy.
 The live database of a running Viber is never opened or modified.
 
+## Installation
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
+```
+
+The script puts the sources into `~/.local/share/viberdb` and the command
+into `~/.local/bin/viberdb`; without an installed Viber it also runs
+`viberdb get-viber`.
+The same command updates viberdb.
+Options are in the head of [install.sh](install.sh): a branch, tag or
+commit (`VIBERDB_REF`), other directories, no Viber download.
+To remove: `rm -rf ~/.local/share/viberdb ~/.local/bin/viberdb
+~/.cache/viberdb`.
+
 ## Requirements
 
 * The SQLite driver of Viber Desktop (`plugins/sqldrivers/libqsqlite.so`)
@@ -39,16 +54,16 @@ The live database of a running Viber is never opened or modified.
 ## Usage
 
 ```bash
-bin/viberdb get-viber                     # only when Viber is not installed
-bin/viberdb info                          # profile, account, key scheme
-bin/viberdb chats --limit 20              # chats, newest first
-bin/viberdb messages "Family" --last 50
-bin/viberdb messages +375291234567 --since 2026-08-01
-bin/viberdb search "счёт" --chat 23
-bin/viberdb attachments 23 --copy-to ./files
-bin/viberdb --format json messages 23 > chat.jsonl
-bin/viberdb sql "select count(*) from Events"
-bin/viberdb decrypt -o viber-plain.db     # plain SQLite copy for other tools
+viberdb get-viber                     # only when Viber is not installed
+viberdb info                          # profile, account, key scheme
+viberdb chats --limit 20              # chats, newest first
+viberdb messages "Family" --last 50
+viberdb messages +375291234567 --since 2026-08-01
+viberdb search "счёт" --chat 23
+viberdb attachments 23 --copy-to ./files
+viberdb --format json messages 23 > chat.jsonl
+viberdb sql "select count(*) from Events"
+viberdb decrypt -o viber-plain.db     # plain SQLite copy for other tools
 ```
 
 A chat is given by its id, its exact name, a unique part of the name or,
@@ -56,8 +71,8 @@ for a direct chat, the phone number of the other person.
 Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 Output formats: `text` (default), `tsv`, `json` (JSON Lines).
 
-`bin/viberdb` runs the package from the checkout.
-It can be linked into the `PATH`: `ln -s "$PWD/bin/viberdb" ~/.local/bin/`.
+Without installation, `bin/viberdb` runs the package from a checkout of
+this repository.
 
 ## Profiles
 

@@ -16,7 +16,7 @@
     "README.ru.md"
   ],
   "rules": [
-    "This is a command line tool: run bin/viberdb <command> from the checkout, there is no PyPI package and no installation step; the Python modules inside are internal, not a public API.",
+    "Command line tool, not a library: install with curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh, or run bin/viberdb from a checkout. No PyPI package; the Python modules are internal, not a public API.",
     "Needs Linux, Python 3.9+, and Viber Desktop installed or fetched once with viberdb get-viber. On x86_64 the native helper is downloaded from the releases (sha256-checked); otherwise it is built with g++ and Qt 6 headers.",
     "Do not open ~/.ViberPC/<phone>/viber.db with sqlite3: it is encrypted with SQLite SEE. Use viberdb commands, viberdb sql \"QUERY\" for read-only SQL, or viberdb decrypt -o FILE for a plain SQLite copy.",
     "Start with viberdb info when something fails; after a Viber update run viberdb build-helper. --refresh forces a new decrypted copy.",
