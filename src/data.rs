@@ -24,7 +24,7 @@ use crate::profile::{Account, Profile};
 pub const EVENT_MESSAGE: i64 = 0;
 pub const EVENT_REACTION: i64 = 3;
 
-/// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/schema.md.
+/// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/en/schema.md.
 fn message_type(code: i64) -> Option<&'static str> {
     Some(match code {
         1 => "text",

@@ -1,10 +1,13 @@
 # Viber Desktop database
 
-Observed in Viber Desktop for Linux 27.3.0.2 and 29.7.0.15; codes may change
-between versions.
+Observed in Viber Desktop for Linux 27.3.0.2 and 29.7.0.15, macOS and Windows 29.9.2; codes may
+change between versions.
 `viberdb` tells the two layouts apart by the column `Events.MessageType`.
 
 ## Files
+
+The profile is `~/.ViberPC` on Linux, `~/Library/Application Support/ViberPC` on macOS and
+`%APPDATA%\ViberPC` on Windows; the layout inside is the same.
 
 * `~/.ViberPC/config.db` - accounts (`Accounts`: `ID` = phone number,
   `NickName`, `TimeStamp`, `IsDefault`), settings; not encrypted.

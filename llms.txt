@@ -42,7 +42,7 @@ Ask the user before downloading or installing anything.
 
 Global options go before or after the command: `--format text|tsv|json` (json = JSON Lines; parse
 json or tsv, text is for people), `--profile DIR` (a profile or a copy from another machine, see
-docs/keys.md), `--account PHONE`, `--machine-id ID|FILE`, `--viber-dir DIR`, `--plain FILE`
+the key page), `--account PHONE`, `--machine-id ID|FILE`, `--viber-dir DIR`, `--plain FILE`
 (an already decrypted copy), `--refresh`.
 Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
@@ -53,7 +53,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `search TEXT [--chat CHAT] [--since T] [--until T] [--limit N] [--meta]` - case-insensitive search,
   newest first, in message text, file names, link previews, shared contacts and pins.
 - `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat are; copy them out.
-- `sql QUERY` - read-only SQL on the decrypted copy (tables: docs/schema.md).
+- `sql QUERY` - read-only SQL on the decrypted copy (tables: the database page).
 - `decrypt [-o FILE] [--force]` - a plain SQLite copy for other tools.
 - `build-helper` - build the helper locally.
 - `get-viber [--force]` - Linux: download the Viber libraries when Viber is not installed.
@@ -74,8 +74,9 @@ service, call, reaction (with `--reactions`), `typeN` for unknown codes.
 
 ## Docs
 
-- [README](https://github.com/mbutov/viberdb/blob/master/README.md): installation, profiles, copies from other machines
-- [AGENTS.md](https://github.com/mbutov/viberdb/blob/master/AGENTS.md): how agents use and change the tool
-- [docs/keys.md](https://github.com/mbutov/viberdb/blob/master/docs/keys.md): how the key is derived on each system
-- [docs/schema.md](https://github.com/mbutov/viberdb/blob/master/docs/schema.md): tables and codes of the Viber database
+- [Documentation](https://mbutov.github.io/viberdb/): installation, commands, profiles and copies from other machines (also [in Russian](https://mbutov.github.io/viberdb/ru/))
+- [The key](https://mbutov.github.io/viberdb/keys/): how the key is derived on each system
+- [The database](https://mbutov.github.io/viberdb/schema/): tables and codes of the Viber database
+- [llms-full.txt](https://mbutov.github.io/viberdb/llms-full.txt): the whole documentation in one file
+- [AGENTS.md](https://github.com/mbutov/viberdb/blob/master/AGENTS.md): for agents that change the code
 - [Releases](https://github.com/mbutov/viberdb/releases)

@@ -1,0 +1,47 @@
+# History of versions
+
+Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
+issues of [the repository](https://github.com/mbutov/viberdb).
+
+## 0.6.0 (not released yet)
+
+* macOS (Apple Silicon) and Windows (x86_64): the profile, the machine id (`IOPlatformUUID`,
+  `MachineGuid`), the Viber installation and its Qt, release files for each platform (#41, #44).
+* The helper is built for Linux, macOS and Windows against Qt 6.10, so it works with Viber 27 and 29;
+  it takes its arguments as Unicode (paths with Cyrillic user names).
+* `decrypt -o` never writes into the Viber profile and replaces an existing file only when it is an
+  SQLite database or with `--force` (#45).
+* Several viberdb runs at once share one decryption instead of failing (#46).
+* Windows: `uninstall` from the installed command, `upgrade` rolls back on failure (#47).
+* `attachments --copy-to` takes only safe file extensions (#48).
+* The helper fails clearly when it cannot list the database objects and keeps the reason of a failed
+  table copy (#51).
+* `llms.txt` for agents (#60) and this site in English and Russian (#62).
+* The directory `native/` is now `helper/` (#43).
+
+## 0.5.0 (2026-12-21)
+
+* `--key` must be hex; `--plain FILE --account PHONE` names the owner of a plain copy (#17, #18).
+* `search` looks into the text fields of the metadata (file names, links, shared contacts, pins),
+  not into JSON keys; `--meta` searches all of it (#20).
+* Attachments: md5 only among files of the same size; the localized documents folder; no second
+  copies with `--copy-to` (#11, #16, #19).
+* The decrypted copy keeps the original schema: keys, types, views, triggers (#15, helper-3).
+* Tests for both database layouts (Viber 27.x and 29.x); actions pinned to commit SHAs (#22, #23).
+
+## 0.4.0 (2026-12-21)
+
+* `viberdb install`, `upgrade`, `uninstall` instead of `install.sh`; it runs without installation
+  (#32).
+* Version tags without the `v` prefix.
+
+## 0.3.0 (2026-12-21, tag `v0.3.0`)
+
+* viberdb is a Rust program: one static binary, the same commands; `get-viber` reads the Viber
+  package as a stream and keeps only the latest one (#28, #12, #13, #14).
+* The Python version is removed.
+
+## 0.2.0 and earlier
+
+The Python version: the commands, the key schemes, the snapshot and the cache, `get-viber`, the
+released helper `viber_see`, and the fixes of the first review (#1-#10).
