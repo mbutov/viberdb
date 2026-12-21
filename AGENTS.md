@@ -9,13 +9,13 @@ SQLite SEE and only the driver shipped with Viber can open it.
 
 ## Running
 
-* `viberdb <command>` when installed (`install.sh`: sources in
-  `~/.local/share/viberdb`, command in `~/.local/bin`), or
-  `bin/viberdb <command>` from a checkout.
+* `viberdb <command>` when installed (`install.sh`: one binary in
+  `~/.local/bin`), or `cargo run --release -- <command>` from a checkout.
 * Viber's SQLite driver is taken from `/opt/viber`; without an installed
   Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
   unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
-  (`current` points to the latest; `--force` downloads again).
+  (`current` points to it, older versions are removed; `--force` downloads
+  again; without network the existing copy is used).
   Do not download it when `/opt/viber` exists.
 * First run downloads the released `viber_see` (sha256 in
   `native/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
@@ -61,8 +61,8 @@ JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 
 `type`: text, photo, video, sticker, location, voice, formatted, link,
 contact (text is name and phone), file, pin, deleted, service, call, reaction
-(with `--reactions`; text names the token of the liked message), or
-`typeN` for unknown codes.
+(with `--reactions`; text names the token of the liked message),
+`typeN` for unknown codes, or `unknown` when the message has no type.
 Codes and table layout: `docs/schema.md`.
 
 ## Attachments
@@ -86,41 +86,43 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 
 ## Code
 
-The Python package is being replaced by a Rust program (issue #28), stage by
-stage; until the switch both live here and print the same output.
+Rust, `src/`:
 
-* Rust: `src/` (`cargo build`, `cargo test`), the same commands and modules
-  as the Python package (`profile`, `keys`, `decrypt`, `data`, `out`,
-  `main`); `get-viber` is not ported yet.
+* `main.rs` - clap commands, text/tsv/json output of each command.
+* `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
+  machine-id, owner, downloads folders.
+* `keys.rs` - key candidates, see `docs/keys.md`.
+* `decrypt.rs` - the helper (local build, prebuilt download, build), snapshot,
+  key search, export, cache.
   The binary carries `native/viber_see.cpp`, `native/build.sh` and
-  `native/prebuilt.json` inside, so it needs no checkout; a local helper
-  build is marked with the sha256 of its source
-  (`viber_see.source-sha256`).
-  It shares the cache with the Python version.
-* Output must stay byte for byte the same as the Python version: JSON with
-  `", "` and `": "` separators, TSV quoted like Python's `csv`, `True` and
-  `False` in TSV and text.
+  `native/prebuilt.json`, so it needs no checkout; a local helper build is
+  marked with the sha256 of its source (`viber_see.source-sha256`) and used
+  only while it matches.
+* `data.rs` - queries and message decoding for both schemas; `Attachments`.
+* `fetch.rs` - `get-viber`: the `.deb` (ar, control and data tars) is read as
+  a stream, only the driver and the Qt libraries are written, `ldd` checks
+  that nothing is missing.
+* `out.rs` - output formats: JSON Lines, TSV quoted like a CSV writer,
+  text.
+* `db.rs`, `paths.rs`, `error.rs` - SQLite values, paths, the error type.
 
-* `viberdb/profile.py` - profile directory, accounts in `config.db`
-  (unencrypted), machine-id, owner, downloads folders.
-* `viberdb/keys.py` - key candidates, see `docs/keys.md`.
-* `viberdb/decrypt.py` - snapshot, key search, export, cache.
-* `viberdb/data.py` - queries and message decoding; `Attachments`.
-* `viberdb/cli.py` - argparse commands and output formats.
+Helper and releases:
+
 * `native/viber_see.cpp` - Qt program: `check` a key or `export` all tables
   and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
 * `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath
   (`VIBERSEE_RPATH=` - without, as in the release).
+* `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
+  `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
 * `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see` on
   the oldest supported Ubuntu, attests it and publishes it as a release asset.
   After changing `native/viber_see.cpp`: push a new tag, then put the asset
   url, its sha256 and the sha256 of the source into `native/prebuilt.json`;
   until then a changed source is built locally.
-* `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
-  `QT_PLUGIN_PATH` set in `decrypt.run_helper`.
-* `viberdb/fetch.py` - `get-viber`: the `.deb` (ar, control and data tars)
-  is read with the standard library, only the driver and the Qt libraries are
-  written, `ldd` checks that nothing is missing.
+* `.github/workflows/release.yml` - on a tag `vX.Y.Z` (the version in
+  `Cargo.toml`) builds the static musl binary, attests it and publishes it;
+  `install.sh` installs the latest `v*` release, or builds with cargo.
+* `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
 
 Why the helper works this way:
 
@@ -131,8 +133,8 @@ Why the helper works this way:
   the Qt libraries inside Viber; without it the helper needs a Qt version tag
   that those libraries do not have.
 
-Checks: `python3 -m unittest discover -s tests -t .` (the smoke test runs only
-where a Viber profile exists) and `cargo test`; `cargo clippy --all-targets`
-and `cargo fmt --check` clean.
-Style: standard library only, Python 3.9+, small functions, English
+Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
+nothing where there is none), `cargo clippy --all-targets -- -D warnings` and
+`cargo fmt --check` clean.
+Style: few common crates, small functions, no `unwrap` outside tests, English
 comments and docs.

@@ -17,14 +17,16 @@ The live database of a running Viber is never opened or modified.
 curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
 ```
 
-The script puts the sources into `~/.local/share/viberdb` and the command
-into `~/.local/bin/viberdb`; without an installed Viber it also runs
-`viberdb get-viber`.
+The script puts the command into `~/.local/bin/viberdb`: on x86_64 the static
+binary of the latest [release](https://github.com/mbutov/viberdb/releases)
+(checked by sha256), elsewhere or when there is no release it builds viberdb
+from the sources with `cargo`.
+Without an installed Viber it also runs `viberdb get-viber`.
 The same command updates viberdb.
-Options are in the head of [install.sh](install.sh): a branch, tag or
-commit (`VIBERDB_REF`), other directories, no Viber download.
-To remove: `rm -rf ~/.local/share/viberdb ~/.local/bin/viberdb
-~/.cache/viberdb`.
+Options are in the head of [install.sh](install.sh): a release
+(`VIBERDB_VERSION`), a branch, tag or commit to build (`VIBERDB_REF`), another
+directory, no Viber download.
+To remove: `rm -f ~/.local/bin/viberdb; rm -rf ~/.cache/viberdb`.
 
 ## Requirements
 
@@ -33,23 +35,24 @@ To remove: `rm -rf ~/.local/share/viberdb ~/.local/bin/viberdb
   Either Viber is installed (`/opt/viber`, or `--viber-dir`), or
   `viberdb get-viber` downloads the latest `.deb` from the Viber CDN (about
   150 MB) and unpacks only these libraries (about 50 MB) into
-  `~/.cache/viberdb/viber/`, keeping the `.deb` there.
+  `~/.cache/viberdb/viber/`; only the latest package is kept.
   An installed Viber is used first.
   Checked with Viber 27.3 and 29.7; the driver of 29.7 also opens databases
   of 27.3.
-* Python 3.9 or newer, standard library only.
-* Nothing to compile on x86_64: the small native helper `viber_see` is
-  downloaded on first use from the
-  [releases](https://github.com/mbutov/viberdb/releases) of this repository
-  and checked against the sha256 in `native/prebuilt.json`.
-  It is built from `native/viber_see.cpp` by the workflow
-  `.github/workflows/helper.yml`, with a build provenance attestation
+* Nothing else on x86_64: `viberdb` is one static binary, and the small native
+  helper `viber_see` (it loads the Viber driver) is downloaded on first use
+  from the [releases](https://github.com/mbutov/viberdb/releases) of this
+  repository and checked against the sha256 in `native/prebuilt.json`.
+  Both are built by the workflows `.github/workflows/release.yml` and
+  `helper.yml`, with build provenance attestations
   (`gh attestation verify <file> --repo mbutov/viberdb`).
 * Only when the download is not possible, on another architecture, or after a
   change of `native/viber_see.cpp`, the helper is built locally: this needs
   `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`).
   `viberdb build-helper` builds it locally on purpose.
+* Building viberdb itself (no release for the machine, or development):
+  Rust 1.85 or newer and a C compiler (`cargo build --release`).
 
 ## Usage
 
@@ -71,8 +74,7 @@ for a direct chat, the phone number of the other person.
 Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 Output formats: `text` (default), `tsv`, `json` (JSON Lines).
 
-Without installation, `bin/viberdb` runs the package from a checkout of
-this repository.
+From a checkout of this repository: `cargo run --release -- <command>`.
 
 ## Profiles
 
