@@ -2,7 +2,7 @@
 name = "viberdb"
 version = "0.5.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 description = "Read-only access to the Viber Desktop database"
 license = "MIT"
 repository = "https://github.com/mbutov/viberdb"

@@ -308,10 +308,12 @@ impl Data {
     /// Chat by id, exact name, phone number of a direct chat, or a unique name substring.
     pub fn resolve_chat(&self, spec: &str) -> Result<Chat> {
         let chats = self.chats()?;
-        if !spec.is_empty() && spec.chars().all(|c| c.is_ascii_digit()) && spec.len() < 9 {
-            if let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id)) {
-                return Ok(c.clone());
-            }
+        if !spec.is_empty()
+            && spec.chars().all(|c| c.is_ascii_digit())
+            && spec.len() < 9
+            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id))
+        {
+            return Ok(c.clone());
         }
         let low = spec.to_lowercase();
         let exact: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase() == low).collect();
