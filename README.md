@@ -52,15 +52,15 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
 * macOS: Viber Desktop in `/Applications/Viber.app` (or `--viber-dir`); its
   driver (`Contents/PlugIns/sqldrivers/libqsqlite.dylib`) and Qt frameworks are
   used. Checked with Viber 29.9.2.
-* Nothing else on x86_64 Linux and Apple Silicon macOS: `viberdb` is one binary, and the small native
+* Nothing else on x86_64 Linux and Apple Silicon macOS: `viberdb` is one binary, and the small Qt
   helper `viber_see` (it loads the Viber driver) is downloaded on first use
   from the [releases](https://github.com/mbutov/viberdb/releases) of this
-  repository and checked against the sha256 in `native/prebuilt.json`.
+  repository and checked against the sha256 in `helper/prebuilt.json`.
   Both are built by the workflows `.github/workflows/release.yml` and
   `helper.yml`, with build provenance attestations
   (`gh attestation verify <file> --repo mbutov/viberdb`).
 * Only when the download is not possible, on another architecture, or after a
-  change of `native/viber_see.cpp`, the helper is built locally: this needs
+  change of `helper/viber_see.cpp`, the helper is built locally: this needs
   `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
   Debian/Ubuntu `qt6-base-dev`); on macOS clang (Command Line Tools) and a Qt 6
   SDK (`aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives

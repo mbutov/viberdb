@@ -164,7 +164,7 @@ enum Cmd {
     },
     /// run SQL on the decrypted copy (read-only)
     Sql { query: String },
-    /// (re)build the native helper for --viber-dir
+    /// (re)build the helper for --viber-dir
     BuildHelper,
     /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`
     Install {

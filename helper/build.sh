@@ -1,6 +1,6 @@
 #!/bin/bash
 # Build viber_see against the Qt libraries shipped with Viber.
-#   native/build.sh [VIBER_DIR [OUTPUT]]     defaults: /opt/viber, native/build/viber_see
+#   helper/build.sh [VIBER_DIR [OUTPUT]]     defaults: /opt/viber, helper/build/viber_see
 # VIBERSEE_RPATH overrides the rpath (default VIBER_DIR/lib); empty - no rpath, as in the released build,
 # which finds the Qt of Viber through LD_LIBRARY_PATH set by viberdb.
 # Needs g++ and the Qt 6 headers of the distribution (Arch: qt6-base, Debian/Ubuntu: qt6-base-dev).
@@ -10,7 +10,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 if [ "$(uname -s)" = Darwin ]; then
   # macOS: headers and frameworks of a Qt 6 SDK (the oldest Qt among the supported Viber versions, so that
   # the helper also runs with older Viber; Qt is backward compatible), at run time the frameworks of Viber.
-  #   native/build.sh [VIBER_APP [OUTPUT]]     defaults: /Applications/Viber.app, native/build/viber_see
+  #   helper/build.sh [VIBER_APP [OUTPUT]]     defaults: /Applications/Viber.app, helper/build/viber_see
   # QT_DIR is the SDK (default: the newest ~/Qt/6.*/macos), e.g.
   #   aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives qtbase
   viber=${1:-/Applications/Viber.app}
