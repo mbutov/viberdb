@@ -39,11 +39,11 @@ pub fn abspath(p: impl AsRef<Path>) -> PathBuf {
     out
 }
 
-/// ~/.cache/viberdb (or $XDG_CACHE_HOME/viberdb).
+/// ~/.cache/viberdb, ~/Library/Caches/viberdb on macOS (or $XDG_CACHE_HOME/viberdb).
 pub fn cache() -> PathBuf {
     match env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
         Some(x) => PathBuf::from(x).join("viberdb"),
-        None => home().join(".cache").join("viberdb"),
+        None => crate::platform::cache_base().join("viberdb"),
     }
 }
 

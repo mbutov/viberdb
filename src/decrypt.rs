@@ -17,6 +17,7 @@ use crate::error::{Error, IoContext, Result, fail};
 use crate::keys;
 use crate::out::json_line;
 use crate::paths::{self, show};
+use crate::platform;
 use crate::profile::{Account, Profile};
 
 /// The helper source and its build script travel inside the binary, so a local build needs no checkout.
@@ -50,16 +51,21 @@ fn bin_tag(viber_dir: &Path) -> String {
     if tag.is_empty() { "root".into() } else { tag }
 }
 
-/// The released viber_see, downloaded once and checked by sha256; None when it does not fit or fails.
-fn prebuilt() -> Option<PathBuf> {
-    if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+/// (url, sha256) of the released helper for `target` from prebuilt.json; None when there is none for this
+/// platform or the source was changed after the release (then it is built here).
+pub fn prebuilt_asset(json: &str, target: &str, source_sha256: &str) -> Option<(String, String)> {
+    let p: Value = serde_json::from_str(json).ok()?;
+    if p["source_sha256"].as_str()? != source_sha256 {
         return None;
     }
-    let p: Value = serde_json::from_str(PREBUILT).ok()?;
-    let (url, sha, source) = (p["url"].as_str()?, p["sha256"].as_str()?, p["source_sha256"].as_str()?);
-    if source != sha256_hex(SRC) {
-        return None; // the source was changed after the release: build it here
-    }
+    let a = &p["assets"][target];
+    Some((a["url"].as_str()?.to_string(), a["sha256"].as_str()?.to_string()))
+}
+
+/// The released viber_see, downloaded once and checked by sha256; None when it does not fit or fails.
+fn prebuilt() -> Option<PathBuf> {
+    let (url, sha) = prebuilt_asset(PREBUILT, platform::TARGET?, &sha256_hex(SRC))?;
+    let (url, sha) = (url.as_str(), sha.as_str());
     let exe = paths::cache().join("bin").join("prebuilt").join(&sha[..16.min(sha.len())]).join("viber_see");
     if exe.is_file() {
         return Some(exe);
@@ -122,17 +128,9 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
 }
 
 pub fn run_helper(exe: &Path, viber_dir: &Path, args: &[&Path], hexkey: &str) -> Result<Output> {
-    let lib = show(&viber_dir.join("lib")); // the released helper has no rpath
-    let ld = match env::var("LD_LIBRARY_PATH") {
-        Ok(old) if !old.is_empty() => format!("{lib}:{old}"),
-        _ => lib,
-    };
     let mut cmd = Command::new(exe);
-    cmd.args(args)
-        .env("VIBER_HEXKEY", hexkey)
-        .env("QT_PLUGIN_PATH", viber_dir.join("plugins"))
-        .env("QT_QPA_PLATFORM", "offscreen")
-        .env("LD_LIBRARY_PATH", ld);
+    cmd.args(args).env("VIBER_HEXKEY", hexkey);
+    platform::helper_env(&mut cmd, viber_dir);
     // SAFETY: umask is async-signal-safe; the plain copy the helper writes is owner-only from its first byte.
     unsafe {
         cmd.pre_exec(|| {
@@ -226,8 +224,9 @@ pub fn find_key(
     let mut hint = String::new();
     if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
         hint = format!(
-            "\nFor a profile copied from another machine put that machine's /etc/machine-id into \
+            "\nFor a profile copied from another machine put the machine id of that machine ({}) into \
              {}/machine-id or pass --machine-id.",
+            platform::MACHINE_ID_SOURCE,
             profile.path.display()
         );
     }
@@ -369,6 +368,17 @@ mod tests {
 
     fn write(p: &Path, s: &str) {
         fs::write(p, s).unwrap();
+    }
+
+    #[test]
+    fn prebuilt_asset_for_the_platform() {
+        let json = r#"{"source_sha256": "src", "assets": {"linux-x86_64": {"url": "u", "sha256": "h"}}}"#;
+        assert_eq!(prebuilt_asset(json, "linux-x86_64", "src"), Some(("u".into(), "h".into())));
+        assert_eq!(prebuilt_asset(json, "macos-arm64", "src"), None); // no release for it: build here
+        assert_eq!(prebuilt_asset(json, "linux-x86_64", "changed"), None); // the source changed since
+        // the file in the repository has an asset for this platform when there is a release for it
+        let ours = prebuilt_asset(PREBUILT, "linux-x86_64", &sha256_hex(SRC));
+        assert!(ours.is_some_and(|(u, _)| u.ends_with("/viber_see-linux-x86_64")));
     }
 
     #[test]

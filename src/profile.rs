@@ -1,4 +1,4 @@
-//! Locating a Viber Desktop profile (~/.ViberPC or a copy of it) and its accounts.
+//! Locating a Viber Desktop profile (~/.ViberPC, ~/Library/Application Support/ViberPC or a copy) and its accounts.
 
 use std::env;
 use std::ffi::CStr;
@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::db;
 use crate::error::{Result, fail};
 use crate::paths::{abspath, expand_user, home, show};
+use crate::platform;
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -58,7 +59,10 @@ impl Profile {
         user: Option<&str>,
         downloads: Option<&str>,
     ) -> Result<Profile> {
-        let path = abspath(expand_user(path.unwrap_or("~/.ViberPC")));
+        let path = match path.filter(|p| !p.is_empty()) {
+            Some(p) => abspath(expand_user(p)),
+            None => platform::default_profile(),
+        };
         let config_db = path.join("config.db");
         if !config_db.is_file() {
             return fail(format!(
@@ -123,7 +127,8 @@ impl Profile {
             .unwrap_or_else(|| env::var("USER").unwrap_or_default())
     }
 
-    /// --machine-id (value or file), <profile>/machine-id of a copied profile, /etc/machine-id.
+    /// --machine-id (value or file), <profile>/machine-id of a copied profile, the id of this machine
+    /// (/etc/machine-id, IOPlatformUUID).
     pub fn machine_id(&self) -> String {
         if let Some(v) = &self.machine_id {
             if Path::new(v).is_file() {
@@ -131,12 +136,11 @@ impl Profile {
             }
             return v.trim().to_string();
         }
-        for p in [self.path.join("machine-id"), PathBuf::from("/etc/machine-id")] {
-            if p.is_file() {
-                return fs::read_to_string(&p).unwrap_or_default().trim().to_string();
-            }
+        let copied = self.path.join("machine-id");
+        if copied.is_file() {
+            return fs::read_to_string(&copied).unwrap_or_default().trim().to_string();
         }
-        String::new()
+        platform::machine_id()
     }
 
     pub fn machine_id_given(&self) -> bool {
@@ -148,11 +152,12 @@ impl Profile {
     }
 
     pub fn is_default_location(&self) -> bool {
-        self.path == home().join(".ViberPC")
+        self.path == platform::default_profile()
     }
 
     // --- attachments --------------------------------------------------------------------
-    /// Where Viber saved received files: --downloads, a ViberDownloads dir of a copy, ~/Documents/ViberDownloads.
+    /// Where Viber saved received files: --downloads, a ViberDownloads dir of a copy, ~/Documents/ViberDownloads
+    /// (and the localized documents folder) for the local profile.
     pub fn downloads_dirs(&self) -> Vec<PathBuf> {
         let mut out = Vec::new();
         if let Some(d) = &self.downloads {
@@ -160,8 +165,9 @@ impl Profile {
         }
         let parent = self.path.parent().unwrap_or(Path::new("/"));
         let mut candidates = vec![self.path.join("ViberDownloads"), parent.join("Documents").join("ViberDownloads")];
-        // the local profile: the documents folder of the desktop may be localized (~/Документы)
-        if parent == home() {
+        // the local profile: ~/Documents, and the desktop may have localized it (~/Документы)
+        if self.is_default_location() || parent == home() {
+            candidates.push(home().join("Documents").join("ViberDownloads"));
             let config = env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()).map(PathBuf::from);
             let config = config.unwrap_or_else(|| home().join(".config"));
             if let Some(docs) = xdg_documents(&config, &home()) {

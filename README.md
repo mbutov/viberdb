@@ -3,19 +3,21 @@
 [Русская версия](README.ru.md)
 
 Read-only command line access to the local database of Viber Desktop for
-Linux: chats, messages, contacts and received files.
+Linux and macOS (Apple Silicon): chats, messages, contacts and received files.
 
-Viber keeps its history in `~/.ViberPC/<phone>/viber.db`, an SQLite database
-encrypted with SQLite SEE.
+Viber keeps its history in `<profile>/<phone>/viber.db`, an SQLite database
+encrypted with SQLite SEE; the profile is `~/.ViberPC` on Linux and
+`~/Library/Application Support/ViberPC` on macOS.
 `viberdb` derives the key, opens a snapshot of the database with the SQLite
 driver shipped with Viber itself and works on a decrypted copy.
 The live database of a running Viber is never opened or modified.
 
 ## Installation
 
-viberdb is one static binary (x86_64 Linux) from the
-[releases](https://github.com/mbutov/viberdb/releases).
-It works without installation:
+viberdb is one binary from the
+[releases](https://github.com/mbutov/viberdb/releases):
+`viberdb-linux-x86_64` (static) or `viberdb-macos-arm64`.
+It works without installation (on macOS take `viberdb-macos-arm64`):
 
 ```bash
 curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
@@ -32,7 +34,8 @@ viberdb upgrade          # the newest release, checked by sha256 (--version X.Y.
 viberdb uninstall        # removes the command and ~/.cache/viberdb (--keep-cache to keep it)
 ```
 
-Without an installed Viber run `viberdb get-viber` once.
+On Linux without an installed Viber run `viberdb get-viber` once; on macOS
+install Viber Desktop into `/Applications`.
 On other architectures build it: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Requirements
@@ -46,7 +49,10 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
   An installed Viber is used first.
   Checked with Viber 27.3 and 29.7; the driver of 29.7 also opens databases
   of 27.3.
-* Nothing else on x86_64: `viberdb` is one static binary, and the small native
+* macOS: Viber Desktop in `/Applications/Viber.app` (or `--viber-dir`); its
+  driver (`Contents/PlugIns/sqldrivers/libqsqlite.dylib`) and Qt frameworks are
+  used. Checked with Viber 29.9.2.
+* Nothing else on x86_64 Linux and Apple Silicon macOS: `viberdb` is one binary, and the small native
   helper `viber_see` (it loads the Viber driver) is downloaded on first use
   from the [releases](https://github.com/mbutov/viberdb/releases) of this
   repository and checked against the sha256 in `native/prebuilt.json`.
@@ -56,7 +62,9 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
 * Only when the download is not possible, on another architecture, or after a
   change of `native/viber_see.cpp`, the helper is built locally: this needs
   `g++` and the Qt 6 headers of the distribution (Arch `qt6-base`,
-  Debian/Ubuntu `qt6-base-dev`).
+  Debian/Ubuntu `qt6-base-dev`); on macOS clang (Command Line Tools) and a Qt 6
+  SDK (`aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives
+  qtbase`, or `QT_DIR`).
   `viberdb build-helper` builds it locally on purpose.
 * Building viberdb itself (no release for the machine, or development):
   Rust 1.85 or newer and a C compiler (`cargo build --release`).
@@ -87,14 +95,16 @@ From a checkout of this repository: `cargo run --release -- <command>`.
 
 `viberdb` reads your own Viber history.
 
-* By default it uses the profile of the current user, `~/.ViberPC`.
+* By default it uses the profile of the current user, `~/.ViberPC` or
+  `~/Library/Application Support/ViberPC`.
 * If your history is in a profile of another account on the same machine,
   pass it with `--profile /home/<user>/.ViberPC` (read access is needed).
 * If your history is on another machine, copy the profile from it and pass
   the copy with `--profile DIR`.
-  The key depends on `/etc/machine-id` of the machine where Viber wrote the
-  database, so copy that file into the copy as `DIR/machine-id`, or pass
-  `--machine-id`.
+  The key depends on the machine id of the machine where Viber wrote the
+  database (Linux `/etc/machine-id`, macOS `IOPlatformUUID`, Windows
+  `MachineGuid` without dashes, see `docs/keys.md`), so put it into the copy as
+  `DIR/machine-id`, or pass `--machine-id`.
   On the machine where `viberdb` runs, Viber must be installed or fetched
   with `viberdb get-viber`.
 

@@ -6,6 +6,27 @@
 # Needs g++ and the Qt 6 headers of the distribution (Arch: qt6-base, Debian/Ubuntu: qt6-base-dev).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+
+if [ "$(uname -s)" = Darwin ]; then
+  # macOS: headers and frameworks of a Qt 6 SDK (the oldest Qt among the supported Viber versions, so that
+  # the helper also runs with older Viber; Qt is backward compatible), at run time the frameworks of Viber.
+  #   native/build.sh [VIBER_APP [OUTPUT]]     defaults: /Applications/Viber.app, native/build/viber_see
+  # QT_DIR is the SDK (default: the newest ~/Qt/6.*/macos), e.g.
+  #   aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives qtbase
+  viber=${1:-/Applications/Viber.app}
+  out=${2:-$here/build/viber_see}
+  qt=${QT_DIR:-$(ls -d "$HOME"/Qt/6.*/macos 2>/dev/null | sort -V | tail -n 1)}
+  [ -n "$qt" ] && [ -d "$qt/lib/QtCore.framework" ] ||
+    { echo "Qt 6 SDK not found (set QT_DIR or: aqt install-qt mac desktop 6.10.2 clang_64 --outputdir ~/Qt --archives qtbase)" >&2; exit 1; }
+  mkdir -p "$(dirname "$out")"
+  rpath=${VIBERSEE_RPATH-$viber/Contents/Frameworks}
+  clang++ -std=c++17 -O2 -F"$qt/lib" \
+    -I"$qt/lib/QtCore.framework/Headers" -I"$qt/lib/QtSql.framework/Headers" \
+    -o "$out" "$here/viber_see.cpp" -framework QtCore -framework QtSql ${rpath:+-Wl,-rpath,"$rpath"}
+  echo "$out"
+  exit 0
+fi
+
 viber=${1:-/opt/viber}
 out=${2:-$here/build/viber_see}
 inc=${QT6_INCLUDE:-}

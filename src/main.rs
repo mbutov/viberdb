@@ -9,6 +9,7 @@ mod keys;
 mod net;
 mod out;
 mod paths;
+mod platform;
 mod profile;
 mod setup;
 mod viber;
@@ -48,13 +49,14 @@ struct Cli {
 #[derive(Args)]
 #[command(next_help_heading = "where the data is")]
 struct Source {
-    /// Viber profile directory or its copy (default ~/.ViberPC)
+    /// Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)
     #[arg(long, value_name = "DIR", global = true)]
     profile: Option<String>,
     /// account (phone number directory) if the profile has several; with --plain: the owner's phone
     #[arg(long, value_name = "PHONE", global = true)]
     account: Option<String>,
-    /// machine-id of the machine the profile comes from (default: <profile>/machine-id, then /etc/machine-id)
+    /// machine id of the machine the profile comes from (default: <profile>/machine-id, then this machine's:
+    /// /etc/machine-id, on macOS IOPlatformUUID)
     #[arg(long, value_name = "ID|FILE", global = true)]
     machine_id: Option<String>,
     /// OS user of the profile owner (older key scheme)
@@ -66,7 +68,8 @@ struct Source {
     /// folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
     #[arg(long, value_name = "DIR", global = true)]
     downloads: Option<String>,
-    /// Viber installation with Qt and the SEE SQLite driver (default /opt/viber, else the one from get-viber)
+    /// Viber installation with Qt and the SEE SQLite driver (default /opt/viber or /Applications/Viber.app,
+    /// on Linux else the one from get-viber)
     #[arg(long, value_name = "DIR", global = true)]
     viber_dir: Option<String>,
     /// use an already decrypted copy, no profile needed
@@ -227,7 +230,7 @@ impl Source {
     fn viber_dir(&self) -> Result<PathBuf> {
         let d = self.viber_dir_or_default();
         if !viber::has_driver(&d) {
-            let hint = if d == Path::new(viber::INSTALLED) && self.given_viber_dir().is_none() {
+            let hint = if d == viber::installed() && self.given_viber_dir().is_none() {
                 "install Viber Desktop or run `viberdb get-viber`"
             } else {
                 "it is not a Viber installation"
@@ -312,7 +315,7 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         } else if prof.is_copy() {
             "profile/machine-id"
         } else {
-            "/etc/machine-id"
+            platform::MACHINE_ID_SOURCE
         };
         let accounts: Vec<Value> = prof.accounts()?.iter().map(|acc| Value::Object(acc.to_json())).collect();
         info.insert("profile".into(), Value::from(show(&prof.path)));
@@ -776,11 +779,11 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             let got = fetch::get_viber(*force)?;
             let state = if got.downloaded { "downloaded" } else { "up to date" };
             out.line(&format!("{}\t{}\t{state}", show(&got.dir), got.version))?;
-            if viber::has_driver(Path::new(viber::INSTALLED)) {
+            if viber::has_driver(&viber::installed()) {
                 out.flush()?;
                 eprintln!(
                     "note: {} is installed and is used by default; pass --viber-dir {} to use this one",
-                    viber::INSTALLED,
+                    show(&viber::installed()),
                     show(&got.dir)
                 );
             }

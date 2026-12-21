@@ -2,8 +2,8 @@
 
 ## What this is
 
-`viberdb` gives read-only access to the history of Viber Desktop for Linux:
-chats, messages, contacts, attachments.
+`viberdb` gives read-only access to the history of Viber Desktop for Linux and
+macOS (Apple Silicon): chats, messages, contacts, attachments.
 Use it instead of opening `viber.db` directly: the file is encrypted with
 SQLite SEE and only the driver shipped with Viber can open it.
 
@@ -13,8 +13,10 @@ SQLite SEE and only the driver shipped with Viber can open it.
   release binary, or `cargo run --release -- <command>` from a checkout.
   `install` copies the binary into `~/.local/bin`, `upgrade` replaces it with
   the newest release, `uninstall` removes it and `~/.cache/viberdb`.
-* Viber's SQLite driver is taken from `/opt/viber`; without an installed
-  Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
+* Profile: `~/.ViberPC` (Linux), `~/Library/Application Support/ViberPC`
+  (macOS). Cache: `~/.cache/viberdb`, on macOS `~/Library/Caches/viberdb`.
+* Viber's SQLite driver is taken from `/opt/viber` or `/Applications/Viber.app`;
+  on Linux without an installed Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
   unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
   (`current` points to it, older versions are removed; `--force` downloads
   again; without network the existing copy is used).
@@ -22,7 +24,7 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * First run downloads the released `viber_see` (sha256 in
   `native/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
   `native/viber_see.cpp` when that is not possible (needs `g++` and Qt 6
-  headers), and decrypts `viber.db` into
+  headers; on macOS clang and a Qt 6 SDK), and decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
   or its WAL changes (`--refresh` forces a new copy).
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
@@ -100,6 +102,10 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, `src/`:
 
 * `main.rs` - clap commands, text/tsv/json output of each command.
+* `platform.rs` - what differs between the platforms: profile, cache and Viber
+  locations, the driver, the machine id (`/etc/machine-id`, `IOPlatformUUID`),
+  the environment of the helper (`LD_LIBRARY_PATH` or `DYLD_FRAMEWORK_PATH`),
+  release file names (`linux-x86_64`, `macos-arm64`).
 * `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
   machine-id, owner, downloads folders.
 * `keys.rs` - key candidates, see `docs/keys.md`.
@@ -124,17 +130,23 @@ Helper and releases:
   database to a plain file (tables with their original definitions and
   data, `sqlite_sequence`, indexes, views, triggers); the key comes in
   `VIBER_HEXKEY`.
-* `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath
-  (`VIBERSEE_RPATH=` - without, as in the release).
+* `native/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
+  (`VIBERSEE_RPATH=` - without, as in the release); macOS: against a Qt SDK
+  (`QT_DIR`, Qt 6.10 - the oldest among Viber 27 and 29, Qt is backward
+  compatible) with an rpath to the frameworks of `Viber.app`.
+* `native/prebuilt.json` - per platform the url and sha256 of the released
+  helper, and the sha256 of the source it was built from.
 * `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
   `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
-* `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see` on
-  the oldest supported Ubuntu, attests it and publishes it as a release asset.
-  After changing `native/viber_see.cpp`: push a new tag, then put the asset
-  url, its sha256 and the sha256 of the source into `native/prebuilt.json`;
-  until then a changed source is built locally.
+* `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see`
+  for every platform (Linux on the oldest supported Ubuntu, macOS on
+  `macos-14` with the Qt SDK from aqt), attests the files and publishes them
+  as one release. After changing `native/viber_see.cpp`: push a new tag, then
+  put the urls, the sha256 and the sha256 of the source into
+  `native/prebuilt.json`; until then a changed source is built locally.
 * `.github/workflows/release.yml` - on a tag `X.Y.Z` without a prefix (the version in
-  `Cargo.toml`) builds the static musl binary, attests it and publishes it;
+  `Cargo.toml`) builds the static musl binary for Linux and the macOS binary,
+  attests them and publishes them as one release;
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`); `helper-N` releases are published with
   `--latest=false`, so `releases/latest` is always a viberdb release.
