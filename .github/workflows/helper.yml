@@ -45,5 +45,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/viber_see-linux-x86_64 dist/SHA256SUMS \
-            --title "viber_see $GITHUB_REF_NAME" \
+            --title "viber_see $GITHUB_REF_NAME" --latest=false \
             --notes "Native helper of viberdb (native/viber_see.cpp at $GITHUB_SHA), built for x86_64 Linux by the helper workflow. It loads the Qt libraries of Viber at run time; they are not included."

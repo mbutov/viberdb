@@ -6,9 +6,11 @@ mod decrypt;
 mod error;
 mod fetch;
 mod keys;
+mod net;
 mod out;
 mod paths;
 mod profile;
+mod setup;
 mod viber;
 
 use std::env;
@@ -158,6 +160,30 @@ enum Cmd {
     Sql { query: String },
     /// (re)build the native helper for --viber-dir
     BuildHelper,
+    /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`
+    Install {
+        /// directory for the command (default $XDG_BIN_HOME or ~/.local/bin)
+        #[arg(long, value_name = "DIR")]
+        dir: Option<String>,
+    },
+    /// replace this binary with the newest release (sha256-checked)
+    Upgrade {
+        /// this release instead of the newest, e.g. v0.3.0
+        #[arg(long, value_name = "TAG")]
+        version: Option<String>,
+        /// download even if it is the same version
+        #[arg(long)]
+        force: bool,
+    },
+    /// remove the installed command and the cache with decrypted copies, the helper and Viber libraries
+    Uninstall {
+        /// directory of the command (default $XDG_BIN_HOME or ~/.local/bin)
+        #[arg(long, value_name = "DIR")]
+        dir: Option<String>,
+        /// keep ~/.cache/viberdb
+        #[arg(long)]
+        keep_cache: bool,
+    },
     /// download the latest Viber .deb and unpack the libraries viberdb needs into ~/.cache/viberdb/viber
     /// (when Viber is not installed)
     GetViber {
@@ -637,6 +663,24 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
     Ok(0)
 }
 
+fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
+    let bin = setup::bin_dir(dir);
+    let got = setup::install(&setup::current_exe()?, &bin)?;
+    if got.already {
+        out.line(&format!("viberdb {} is installed as {}", setup::VERSION, show(&got.path)))?;
+    } else {
+        out.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
+    }
+    out.flush()?;
+    if !setup::in_path(&bin) {
+        eprintln!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
+    }
+    if !viber::has_driver(&viber::default_dir()) {
+        eprintln!("note: Viber is not installed: run viberdb get-viber");
+    }
+    Ok(0)
+}
+
 fn run(a: &Cli, out: &mut Out) -> Result<u8> {
     let Some(cmd) = &a.cmd else {
         let mut c = Cli::command();
@@ -657,6 +701,36 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Sql { query } => cmd_sql(a, out, query),
         Cmd::BuildHelper => {
             out.line(&show(&helper(&a.src.viber_dir()?, true)?))?;
+            Ok(0)
+        }
+        Cmd::Install { dir } => cmd_install(out, dir.as_deref()),
+        Cmd::Upgrade { version, force } => {
+            let u = setup::upgrade(&setup::current_exe()?, version.as_deref(), *force)?;
+            if u.changed && u.from == u.to {
+                out.line(&format!("reinstalled viberdb {} ({})", u.to, show(&u.path)))?;
+            } else if u.changed {
+                out.line(&format!("upgraded viberdb {} -> {} ({})", u.from, u.to, show(&u.path)))?;
+            } else if u.from == u.to {
+                out.line(&format!("viberdb {} is up to date", u.from))?;
+            } else {
+                out.line(&format!("viberdb {} is up to date (newest release: {})", u.from, u.to))?;
+            }
+            Ok(0)
+        }
+        Cmd::Uninstall { dir, keep_cache } => {
+            let bin = setup::bin_dir(dir.as_deref());
+            let removed = setup::uninstall(&bin, &setup::cache(), *keep_cache)?;
+            for p in &removed {
+                out.line(&format!("removed {}", show(p)))?;
+            }
+            if removed.is_empty() {
+                out.line("nothing to remove")?;
+            }
+            let exe = setup::current_exe()?;
+            if exe.exists() {
+                out.flush()?;
+                eprintln!("this binary stays: {}", show(&exe));
+            }
             Ok(0)
         }
         Cmd::GetViber { force } => {

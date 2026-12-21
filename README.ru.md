@@ -13,20 +13,27 @@ Viber хранит историю в `~/.ViberPC/<телефон>/viber.db` - э
 
 ## Установка
 
+viberdb - один статический бинарник (x86_64 Linux) из
+[релизов](https://github.com/mbutov/viberdb/releases).
+Он работает и без установки:
+
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mbutov/viberdb/master/install.sh | sh
+curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
+chmod +x viberdb
+./viberdb info
+./viberdb uninstall && rm viberdb   # в конце: удаляет кэш с расшифрованными копиями
 ```
 
-Скрипт кладёт команду в `~/.local/bin/viberdb`: на x86_64 - статический
-бинарник из последнего [релиза](https://github.com/mbutov/viberdb/releases)
-(со сверкой sha256), на других машинах или если релиза нет - собирает
-viberdb из исходников через `cargo`.
-Если Viber не установлен, запускает ещё и `viberdb get-viber`.
-Эта же команда обновляет viberdb.
-Параметры - в начале [install.sh](install.sh): релиз (`VIBERDB_VERSION`),
-ветка, тег или коммит для сборки (`VIBERDB_REF`), другой каталог, без
-скачивания Viber.
-Удалить: `rm -f ~/.local/bin/viberdb; rm -rf ~/.cache/viberdb`.
+Чтобы пользоваться им как командой:
+
+```bash
+./viberdb install        # копирует себя в ~/.local/bin (или --dir КАТАЛОГ)
+viberdb upgrade          # последний релиз со сверкой sha256 (--version vX.Y.Z - другой)
+viberdb uninstall        # удаляет команду и ~/.cache/viberdb (--keep-cache - оставить кэш)
+```
+
+Если Viber не установлен, один раз запустите `viberdb get-viber`.
+На других архитектурах соберите сами: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Что нужно
 

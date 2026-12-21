@@ -1,0 +1,229 @@
+//! The binary installs, upgrades and removes itself; it also runs without installation.
+
+use std::env;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use crate::decrypt::sha256_file;
+use crate::error::{IoContext, Result, fail};
+use crate::net;
+use crate::paths::{self, abspath, expand_user, home};
+
+pub const REPO: &str = "mbutov/viberdb";
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// --dir, else $XDG_BIN_HOME, else ~/.local/bin.
+pub fn bin_dir(dir: Option<&str>) -> PathBuf {
+    match dir.filter(|d| !d.is_empty()) {
+        Some(d) => abspath(expand_user(d)),
+        None => match env::var("XDG_BIN_HOME").ok().filter(|d| !d.is_empty()) {
+            Some(d) => PathBuf::from(d),
+            None => home().join(".local").join("bin"),
+        },
+    }
+}
+
+/// Whether `dir` is one of the directories in $PATH.
+pub fn in_path(dir: &Path) -> bool {
+    let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
+    env::var_os("PATH").map(|p| env::split_paths(&p).any(|d| fs::canonicalize(&d).unwrap_or(d) == dir)).unwrap_or(false)
+}
+
+/// The running binary, symlinks resolved: the file to replace on upgrade.
+pub fn current_exe() -> Result<PathBuf> {
+    let exe = env::current_exe()?;
+    Ok(fs::canonicalize(&exe).unwrap_or(exe))
+}
+
+/// Writes `src` over `target` through a temporary file next to it, so the target is never half written.
+fn replace_with(src: &Path, target: &Path) -> Result<()> {
+    let dir = target.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(dir).at(dir)?;
+    let part = dir.join(".viberdb.part");
+    fs::copy(src, &part).at(src)?;
+    fs::set_permissions(&part, fs::Permissions::from_mode(0o755)).at(&part)?;
+    fs::rename(&part, target).at(target)?;
+    Ok(())
+}
+
+pub struct Installed {
+    pub path: PathBuf,
+    /// The running binary is already the installed one.
+    pub already: bool,
+}
+
+/// Copies the binary `exe` into `dir` as `viberdb`.
+pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
+    let target = dir.join("viberdb");
+    if fs::canonicalize(&target).ok().as_deref() == Some(exe) {
+        return Ok(Installed { path: target, already: true });
+    }
+    if target.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        return fail(format!("{} is a directory", target.display()));
+    }
+    replace_with(exe, &target)?;
+    Ok(Installed { path: target, already: false })
+}
+
+/// The release asset with the binary for this machine.
+pub fn asset_name() -> Option<&'static str> {
+    if cfg!(all(target_os = "linux", target_arch = "x86_64")) { Some("viberdb-linux-x86_64") } else { None }
+}
+
+fn parse_version(tag: &str) -> Option<Vec<u64>> {
+    tag.trim_start_matches('v').split('.').map(|p| p.parse().ok()).collect()
+}
+
+/// The newest published v* release (not a draft or a prerelease) that has `asset`.
+pub fn newest_tag(releases: &Value, asset: &str) -> Option<String> {
+    releases
+        .as_array()?
+        .iter()
+        .filter(|r| r["draft"] != Value::Bool(true) && r["prerelease"] != Value::Bool(true))
+        .filter(|r| r["assets"].as_array().is_some_and(|a| a.iter().any(|x| x["name"] == asset)))
+        .filter_map(|r| r["tag_name"].as_str())
+        .filter(|t| t.starts_with('v'))
+        .filter_map(|t| parse_version(t).map(|v| (v, t.to_string())))
+        .max()
+        .map(|(_, t)| t)
+}
+
+/// The sha256 of `name` in a SHA256SUMS file ("<hash>  <name>" lines).
+pub fn sum_of(sums: &str, name: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let (hash, file) = l.split_once(char::is_whitespace)?;
+        (file.trim_start().trim_start_matches('*') == name).then(|| hash.to_lowercase())
+    })
+}
+
+pub struct Upgraded {
+    pub path: PathBuf,
+    pub from: String,
+    pub to: String,
+    pub changed: bool,
+}
+
+/// Replaces the binary `exe` with the release `version` (default: the newest), checked by sha256.
+pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgraded> {
+    let Some(asset) = asset_name() else {
+        return fail(format!(
+            "no release binary for this machine; build it: cargo install --force --git https://github.com/{REPO}"
+        ));
+    };
+    let tag = match version.filter(|v| !v.is_empty()) {
+        Some(v) if v.starts_with('v') => v.to_string(),
+        Some(v) => format!("v{v}"),
+        None => {
+            let releases: Value = serde_json::from_str(&net::text(&format!(
+                "https://api.github.com/repos/{REPO}/releases?per_page=50"
+            ))?)?;
+            match newest_tag(&releases, asset) {
+                Some(t) => t,
+                None => return fail(format!("no viberdb release with {asset} found")),
+            }
+        }
+    };
+    let up = |changed| Upgraded {
+        path: exe.to_path_buf(),
+        from: VERSION.into(),
+        to: tag.trim_start_matches('v').into(),
+        changed,
+    };
+    let newer = parse_version(&tag) > parse_version(VERSION);
+    if !force && (tag.trim_start_matches('v') == VERSION || (version.is_none() && !newer)) {
+        return Ok(up(false));
+    }
+    let base = format!("https://github.com/{REPO}/releases/download/{tag}");
+    let sums = net::text(&format!("{base}/SHA256SUMS")).map_err(|e| match e.to_string().contains("status: 404") {
+        true => crate::error::Error::Msg(format!("no viberdb release {tag}")),
+        false => e,
+    })?;
+    let Some(want) = sum_of(&sums, asset) else {
+        return fail(format!("no {asset} in SHA256SUMS of {tag}"));
+    };
+    let tmp = tempfile::Builder::new().prefix("viberdb-upgrade-").tempdir()?;
+    let file = tmp.path().join(asset);
+    net::download(&format!("{base}/{asset}"), &file)?;
+    if sha256_file(&file)? != want {
+        return fail(format!("{asset} of {tag} has a wrong sha256; nothing changed"));
+    }
+    replace_with(&file, exe)?;
+    Ok(up(true))
+}
+
+/// Removes the installed binary in `dir` and, unless kept, the cache; returns what was removed.
+pub fn uninstall(dir: &Path, cache: &Path, keep_cache: bool) -> Result<Vec<PathBuf>> {
+    let mut removed = Vec::new();
+    let target = dir.join("viberdb");
+    if target.symlink_metadata().is_ok_and(|m| !m.is_dir()) {
+        fs::remove_file(&target).at(&target)?;
+        removed.push(target);
+    }
+    if !keep_cache && cache.exists() {
+        fs::remove_dir_all(cache).at(cache)?;
+        removed.push(cache.to_path_buf());
+    }
+    Ok(removed)
+}
+
+/// The cache directory the program uses: decrypted copies, the helper, Viber libraries.
+pub fn cache() -> PathBuf {
+    paths::cache()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn newest_v_release_with_the_asset() {
+        let releases = json!([
+            {"tag_name": "helper-3", "draft": false, "prerelease": false, "assets": [{"name": "viber_see-linux-x86_64"}]},
+            {"tag_name": "v0.10.0", "draft": false, "prerelease": true, "assets": [{"name": "viberdb-linux-x86_64"}]},
+            {"tag_name": "v0.9.1", "draft": false, "prerelease": false, "assets": [{"name": "viberdb-linux-x86_64"}]},
+            {"tag_name": "v0.10.1", "draft": false, "prerelease": false, "assets": []},
+            {"tag_name": "v0.3.0", "draft": false, "prerelease": false, "assets": [{"name": "viberdb-linux-x86_64"}]}
+        ]);
+        assert_eq!(newest_tag(&releases, "viberdb-linux-x86_64").as_deref(), Some("v0.9.1"));
+        assert_eq!(newest_tag(&json!([]), "viberdb-linux-x86_64"), None);
+    }
+
+    #[test]
+    fn sha256sums_lines() {
+        let sums = "ABC123  viberdb-linux-x86_64\ndef456 *other\n";
+        assert_eq!(sum_of(sums, "viberdb-linux-x86_64").as_deref(), Some("abc123"));
+        assert_eq!(sum_of(sums, "other").as_deref(), Some("def456"));
+        assert_eq!(sum_of(sums, "missing"), None);
+    }
+
+    #[test]
+    fn install_copies_and_uninstall_removes() {
+        let d = tempfile::tempdir().unwrap();
+        let exe = d.path().join("downloaded");
+        fs::write(&exe, "binary").unwrap();
+        let bin = d.path().join("bin");
+        let got = install(&exe, &bin).unwrap();
+        assert!(!got.already);
+        assert_eq!(fs::read_to_string(bin.join("viberdb")).unwrap(), "binary");
+        assert_eq!(fs::metadata(bin.join("viberdb")).unwrap().permissions().mode() & 0o777, 0o755);
+        // installing the installed binary again changes nothing
+        let again = install(&fs::canonicalize(bin.join("viberdb")).unwrap(), &bin).unwrap();
+        assert!(again.already);
+
+        let cache = d.path().join("cache");
+        fs::create_dir_all(cache.join("bin")).unwrap();
+        assert_eq!(uninstall(&bin, &cache, true).unwrap(), [bin.join("viberdb")]);
+        assert!(cache.exists());
+        assert_eq!(uninstall(&bin, &cache, false).unwrap(), std::slice::from_ref(&cache));
+        assert!(!cache.exists());
+    }
+
+    #[test]
+    fn bin_dir_from_option() {
+        assert_eq!(bin_dir(Some("/opt/x/../bin")), PathBuf::from("/opt/bin"));
+    }
+}
