@@ -120,8 +120,10 @@ Rust, `src/`:
 
 Helper and releases:
 
-* `native/viber_see.cpp` - Qt program: `check` a key or `export` all tables
-  and indexes to a plain file; the key comes in `VIBER_HEXKEY`.
+* `native/viber_see.cpp` - Qt program: `check` a key or `export` the whole
+  database to a plain file (tables with their original definitions and
+  data, `sqlite_sequence`, indexes, views, triggers); the key comes in
+  `VIBER_HEXKEY`.
 * `native/build.sh` - builds it against `<viber>/lib` Qt with an rpath
   (`VIBERSEE_RPATH=` - without, as in the release).
 * `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
@@ -145,6 +147,10 @@ Why the helper works this way:
 * The plain copy is made with `ATTACH DATABASE ... AS plain KEY ''` and
   copying the tables, not with `PRAGMA hexrekey=''`: that one re-encrypts the
   file in place, slowly, and would change the database.
+* Each table is created from its `sqlite_master.sql` in the `plain` schema
+  and filled with `INSERT ... SELECT *`; a definition that does not work
+  there falls back to `CREATE TABLE AS SELECT` (data kept, keys lost, a note
+  on stderr). Triggers come last, so they do not fire while copying.
 * `-DQT_NO_VERSION_TAGGING`: the Qt headers of the distribution are newer than
   the Qt libraries inside Viber; without it the helper needs a Qt version tag
   that those libraries do not have.
