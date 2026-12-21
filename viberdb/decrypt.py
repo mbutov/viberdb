@@ -89,16 +89,40 @@ def run_helper(exe, viber_dir, args, hexkey):
     env = dict(os.environ, VIBER_HEXKEY=hexkey, QT_PLUGIN_PATH=os.path.join(viber_dir, 'plugins'),
                QT_QPA_PLATFORM='offscreen',
                LD_LIBRARY_PATH=lib + (':' + os.environ['LD_LIBRARY_PATH'] if os.environ.get('LD_LIBRARY_PATH') else ''))
-    return subprocess.run([exe] + args, capture_output=True, text=True, env=env)
+    # umask: the plain copy the helper writes is readable by the owner only from its first byte
+    return subprocess.run([exe] + args, capture_output=True, text=True, env=env, umask=0o077)
+
+
+SNAPSHOT_TRIES = 5
+
+
+def _copy_db_files(db_path, dest_dir):
+    """True when viber.db and its -wal/-shm were copied; False when a -wal/-shm vanished meanwhile."""
+    for suffix in ('', '-wal', '-shm'):
+        p, target = db_path + suffix, os.path.join(dest_dir, 'viber.db' + suffix)
+        if os.path.lexists(target):
+            os.unlink(target)  # left by an earlier attempt
+        if suffix and not os.path.exists(p):
+            continue
+        try:
+            shutil.copy2(p, target)
+        except FileNotFoundError:
+            if not suffix:
+                raise
+            return False
+    return True
 
 
 def snapshot(db_path, dest_dir):
-    """Copy viber.db with its -wal/-shm: the live database of a running Viber is never opened."""
-    for suffix in ('', '-wal', '-shm'):
-        p = db_path + suffix
-        if os.path.exists(p):
-            shutil.copy2(p, os.path.join(dest_dir, 'viber.db' + suffix))
-    return os.path.join(dest_dir, 'viber.db')
+    """Copy viber.db with its -wal/-shm: the live database of a running Viber is never opened.
+    The files are copied one by one, so the copy is repeated when Viber changed them meanwhile
+    (a checkpoint between the copies would lose data). Returns (copy, source_state of what was copied)."""
+    for attempt in range(SNAPSHOT_TRIES):
+        before = source_state(db_path)
+        if _copy_db_files(db_path, dest_dir) and source_state(db_path) == before:
+            return os.path.join(dest_dir, 'viber.db'), before
+        time.sleep(0.2 * (attempt + 1))
+    raise DecryptError(f'{db_path} kept changing while it was copied; try again')
 
 
 def source_state(db_path):
@@ -107,7 +131,8 @@ def source_state(db_path):
         p = db_path + suffix
         if os.path.exists(p):
             s = os.stat(p)
-            st[suffix or 'db'] = [s.st_size, int(s.st_mtime)]
+            # nanoseconds: the WAL is reused after a checkpoint and often keeps its size
+            st[suffix or 'db'] = [s.st_size, s.st_mtime_ns]
     return st
 
 
@@ -126,43 +151,73 @@ def find_key(exe, viber_dir, snap, profile, account, explicit=None):
     raise DecryptError(f'no key opened {account["db"]} (tried: {", ".join(tried) or "nothing"}){hint}')
 
 
+def private_cache():
+    """The cache holds decrypted histories: owner only, whichever command created it first."""
+    os.makedirs(CACHE, mode=0o700, exist_ok=True)
+    os.chmod(CACHE, 0o700)
+
+
+def _load_meta(path):
+    """Metadata of a cached copy; None when it is absent or damaged (then the copy is made again)."""
+    try:
+        with open(path) as f:
+            meta = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def _remove_db(path):
+    for p in (path, path + '-journal'):
+        if os.path.lexists(p):
+            os.unlink(p)
+
+
+def _add_indexes(path):
+    con = sqlite3.connect(path)
+    try:
+        for sql in ('create index if not exists vdb_events_chat on Events(ChatID, TimeStamp)',
+                    'create index if not exists vdb_events_id on Events(EventID)',
+                    'create index if not exists vdb_messages_id on Messages(EventID)'):
+            try:
+                con.execute(sql)
+            except sqlite3.Error:
+                pass  # Messages exists in Viber 27.x only
+        con.commit()
+    finally:
+        con.close()
+
+
 def decrypt(profile, account, out=None, viber_dir='/opt/viber', explicit_key=None, refresh=False):
     """Plain copy of the account database. Without `out` a per-account cache is used and refreshed
     only when viber.db or its WAL changed. Returns (path, info dict)."""
-    os.makedirs(CACHE, mode=0o700, exist_ok=True)
-    state = source_state(account['db'])
+    private_cache()
     if out is None:
         out = os.path.join(CACHE, f'{account["id"]}.db')
         meta_path = out + '.json'
-        if not refresh and os.path.exists(out) and os.path.exists(meta_path):
-            meta = json.load(open(meta_path))
-            if meta.get('source') == account['db'] and meta.get('state') == state:
+        if not refresh and os.path.exists(out):
+            meta = _load_meta(meta_path)
+            if meta and meta.get('source') == account['db'] and meta.get('state') == source_state(account['db']):
                 meta['cached'] = True
                 return out, meta
     else:
         meta_path = None
     exe = helper(viber_dir)
-    with tempfile.TemporaryDirectory(prefix='viberdb-') as tmp:
-        snap = snapshot(account['db'], tmp)
-        scheme, k = find_key(exe, viber_dir, snap, profile, account, explicit_key)
-        part = out + '.part'
-        if os.path.exists(part):
-            os.unlink(part)
-        r = run_helper(exe, viber_dir, ['export', snap, part], k)
-        if r.returncode != 0:
-            raise DecryptError('export failed: ' + (r.stderr or r.stdout).strip())
-    con = sqlite3.connect(part)
-    for sql in ('create index if not exists vdb_events_chat on Events(ChatID, TimeStamp)',
-                'create index if not exists vdb_events_id on Events(EventID)',
-                'create index if not exists vdb_messages_id on Messages(EventID)'):
-        try:
-            con.execute(sql)
-        except sqlite3.Error:
-            pass
-    con.commit()
-    con.close()
-    os.chmod(part, 0o600)
-    os.replace(part, out)
+    part = out + '.part'
+    _remove_db(part)
+    try:
+        with tempfile.TemporaryDirectory(prefix='viberdb-') as tmp:
+            snap, state = snapshot(account['db'], tmp)
+            scheme, k = find_key(exe, viber_dir, snap, profile, account, explicit_key)
+            r = run_helper(exe, viber_dir, ['export', snap, part], k)
+            if r.returncode != 0:
+                raise DecryptError('export failed: ' + (r.stderr or r.stdout).strip())
+        _add_indexes(part)
+        os.chmod(part, 0o600)
+        os.replace(part, out)
+    except BaseException:
+        _remove_db(part)  # a partial plain copy of the history must not stay on disk
+        raise
     meta = {'source': account['db'], 'account': account['id'], 'state': state, 'key_scheme': scheme,
             'created': time.strftime('%Y-%m-%d %H:%M:%S'), 'cached': False}
     if meta_path:
