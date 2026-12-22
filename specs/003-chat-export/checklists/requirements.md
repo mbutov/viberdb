@@ -13,23 +13,26 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - осталось 2: зеркало или архив при повторном экспорте (US2 сценарий 4, FR-015), нужен ли Markdown (FR-016)
-- [x] Requirements are testable and unambiguous - кроме FR-015 и FR-016 до ответа на вопросы
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
-- [ ] All acceptance scenarios are defined - US2 сценарий 4 ждёт ответа
+- [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded - несколько чатов за раз, аватары, изображения стикеров вне функции (Assumptions)
-- [x] Dependencies and assumptions identified - зависит от спецификации 001 (кэш) и поиска файлов `attachments`
+- [x] Dependencies and assumptions identified - зависит от 001 (кэш), 002 (пометка удаления) и поиска файлов `attachments` (010)
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-015 и FR-016 после уточнения
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
+- Решения (Clarifications): HTML и JSON Lines без Markdown; архив при повторном экспорте; общее правило удалений (FR-015, поля пометки - 002 FR-023); общее правило `--force` (FR-009).
+- Поля экспорта названы: `file_path`, `status` (значения `attachments`, включая `no_profile`, 010 FR-003).
 - Имена команды и параметров (`export`, `-o`) условные, окончательно - в плане.
-- SC-001 и SC-005 с числами по времени нужно проверить на реальном большом чате; числа взяты с запасом.
+- Имена копий вложений не содержат имени отправителя, в отличие от нынешнего `attachments --copy-to` (FR-006).
+- Проверить на реальном большом чате: SC-001 и SC-005 (числа по времени взяты с запасом).

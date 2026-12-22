@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - остался 1: журнал удалений на диске для `events` (FR-014)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -24,13 +24,15 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-014 и FR-015 зависят от ответа на вопрос; FR-017 (завершение после `uninstall`) и FR-020 (документация) без отдельного сценария
+- [ ] All functional requirements have clear acceptance criteria - FR-017 (завершение после `uninstall`) и FR-020 (документация) без отдельного сценария
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Если журнал удалений не хранить, User Story 4, FR-014, FR-015 и часть SC-007 уходят из функции, а курсор остаётся двухчастным.
+- Решения (Clarifications): журнал удалений без текста; курсор `EVENT.REACTION.DELETION` с приёмом прежних видов (FR-015); `events --wait` для инструмента MCP (FR-021); предел журнала и предупреждение (FR-022); обновление звонка - `edited` (FR-012); курсоры наблюдателей не хранятся (FR-023).
+- Служебные данные кэша пишутся только при изменении страниц или журнала удалений (FR-006); описано и в data-model.md функции 001.
+- Трёхчастный курсор в выводе - несовместимое изменение: новая минорная версия и `changes.md`.
 - SC-001 - SC-003 проверяются на живом Viber только вручную; для CI нужен синтетический источник, который дописывает базу и журнал WAL.
 - Принцип VII отражён в FR-006, FR-010, FR-017 и SC-002, SC-003, SC-005.

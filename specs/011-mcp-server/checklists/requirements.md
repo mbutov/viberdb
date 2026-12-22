@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - осталось 2: канал владельца в сервере (FR-013), слежение уведомлениями (FR-015)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -24,13 +24,14 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-013 и FR-015 зависят от ответов на вопросы; FR-019 (одновременные вызовы) и FR-020 (документация) без отдельного сценария
+- [ ] All functional requirements have clear acceptance criteria - FR-019 (одновременные вызовы), FR-020 (документация) и FR-021 (отступление от принципа V) без отдельного сценария; проверяются SC-008 и ревью PR
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [ ] No implementation details leak into specification - см. первый пункт: элементы протокола MCP оставлены сознательно
 
 ## Notes
 
+- Решения (Clarifications): уведомлений нет, только `events` с ожиданием (`events --wait`, 013 FR-021); канал владельца назначается агенту в сессии, записи несут `outgoing` и `forwarded` (005 FR-020); инструменты - все читающие команды по общему правилу, исключения в FR-002; продолжение только у инструментов; протокол на stdout - сознательное отступление от конституции V (FR-021).
 - Принцип III отражён в FR-010 - FR-013 и SC-005; гарантия только чтения - FR-006 - FR-008 и SC-002; принцип VII - FR-016 и SC-004.
-- Перед планом нужен `/speckit-clarify` по двум вопросам; ответ на FR-015 может добавить пользовательскую историю.
-- Удаления в `events` зависят от ответа на вопрос в 013 (FR-014).
+- Удаления в `events` и трёхчастный курсор - из 013 (FR-014, FR-015); сервер курсор не хранит.
+- Редакция протокола MCP выбирается в плане; проверить SC-008 с Claude Code и MCP Inspector на трёх платформах.

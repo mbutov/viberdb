@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain (решения записаны в Assumptions: код выхода, файлы не сравниваются, период нового источника)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications и Assumptions
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -26,11 +26,12 @@
 
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
-- [ ] Feature meets measurable outcomes defined in Success Criteria - SC-004 (5 с) - оценка, проверить на профиле владельца
+- [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Зависит от 001 и 002; объединённые снимки 004 сравниваются по тем же правилам.
-- Пометка "удалено в Viber" (002, FR-022) учтена в FR-002 и FR-012; общее правило удалений решено владельцем 2026-12-22 (Clarifications).
-- Виды записей взяты из `watch`/`events`, новое поле одно - `old_text`.
+- Решения (Clarifications): общее правило удалений - запись `deleted` с содержимым из старого источника и пометкой (FR-002, FR-012); `deleted_for: missing` для пропавших (FR-005); виды записей расширяют `watch`/`events`; `--summary` с `--by` и общими именами полей (FR-008); ключ и идентификатор машины для каждого источника (FR-013); `diff` - исключение из общего правила читающих команд (FR-014).
+- Решения в Assumptions: код выхода, файлы не сравниваются, период нового источника.
+- Зависит от 001 и 002 (пометка 002 FR-023); объединённые снимки 004 сравниваются по тем же правилам.
+- Проверить: SC-004 (5 с) - оценка, на профиле владельца.

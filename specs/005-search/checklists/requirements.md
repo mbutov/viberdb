@@ -8,12 +8,12 @@
 
 - [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - имена параметров и полей записей приведены сознательно: это интерфейс программы для людей и агентов (конституция, принцип V)
+- [ ] Written for non-technical stakeholders - имена команд, параметров и полей записей приведены сознательно: это интерфейс программы для людей и агентов (конституция, принцип V)
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - один маркер: формы русских слов (FR-015)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -24,13 +24,14 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-015 ждёт решения по формам слов
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Правила сравнения номеров (последние 9 цифр) и синтаксис регулярных выражений без обратных ссылок выбраны в Assumptions; их стоит подтвердить при clarify.
-- User Story 6 зависит от ответа на FR-015; при варианте A она удаляется.
+- Решения (Clarifications): `--forms` и `--fuzzy`; номера людей не из адресной книги - только с `--phones` (FR-019, несовместимое изменение: новая минорная версия и `changes.md`); параметры контекста; общее соглашение `--from`, `--by`, `--summary`, `--limit` и имена полей сводок; поля `forwarded`, `edit_of`, `match` (FR-020 - FR-022).
+- Правила сравнения номеров (последние 9 цифр) и синтаксис регулярных выражений без обратных ссылок выбраны в Assumptions.
 - Поиск чата по участнику пересекается со спецификацией 008: здесь нечёткий поиск по имени, там - точный список общих групп.
+- Проверить до плана: где Viber хранит признак пересылки в 27.x и 29.x (по схеме не виден, Assumptions); SC-002 и SC-003 - на базе 100 МБ.

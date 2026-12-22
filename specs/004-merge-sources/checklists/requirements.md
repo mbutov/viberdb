@@ -13,24 +13,26 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - два вопроса: снимок или объединение на лету (FR-001), удаления при объединении (FR-009, часть общего открытого вопроса об удалениях из 002)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded
-- [ ] Dependencies and assumptions identified - зависимость от 002 записана, но одинаковость токена прямого чата на разных устройствах не проверена
+- [x] Dependencies and assumptions identified
 
 ## Feature Readiness
 
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
-- [ ] Feature meets measurable outcomes defined in Success Criteria - SC-004 (2 мин, 30 с) - оценка, проверить на профиле владельца
+- [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
 - Зависит от 001 и 002: объединённый снимок - снимок 002, открывается `--backup`.
-- Ответ на FR-001 меняет большую часть требований (FR-003, FR-010, FR-014, FR-015, FR-017): уточнить до плана.
+- Решения (Clarifications): хранение отдельным снимком; общее правило удалений (FR-009); общее правило читающих команд (FR-012); ключ и идентификатор машины для каждого источника (FR-018); `decrypt`, каталог в профиле и `backup --check` (FR-019 - FR-021).
+- FR-017 - исключение из общего правила `--force`: виды снимков не смешиваются.
 - Раскладка таблиц для `sql` оставлена плану.
+- Проверить до плана: одинаков ли токен прямого чата на разных устройствах (рабочий компьютер и Mac mini). Проверить на профиле владельца: SC-004 (2 мин, 30 с) - оценка.

@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain (кэш на диске решён: остаётся, сверка по страницам)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -32,3 +32,6 @@
 ## Notes
 
 - Формат SEE оставлен в Assumptions сознательно: от него зависят проверяемость и границы функции.
+- Все вопросы решены (Clarifications): поведение без согласованного чтения, прежние версии, `--refresh`, другие платформы, список команд со сверкой (общее правило читающих команд, FR-006).
+- Журнал удалений и запись метаданных кэша только при изменениях - функция 013; описаны в data-model.md.
+- Проверить на живых профилях: SC-003 и SC-006 (время на базе 100 МБ), SC-004 (доля переписанных страниц).

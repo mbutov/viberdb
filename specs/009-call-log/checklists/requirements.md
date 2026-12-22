@@ -8,7 +8,7 @@
 
 - [ ] No implementation details (languages, frameworks, APIs) - в Assumptions описано, как Viber хранит звонки в 27.x и 29.x: это ограничение среды, а не выбор реализации
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - имена команды, параметров и полей приведены сознательно: интерфейс для людей и агентов (конституция, принцип V)
+- [ ] Written for non-technical stakeholders - имена команд, параметров и полей записей приведены сознательно: это интерфейс программы для людей и агентов (конституция, принцип V)
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
@@ -31,6 +31,8 @@
 
 ## Notes
 
+- Решения (Clarifications): `--with` для собеседника, `--summary --by with|chat|month|year`, `--direction incoming|outgoing`, поле `kind` вместо `group`, обновление звонка - событие `edited` с `edit_of`, номера только с `--phones`, работа с `--backup`, `--plain` и как инструмент MCP по общему правилу.
 - FR-006 - вопрос о данных: ответ даёт серия тестовых звонков на 27.x (Linux) и 29.x (Mac mini или виртуалка Windows) до плана; пока ответа нет, всё выводится как `mediaN` и `statusN` (FR-007).
+- Проверить также: есть ли в базе звонки, принятые и сделанные только на телефоне; меняет ли Viber запись звонка после его завершения (User Story 4, сценарий 3).
 - FR-008 меняет вывод `messages`, `watch`, `events`, `stats` на 27.x (появляются звонки); это совместимое изменение, но его надо описать в `changes.md`.
-- Зависит от 005 (выбор контакта по номеру в любой записи) и 007 (звонки в счёте сообщений).
+- Зависит от 005 (выбор контакта по номеру в любой записи, `--phones`), 007 (звонки в счёте сообщений) и 013 (событие `edited` для звонка).

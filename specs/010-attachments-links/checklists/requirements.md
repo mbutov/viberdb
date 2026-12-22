@@ -13,23 +13,26 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - осталось 2: источник ссылок (US3 сценарий 4, FR-009), файлы загрузок без сообщений (FR-013)
-- [x] Requirements are testable and unambiguous - кроме FR-009 и FR-013 до ответа
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
-- [ ] All acceptance scenarios are defined - US3 сценарий 4 ждёт ответа
+- [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [ ] Scope is clearly bounded - зависит от ответа по FR-013 (только история или ещё обзор папок загрузок)
-- [ ] Dependencies and assumptions identified - где Viber хранит голосовые сообщения на каждой платформе, не проверено
+- [x] Scope is clearly bounded - история и, с `--orphans`, файлы загрузок без сообщений
+- [x] Dependencies and assumptions identified
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-009 и FR-013 после уточнения
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
+- Решения (Clarifications): файлы загрузок без сообщений - только с `--orphans`; ссылки из сообщений-ссылок и адресов `http(s)://`; общее соглашение `--from`, `--by`, `--summary` и имена полей (`file_size`, `disk_size`, `url`, `title`, `domain`, `--found`); состояние `no_profile`; `--copy-to` ничего не заменяет, поэтому `--force` ему не нужен; работа с `--backup`, `--plain` и как инструмент MCP по общему правилу.
+- Имена копий `--copy-to` сейчас содержат имя отправителя; экспорт (003 FR-006) и снимки (002 FR-020) называют копии без него.
+- Проверить на живых профилях до плана: где Viber хранит голосовые сообщения на каждой платформе.
 - SC-003 (10 с на 20 000 вложений) зависит от того, сколько файлов придётся искать по MD5; число нужно проверить на профиле владельца.
 - SC-005 проверяется вручную с агентом и описанием в `llms.txt`.

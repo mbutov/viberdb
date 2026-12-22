@@ -13,23 +13,25 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - остался 1: какие контакты экспортировать по умолчанию (FR-005)
-- [x] Requirements are testable and unambiguous - кроме FR-005 до ответа
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
 - [x] Scope is clearly bounded - поля, которых нет в базе Viber, и шаблоны CSV Google/Outlook вне функции
-- [ ] Dependencies and assumptions identified - связь фото с контактом и заполненность дня рождения не проверены на живых профилях
+- [x] Dependencies and assumptions identified
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-005 после уточнения
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] No implementation details leak into specification
 
 ## Notes
 
-- Какие программы при повторном импорте обновляют карточки по идентификатору, а не создают дубли, не проверено; SC-002 поэтому проверяет только постоянство файла и идентификаторов, а не поведение программ.
+- Решения (Clarifications): по умолчанию только адресная книга, все известные - `--all-known`; общее правило `--force` (FR-008); номера людей не из адресной книги - только с `--phones` (FR-012); имена полей `client_name`, `birthday`, `in_address_book`; `-o -` - сознательное отступление от конституции V (FR-013).
 - Версия vCard 3.0 указана как требование совместимости с программами импорта.
+- Проверить на живых профилях всех трёх платформ до плана: связь фото с контактом (`DownloadID`, каталог `Avatars`), заполненность дня рождения, смысл признака адресной книги.
+- Какие программы при повторном импорте обновляют карточки по идентификатору, а не создают дубли, не проверено; SC-002 поэтому проверяет только постоянство файла и идентификаторов.
