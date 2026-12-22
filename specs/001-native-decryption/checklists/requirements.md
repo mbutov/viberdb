@@ -6,7 +6,7 @@
 
 ## Content Quality
 
-- [ ] No implementation details (languages, frameworks, APIs) - в Assumptions описан формат шифрования: это ограничение среды (Viber), а не выбор реализации
+- [x] No implementation details (languages, frameworks, APIs) - формат шифрования в Assumptions - ограничение среды (Viber), а не выбор реализации
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
@@ -27,7 +27,7 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification
+- [x] No implementation details leak into specification - см. первый пункт: формат шифрования - ограничение среды
 
 ## Notes
 
