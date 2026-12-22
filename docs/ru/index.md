@@ -56,6 +56,7 @@ viberdb uninstall        # удаляет команду и кэш с расши
 * **Viber Desktop** на этой машине: только его драйвер SQLite может расшифровать базу.
     * Linux: `/opt/viber`; если Viber не установлен, один раз запустите `viberdb get-viber` - он скачает
       последний `.deb` с CDN Viber (около 150 МБ) и распакует в кэш только драйвер и Qt (около 50 МБ).
+      Подписи у пакета нет: доверие к нему такое же, как к установке Viber с того же адреса.
     * macOS: `/Applications/Viber.app`.
     * Windows: `%LOCALAPPDATA%\Viber`.
     * Другое место: `--viber-dir КАТАЛОГ` или переменная окружения `VIBER_DIR`.

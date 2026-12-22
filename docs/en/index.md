@@ -57,7 +57,8 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
 * **Viber Desktop** on the machine: its SQLite driver is the only code that can decrypt the database.
     * Linux: `/opt/viber`; without an installed Viber run `viberdb get-viber` once - it downloads the
       latest `.deb` from the Viber CDN (about 150 MB) and unpacks only the driver and Qt (about 50 MB)
-      into the cache.
+      into the cache. The package has no signature to check: it is trusted as much as installing Viber
+      from the same address.
     * macOS: `/Applications/Viber.app`.
     * Windows: `%LOCALAPPDATA%\Viber`.
     * Another location: `--viber-dir DIR` or the `VIBER_DIR` environment variable.

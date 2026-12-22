@@ -167,6 +167,37 @@ pub fn sum_of(sums: &str, name: &str) -> Option<String> {
     })
 }
 
+/// SHA256SUMS of the release `tag` when it lists `asset`.
+fn sums_with(tag: &str, asset: &str) -> Option<String> {
+    let sums = net::text(&format!("https://github.com/{REPO}/releases/download/{tag}/SHA256SUMS")).ok()?;
+    sum_of(&sums, asset).map(|_| sums)
+}
+
+/// The tag in a releases/tag/<tag> address.
+fn tag_of_url(url: &str) -> Option<&str> {
+    url.rsplit_once("/releases/tag/").map(|(_, t)| t).filter(|t| !t.is_empty() && !t.contains('/'))
+}
+
+/// The release to install with its SHA256SUMS: `wanted` (tag with or without "v"), else the newest.
+/// The newest is found through the redirect of releases/latest and the files of the release, without the
+/// GitHub API (60 requests an hour without a token); the API is asked only when the latest release has no
+/// binary for this platform.
+fn find_release(asset: &str, wanted: Option<&str>) -> Result<Option<(String, String)>> {
+    if let Some(w) = wanted {
+        let w = plain_version(w);
+        return Ok([w.to_string(), format!("v{w}")].into_iter().find_map(|t| sums_with(&t, asset).map(|s| (t, s))));
+    }
+    let latest = net::final_url(&format!("https://github.com/{REPO}/releases/latest")).ok();
+    if let Some(tag) = latest.as_deref().and_then(tag_of_url)
+        && let Some(sums) = sums_with(tag, asset)
+    {
+        return Ok(Some((tag.to_string(), sums)));
+    }
+    let releases: Value =
+        serde_json::from_str(&net::text(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))?)?;
+    Ok(pick_tag(&releases, asset, None).and_then(|t| sums_with(&t, asset).map(|s| (t, s))))
+}
+
 pub struct Upgraded {
     pub path: PathBuf,
     pub from: String,
@@ -182,9 +213,7 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
         ));
     };
     let wanted = version.filter(|v| !v.is_empty());
-    let releases: Value =
-        serde_json::from_str(&net::text(&format!("https://api.github.com/repos/{REPO}/releases?per_page=100"))?)?;
-    let Some(tag) = pick_tag(&releases, &asset, wanted) else {
+    let Some((tag, sums)) = find_release(&asset, wanted)? else {
         return fail(match wanted {
             Some(w) => format!("no viberdb release {w} with {asset}"),
             None => format!("no viberdb release with {asset} found"),
@@ -197,7 +226,6 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
         return Ok(up(false));
     }
     let base = format!("https://github.com/{REPO}/releases/download/{tag}");
-    let sums = net::text(&format!("{base}/SHA256SUMS"))?;
     let Some(want) = sum_of(&sums, &asset) else {
         return fail(format!("no {asset} in SHA256SUMS of {tag}"));
     };
@@ -254,6 +282,14 @@ mod tests {
         assert_eq!(pick(Some("0.10.1")), None);
         assert_eq!(pick(Some("helper-3")), None);
         assert_eq!(pick_tag(&json!([]), "viberdb-linux-x86_64", None), None);
+    }
+
+    #[test]
+    fn tag_from_the_latest_redirect() {
+        let url = |t: &str| format!("https://github.com/{REPO}/releases/tag/{t}");
+        assert_eq!(tag_of_url(&url("0.6.0")), Some("0.6.0"));
+        assert_eq!(tag_of_url(&format!("https://github.com/{REPO}/releases")), None);
+        assert_eq!(tag_of_url(&url("")), None);
     }
 
     #[test]
