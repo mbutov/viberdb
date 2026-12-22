@@ -13,7 +13,7 @@ use crate::keys::hex;
 use crate::paths::{self, home};
 use crate::platform;
 
-/// The helper of the release this binary belongs to; empty in builds from the sources.
+/// The helper built from the same source in the same release build; empty in builds from the sources.
 pub const HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/bundled_helper"));
 /// The short documentation for agents.
 pub const LLMS: &str = include_str!("../llms.txt");
@@ -36,18 +36,13 @@ pub fn data_dir() -> PathBuf {
     }
 }
 
-/// The installed helper (it is used only when its sha256 is the expected one).
+/// The installed helper (used only when its source mark names the source of this program).
 pub fn installed_helper() -> PathBuf {
     data_dir().join("helper").join(helper_name())
 }
 
 pub fn sha256(data: &[u8]) -> String {
     hex(&Sha256::digest(data))
-}
-
-/// The bundled helper when there is one and its sha256 is `expected`.
-pub fn helper_if(expected: &str) -> Option<&'static [u8]> {
-    (!HELPER.is_empty() && sha256(HELPER) == expected).then_some(HELPER)
 }
 
 /// Writes `data` as an executable file through a temporary file next to it, so that a running viberdb
@@ -62,24 +57,41 @@ fn write_executable(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// The bundled helper written into `<cache>/bin/bundled/<sha>/`, once; None without a matching one.
-pub fn extract_helper(cache: &Path, expected: &str) -> Result<Option<PathBuf>> {
-    let Some(data) = helper_if(expected) else { return Ok(None) };
-    let exe = cache.join("bin").join("bundled").join(&expected[..16.min(expected.len())]).join(helper_name());
-    let current = fs::read(&exe).map(|d| sha256(&d) == expected).unwrap_or(false);
+/// The source mark of a helper file: the sha256 of the helper source it was built from.
+fn mark(exe: &Path) -> PathBuf {
+    exe.with_extension("source-sha256")
+}
+
+/// Writes a helper with its source mark.
+fn write_helper(exe: &Path, data: &[u8], source_sha: &str) -> Result<()> {
+    write_executable(exe, data)?;
+    let m = mark(exe);
+    fs::write(&m, source_sha).at(&m)
+}
+
+/// The bundled helper written once into `<cache>/bin/bundled/<sha>/` with the mark of `source_sha` (the
+/// source this binary carries: the release build made both from it); None without a bundled helper.
+pub fn extract_helper(cache: &Path, source_sha: &str) -> Result<Option<PathBuf>> {
+    if HELPER.is_empty() {
+        return Ok(None);
+    }
+    let sha = sha256(HELPER);
+    let exe = cache.join("bin").join("bundled").join(&sha[..16]).join(helper_name());
+    let current = fs::read(&exe).is_ok_and(|d| sha256(&d) == sha)
+        && fs::read_to_string(mark(&exe)).is_ok_and(|m| m.trim() == source_sha);
     if !current {
-        write_executable(&exe, data)?;
+        write_helper(&exe, HELPER, source_sha)?;
     }
     Ok(Some(exe))
 }
 
-/// Writes the bundled files into `dir` (the data directory): the helper (if bundled), the documentation,
-/// VERSION. Returns what was written.
-pub fn write_data(dir: &Path) -> Result<Vec<PathBuf>> {
+/// Writes the bundled files into `dir` (the data directory): the helper (if bundled) with the mark of
+/// `source_sha`, the documentation, VERSION. Returns what was written.
+pub fn write_data(dir: &Path, source_sha: &str) -> Result<Vec<PathBuf>> {
     let mut written = Vec::new();
     if !HELPER.is_empty() {
         let exe = dir.join("helper").join(helper_name());
-        write_executable(&exe, HELPER)?;
+        write_helper(&exe, HELPER, source_sha)?;
         written.push(exe);
     }
     let docs = dir.join("docs");
@@ -124,11 +136,10 @@ mod tests {
     }
 
     #[test]
-    fn a_bundled_helper_is_the_released_one_for_this_platform() {
-        // only in builds that bundle one (the release workflow); then it must fit prebuilt.json
+    fn a_bundled_helper_is_inside_when_the_build_got_one() {
+        // the release workflow builds the helper first and passes it in VIBERDB_BUNDLE_HELPER
         if option_env!("VIBERDB_BUNDLE_HELPER").is_some_and(|p| !p.is_empty()) {
             assert!(!HELPER.is_empty(), "VIBERDB_BUNDLE_HELPER was set but nothing is bundled");
-            assert!(crate::decrypt::bundled_helper_fits(), "the bundled helper is not the one of prebuilt.json");
         }
     }
 
@@ -136,7 +147,7 @@ mod tests {
     fn data_written_and_removed() {
         let d = tempfile::tempdir().unwrap();
         let dir = d.path().join("viberdb");
-        let written = write_data(&dir).unwrap();
+        let written = write_data(&dir, "src").unwrap();
         assert!(written.contains(&dir.join("docs").join("llms.txt")));
         assert_eq!(fs::read_to_string(dir.join("VERSION")).unwrap().trim(), env!("CARGO_PKG_VERSION"));
         assert_eq!(remove_data(&dir).unwrap(), Some(dir.clone()));
@@ -154,7 +165,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(fs::metadata(&exe).unwrap().permissions().mode() & 0o777, 0o755);
         }
-        // only a bundled helper with the expected sha256 counts
-        assert_eq!(extract_helper(d.path(), "0000").unwrap(), None);
+        write_helper(&exe, b"helper", "src").unwrap();
+        assert_eq!(fs::read_to_string(d.path().join("bin").join("viber_see.source-sha256")).unwrap(), "src");
     }
 }

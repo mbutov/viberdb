@@ -1,6 +1,6 @@
 //! Prepares the files the binary carries (see src/bundle.rs):
-//! * the helper viber_see, when VIBERDB_BUNDLE_HELPER names a file (the release workflow downloads the
-//!   released helper of helper/prebuilt.json and checks its sha256 first); otherwise nothing;
+//! * the helper viber_see, when VIBERDB_BUNDLE_HELPER names a file (the release workflow builds it from
+//!   the same source just before); otherwise nothing;
 //! * llms-full.txt: the English pages of the documentation site in one file.
 
 use std::env;

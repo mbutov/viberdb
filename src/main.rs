@@ -728,7 +728,7 @@ fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     let bin = setup::bin_dir(dir);
     let got = setup::install(&setup::current_exe()?, &bin)?;
     let data = bundle::data_dir();
-    bundle::write_data(&data)?;
+    bundle::write_data(&data, &crate::decrypt::source_sha())?;
     if got.already {
         out.line(&format!("viberdb {} is installed as {}", setup::VERSION, show(&got.path)))?;
     } else {
