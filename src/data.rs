@@ -223,6 +223,13 @@ impl Data {
         Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new() })
     }
 
+    /// Whether `table` has `column` (the layouts differ between Viber versions and test fixtures).
+    fn has_column(&self, table: &str, column: &str) -> Result<bool> {
+        let mut st = self.con.prepare(&format!("pragma table_info({table})"))?;
+        let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
+        Ok(names.iter().any(|n| n == column))
+    }
+
     pub fn contact(&self, id: i64) -> Option<&Contact> {
         self.by_id.get(&id).map(|&i| &self.contacts[i])
     }
@@ -272,16 +279,21 @@ impl Data {
             }
         }
         let mut out = Vec::new();
-        let mut st = self.con.prepare("select ChatID, Name from ChatInfo")?;
+        // ChatInfo.Flags bit 4 marks a group (checked on 27.x and 29.x: every named chat has it, every
+        // chat without it has exactly two members); groups without a name and with 0-1 members left
+        // have only this mark
+        let flags = if self.has_column("ChatInfo", "Flags")? { "Flags" } else { "0" };
+        let mut st = self.con.prepare(&format!("select ChatID, Name, {flags} from ChatInfo"))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
+            let group_flag = db::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
             let others: Vec<i64> = members
                 .get(&id)
                 .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
                 .unwrap_or_default();
             let mut name = clean(&db::text(r.get_ref(1)?));
-            let kind = if !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
+            let kind = if group_flag || !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
             if name.is_empty() {
                 let names: Vec<String> = others.iter().map(|&c| self.contact_name(&Value::from(c))).collect();
                 name = names.join(", ");
@@ -367,10 +379,11 @@ impl Data {
             args.push(needle.into());
         }
         let mut sql = format!(
-            "select * from {} e where {} order by e.TimeStamp {}",
+            // EventID breaks ties of the same time, so that --last N cuts where the full output does
+            "select * from {} e where {} order by e.TimeStamp {dir}, e.EventID {dir}",
             self.events_source(q.reactions),
             if wheres.is_empty() { "1".to_string() } else { wheres.join(" and ") },
-            if q.newest_first { "desc" } else { "asc" }
+            dir = if q.newest_first { "desc" } else { "asc" }
         );
         if let Some(limit) = q.limit.filter(|&l| l != 0) {
             sql += &format!(" limit {limit}");
@@ -760,6 +773,33 @@ mod tests {
     }
 
     #[test]
+    fn same_time_messages_keep_one_order() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("plain.db");
+        make_db(&db, &[("first", None, None), ("second", None, None), ("third", None, None)]);
+        // all three at the same millisecond, written in an order the table does not keep
+        let con = Connection::open(&db).unwrap();
+        con.execute_batch(
+            "update Events set TimeStamp = 1765000000000; create index e_rev on Events(TimeStamp, EventID desc);",
+        )
+        .unwrap();
+        drop(con);
+        let data = Data::open(&db, None).unwrap();
+        let texts = |q: &Query| {
+            let mut v = Vec::new();
+            data.messages(q, |m| {
+                v.push(field(&m, "text").to_string());
+                Ok(())
+            })
+            .unwrap();
+            v
+        };
+        assert_eq!(texts(&Query::default()), ["first", "second", "third"]);
+        let last = Query { limit: Some(1), newest_first: true, ..Default::default() };
+        assert_eq!(texts(&last), ["third"], "--last 1 is the last of the full output");
+    }
+
+    #[test]
     fn md5_hex_of_file_hash() {
         assert_eq!(md5_hex(Some(&json!("AAECAwQFBgcICQoLDA0ODw=="))), "000102030405060708090a0b0c0d0e0f");
         for bad in [json!("not base64!"), json!("AAE"), json!(null), json!(""), json!(5)] {
@@ -855,12 +895,14 @@ mod schema_tests {
     const COMMON: &str = "
         create table Contact(ContactID INT, Name TEXT, ClientName TEXT, Number TEXT);
         create table ChatRelation(ChatID INT, ContactID INT);
-        create table ChatInfo(ChatID INT, Name TEXT);
+        create table ChatInfo(ChatID INT, Name TEXT, Flags INT);
         insert into Contact values (1, 'Me', '', '+375000000001'), (2, 'Alice', '', '+375000000002'),
                                    (3, '', 'Bobby', '+375000000003'), (4, '', '', '+375000000004');
         insert into ChatRelation values (10, 1), (10, 2), (20, 1), (20, 2), (20, 3), (30, 1), (30, 4),
                                         (40, 1), (40, 2), (50, 1), (50, 3);
-        insert into ChatInfo values (10, ''), (20, 'Family'), (30, ''), (40, 'Family trip'), (50, '');";
+        insert into ChatRelation values (60, 1), (60, 3);
+        insert into ChatInfo values (10, '', 0), (20, 'Family', 4), (30, '', 0), (40, 'Family trip', 4), (50, '', 0),
+                                    (60, '', 4);";
 
     fn layout_27(path: &Path) {
         let con = Connection::open(path).unwrap();
@@ -964,6 +1006,9 @@ mod schema_tests {
             let order: Vec<i64> = chats.iter().map(|c| c.id).take(3).collect();
             assert_eq!(order, [30, 20, 10], "{layout}: newest first");
             assert_eq!(get(20).phones, ["+375000000002", "+375000000003"], "{layout}");
+            // a group without a name where only one other member is left: the flag says group
+            assert_eq!((get(60).kind, get(60).name.as_str()), ("group", "Bobby"), "{layout}");
+            assert_eq!(get(50).kind, "direct", "{layout}: the same members without the flag");
         });
     }
 
