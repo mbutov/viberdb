@@ -8,6 +8,12 @@
 
 **Input**: User description: "Журнал звонков: входящие, исходящие и пропущенные, аудио и видео, длительность, если она хранится, фильтры по контакту и дате."
 
+## Clarifications
+
+### Session 2026-12-22
+
+- Q: Выводить ли номера собеседников, которых нет в адресной книге владельца? -> A: одно правило во всех командах (005 FR-019): только с `--phones`; без него поле `phone` пустое (решение владельца 2026-12-22; FR-002).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Журнал звонков с контактом за период (Priority: P1)
@@ -91,7 +97,7 @@
 ### Functional Requirements
 
 - **FR-001**: viberdb MUST иметь команду `calls`, которая выводит звонки истории, новые первыми; `--oldest` - от старых к новым; `--limit N` ограничивает число строк.
-- **FR-002**: Запись звонка MUST содержать `time`, `ts`, `chat_id`, `chat`, `contact_id`, `contact`, `phone`, `direction` (`incoming`, `outgoing`), `call_media` (`audio`, `video` или `mediaN`), `call_outcome` (`answered`, `missed`, `declined`, `no_answer`, `failed` или `statusN`), `duration` (секунды или null), `group`, `token`.
+- **FR-002**: Запись звонка MUST содержать `time`, `ts`, `chat_id`, `chat`, `contact_id`, `contact`, `phone` (номер человека не из адресной книги - только с `--phones`, 005 FR-019), `direction` (`incoming`, `outgoing`), `call_media` (`audio`, `video` или `mediaN`), `call_outcome` (`answered`, `missed`, `declined`, `no_answer`, `failed` или `statusN`), `duration` (секунды или null), `group`, `token`.
 - **FR-003**: `calls` MUST принимать фильтры `--contact`, `--chat`, `--since`, `--until`, `--direction in|out`, `--media audio|video`, `--outcome ИСХОД[,ИСХОД...]` и `--missed` (входящие с исходом `missed`); фильтры объединяются по "и". Контакт и чат выбираются как в `search` (спецификация 005).
 - **FR-004**: Пропущенный звонок MUST содержать поле `called_back` - время первого исходящего звонка владельца тому же контакту после пропущенного, или null.
 - **FR-005**: `calls --summary contact|chat|month|year` MUST выводить по строке на значение: `calls`, `incoming`, `outgoing`, `missed`, `duration` (сумма известных длительностей), `first`, `last`.
