@@ -1,0 +1,39 @@
+# Contract: командная строка
+
+Изменения интерфейса viberdb в этой функции. Остальное поведение команд не меняется.
+
+## Удаляется
+
+| Что | Было |
+| --- | --- |
+| `viberdb get-viber` | скачивание библиотек Viber (Linux) |
+| `viberdb build-helper` | сборка `viberdb-unsee` |
+| `--viber-dir DIR`, `VIBER_DIR` | каталог установки Viber |
+| `--max-age SECONDS`, `VIBERDB_MAX_AGE` | возраст копии в кэше |
+
+Запуск с удалённым параметром завершается ошибкой разбора аргументов (код 2).
+
+## Остаётся
+
+- `--refresh`: пересоздать кэш аккаунта с нуля.
+- `--key HEX`, `--machine-id ID|FILE`, `--user NAME`, `--profile DIR`, `--account PHONE`,
+  `--plain FILE` - как раньше.
+- `decrypt -o FILE [--force]` - проверки цели как раньше; содержимое - сверенный кэш.
+
+## `info`
+
+- Убираются поля: `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`.
+- Добавляются поля: `cache` (путь копии), `synced` (время последней сверки),
+  `sync` (`fresh` - сверено сейчас, `current` - изменений не было, `stale` - ответ по прежнему кэшу).
+
+## Сообщения и коды выхода
+
+| Случай | Код | stderr |
+| --- | --- | --- |
+| ключ не подошёл | 1 | `no key opened <db> (tried: ...)` + подсказка про идентификатор машины |
+| формат не распознан | 1 | `viber.db: unsupported encryption (reserve N, ...)` |
+| файл повреждён | 1 | `viber.db: page N: ...` |
+| 5 неудачных чтений, кэш есть | 0 | `viberdb: Viber kept writing; the data may lag behind (cache of <time>)` |
+| 5 неудачных чтений, кэша нет | 1 | `... kept changing while it was read; try again` |
+
+Ключ не появляется ни в одном сообщении.
