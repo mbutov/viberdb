@@ -76,7 +76,9 @@ Ambiguous names fail with the list of candidates; then use the id.
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 `sender` (`me` for own messages), `sender_phone`, `type`, `text`, `token`,
 `reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
-`payload_path`, `thumbnail_path`, and `local_path` with `--files`.
+`payload_path`, `thumbnail_path`, `edited`, and `local_path` with `--files`.
+An edit is an event of its own (`Info.edit.token` names the original, which
+already has the new text): it is left out when the original is in the history.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link,
 contact (text is name and phone), file, pin, deleted, service, call, reaction

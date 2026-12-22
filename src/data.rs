@@ -1,7 +1,7 @@
 //! Queries over a decrypted (plain) copy of viber.db.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -24,6 +24,15 @@ use crate::profile::{Account, Profile};
 pub const EVENT_MESSAGE: i64 = 0;
 pub const EVENT_REACTION: i64 = 3;
 
+/// SQL: the token of the message an edit event changes (Info.edit.token), else null; `e.Info` of
+/// events_source. Info is checked first: json_extract fails on text that is not JSON.
+const EDIT_OF: &str = "case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
+     then json_extract(e.Info, '$.edit.token') end";
+
+/// SQL: not an edit event whose original is in the history (the original shows the new text).
+const NOT_A_SHOWN_EDIT: &str = "coalesce(case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
+     then json_extract(e.Info, '$.edit.token') end in (select Token from Events), 0) = 0";
+
 /// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/en/schema.md.
 fn message_type(code: i64) -> Option<&'static str> {
     Some(match code {
@@ -38,8 +47,9 @@ fn message_type(code: i64) -> Option<&'static str> {
         10 => "contact",
         11 => "file",
         15 => "pin",
-        66 => "deleted",
-        72 | 77 => "service",
+        // 66: deleted by a community admin; 72: deleted for everyone (Body and Info are cleared)
+        66 | 72 => "deleted",
+        77 => "service",
         80 => "call",
         _ => return None,
     })
@@ -174,6 +184,8 @@ pub struct Data {
     /// Viber 27.x has Events (Type 0 message, 3 reaction) joined with Messages.
     merged: bool,
     chats: OnceCell<Vec<Chat>>,
+    /// Tokens of messages that were edited (an edit is a separate event naming the original).
+    edited: OnceCell<HashSet<i64>>,
 }
 
 impl Data {
@@ -220,7 +232,7 @@ impl Data {
             let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
             names.iter().any(|n| n == "MessageType")
         };
-        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new() })
+        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new(), edited: OnceCell::new() })
     }
 
     /// Whether `table` has `column` (the layouts differ between Viber versions and test fixtures).
@@ -267,8 +279,9 @@ impl Data {
         let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
         {
             let sql = format!(
-                "select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from Events {}group by ChatID",
-                if self.merged { "" } else { "where Type=0 " }
+                "select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from {} e \
+                 where {NOT_A_SHOWN_EDIT} group by ChatID",
+                self.events_source(false)
             );
             let mut st = self.con.prepare(&sql)?;
             let mut rows = st.query([])?;
@@ -378,6 +391,9 @@ impl Data {
             args.push(needle.clone().into());
             args.push(needle.into());
         }
+        // an edit is an event of its own (Info.edit.token names the original, which already shows the new
+        // text): left out when the original is there
+        wheres.push(NOT_A_SHOWN_EDIT.to_string());
         let mut sql = format!(
             // EventID breaks ties of the same time, so that --last N cuts where the full output does
             "select * from {} e where {} order by e.TimeStamp {dir}, e.EventID {dir}",
@@ -389,13 +405,28 @@ impl Data {
             sql += &format!(" limit {limit}");
         }
         let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let edited = self.edited()?;
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query(rusqlite::params_from_iter(args))?;
         while let Some(r) = rows.next()? {
             let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
-            each(self.message(&cols, &names))?;
+            let mut m = self.message(&cols, &names);
+            let was_edited = m.get("token").and_then(Value::as_i64).is_some_and(|t| edited.contains(&t));
+            m.insert("edited".into(), Value::Bool(was_edited));
+            each(m)?;
         }
         Ok(())
+    }
+
+    /// Tokens of the messages that were edited.
+    fn edited(&self) -> Result<&HashSet<i64>> {
+        if let Some(e) = self.edited.get() {
+            return Ok(e);
+        }
+        let sql = format!("select {EDIT_OF} t from {} e where t is not null", self.events_source(false));
+        let mut st = self.con.prepare(&sql)?;
+        let set = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<HashSet<i64>>>()?;
+        Ok(self.edited.get_or_init(|| set))
     }
 
     /// Subquery with one row per message (and reaction) in the same columns for both schemas.
@@ -847,7 +878,8 @@ mod tests {
                 "file_size",
                 "file_md5",
                 "payload_path",
-                "thumbnail_path"
+                "thumbnail_path",
+                "edited"
             ]
         );
         let m = &got[0];
@@ -886,6 +918,12 @@ mod schema_tests {
             (6, 5, 0, 10, 2, 106, 99, "", None),
             (7, 6, 0, 20, 3, 107, 1, "family news", None),
             (8, 7, 0, 30, 4, 108, 1, "yo", None),
+            // an edit of message 2: the original already shows the new text, so the edit is left out
+            (9, 10, 1, 10, 1, 109, 1, "hello!", Some(json!({"edit": {"token": 102}}))),
+            // an edit of a message that is not in the history: kept, it is all there is
+            (10, 11, 0, 30, 4, 110, 1, "yo!", Some(json!({"edit": {"token": 999}}))),
+            // a message deleted for everyone
+            (11, 12, 0, 30, 4, 111, 72, "", None),
         ]
     }
 
@@ -1025,6 +1063,20 @@ mod schema_tests {
             assert_eq!((m[1]["reply_to"].clone(), field(&m[1], "reply_text")), (json!(101), "hi"), "{layout}");
             assert_eq!(m[0]["reply_to"], Value::Null, "{layout}");
             assert_eq!(field(&messages(data, 20, false)[0], "sender"), "Bobby", "{layout}: ClientName");
+        });
+    }
+
+    #[test]
+    fn edits_and_deletions() {
+        both(|data, layout| {
+            let m = messages(data, 10, false);
+            let edits: Vec<(&str, bool)> =
+                m.iter().filter(|m| m["edited"] == json!(true)).map(|m| (field(m, "text"), true)).collect();
+            assert_eq!(edits, [("hello", true)], "{layout}: the original is marked");
+            assert!(m.iter().all(|m| field(m, "text") != "hello!"), "{layout}: the edit event is left out");
+            let chat30 = messages(data, 30, false);
+            let other: Vec<(&str, &str)> = chat30.iter().map(|m| (field(m, "type"), field(m, "text"))).collect();
+            assert_eq!(other, [("text", "yo"), ("text", "yo!"), ("deleted", "")], "{layout}");
         });
     }
 

@@ -22,6 +22,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   the copy made in one helper run (#58).
 * The release has only the viberdb files: the helper is inside them; a viberdb built from the sources
   builds its helper and no longer downloads one; `sha256sum -c SHA256SUMS` checks the release as is.
+* An edited message is shown once, with the new text and `edited: true`; the edit itself is no
+  longer listed as another message. A message deleted for everyone (code 72) is `deleted`, not
+  `service` (#61).
 
 ## 0.6.0 (2026-12-22)
 
