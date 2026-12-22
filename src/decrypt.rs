@@ -13,7 +13,6 @@ use crate::error::{Result, fail};
 use crate::keys;
 use crate::live::Snapshot;
 use crate::paths;
-use crate::platform;
 use crate::profile::{Account, Profile};
 use crate::see::{Key, SQLITE_MAGIC};
 
@@ -79,9 +78,10 @@ pub fn find_key(profile: &Profile, account: &Account, explicit: Option<&str>) ->
     let mut hint = String::new();
     if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
         hint = format!(
-            "\nFor a profile copied from another machine put the machine id of that machine ({}) into \
-             {}/machine-id or pass --machine-id.",
-            platform::MACHINE_ID_SOURCE,
+            "\nFor a profile copied from another machine put the machine id of that machine into \
+             {}/machine-id or pass --machine-id (Linux: /etc/machine-id, macOS: IOPlatformUUID from \
+             `ioreg -rd1 -c IOPlatformExpertDevice`, Windows: MachineGuid under \
+             HKLM\\SOFTWARE\\Microsoft\\Cryptography).",
             profile.path.display()
         );
     }
