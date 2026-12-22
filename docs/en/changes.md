@@ -3,6 +3,14 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.6.1 (not released yet)
+
+* `attachments` with `--plain` fails clearly (the files are found next to a profile); `--files`
+  with `--plain` warns that there are no local paths (#54).
+* A closed stderr no longer stops viberdb with a panic; the snapshot copies `viber.db` and its WAL,
+  not `-shm` (#54).
+* Helpers of other versions are removed from the cache (#54).
+
 ## 0.6.0 (2026-12-22)
 
 * macOS (Apple Silicon) and Windows (x86_64): the profile, the machine id (`IOPlatformUUID`,

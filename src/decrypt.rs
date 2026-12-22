@@ -145,14 +145,33 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if built_from_this_source(&installed) {
         return Ok(installed);
     }
-    if let Some(exe) = bundle::extract_helper(&paths::cache(), &source_sha())? {
+    let cache = paths::cache();
+    prune_helpers(&cache);
+    if let Some(exe) = bundle::extract_helper(&cache, &source_sha())? {
         return Ok(exe);
     }
-    if let Some(exe) = release_helper(&paths::cache()) {
+    if let Some(exe) = release_helper(&cache) {
         return Ok(exe);
     }
     crate::note!("viberdb: no helper of this source for this platform: building it here");
     build(viber_dir)
+}
+
+/// Removes the bundled and released helpers of other sources from the cache (left by other versions of
+/// viberdb; one that still runs extracts or downloads its own again) and the `prebuilt/` directory of
+/// versions before 0.6.0. Helpers built here are kept: they are rebuilt in place.
+fn prune_helpers(cache: &Path) {
+    let bin = cache.join("bin");
+    let _ = fs::remove_dir_all(bin.join("prebuilt"));
+    for kind in ["bundled", "release"] {
+        let Ok(dirs) = fs::read_dir(bin.join(kind)) else { continue };
+        for dir in dirs.flatten().map(|e| e.path()) {
+            let exe = dir.join(format!("viber_see{}", platform::EXE));
+            if dir.is_dir() && !built_from_this_source(&exe) {
+                let _ = fs::remove_dir_all(&dir);
+            }
+        }
+    }
 }
 
 /// Where the helper would come from, without downloading or building anything (for `info`).
@@ -478,6 +497,29 @@ pub fn check_output(profile: &Profile, out: &Path, force: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helpers_of_other_sources_are_pruned() {
+        let d = tempfile::tempdir().unwrap();
+        let bin = d.path().join("bin");
+        let name = format!("viber_see{}", platform::EXE);
+        let put = |dir: &Path, mark: &str| {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join(&name), b"x").unwrap();
+            fs::write(source_mark(&dir.join(&name)), mark).unwrap();
+        };
+        put(&bin.join("bundled").join("new"), &source_sha());
+        put(&bin.join("bundled").join("old"), "0000");
+        put(&bin.join("release").join("old"), "0000");
+        put(&bin.join("prebuilt").join("old"), "0000");
+        put(&bin.join("opt_viber"), "0000");
+        prune_helpers(d.path());
+        assert!(bin.join("bundled").join("new").is_dir());
+        assert!(!bin.join("bundled").join("old").exists());
+        assert!(!bin.join("release").join("old").exists());
+        assert!(!bin.join("prebuilt").exists());
+        assert!(bin.join("opt_viber").is_dir(), "a local build stays");
+    }
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
