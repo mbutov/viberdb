@@ -6,14 +6,14 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs) - формат SQLite и таблица пометок названы сознательно: это обещание владельцу, что историю откроет любая программа, а не выбор реализации
+- [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,8 +31,5 @@
 
 ## Notes
 
-- Зависит от 001 (собственная расшифровка, кэш, `--plain`).
-- Решения владельца 2026-12-22 (Clarifications): общее правило удалений (FR-022, пометка - FR-023), общее правило `--force` (FR-012), общее правило читающих команд для `--backup` (FR-003, исключения - FR-004).
-- Таблица пометок `ViberdbDeleted` и поля `deleted_in_viber`, `deleted_for` описаны в `docs/{en,ru}/schema.md`; ими пользуются 003, 004, 012.
-- FR-018 (viberdb внутри снимка) - ответ на исходную потерю: снимок читается и тогда, когда поддержку старой версии Viber уже убрали, а релизы недоступны.
-- Проверить: SC-002 (10 с, 1 МБ) и SC-007 - оценки, на профиле владельца; деление файлов между снимками на ext4, APFS и NTFS; хранит ли профиль версию Viber на всех платформах (FR-017).
+- 2026-12-22, решения владельца: одна постоянно обновляемая копия вместо ряда снимков (FR-001, FR-006-FR-009); без исполняемого файла viberdb (FR-018 снято); прерванное обновление оставляет прежнюю копию, лишние файлы убирает `backup --check --repair` (FR-009, FR-019).
+- Проверить на живом профиле: хранит ли профиль версию Viber (FR-017); пороги SC-002 - оценка, замерить.
