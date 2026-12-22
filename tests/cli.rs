@@ -1,17 +1,21 @@
-//! The command line as a whole: the built binary on a small plain database.
+//! The command line as a whole: the built binary on a small plain database and on a synthetic Viber
+//! profile with an encrypted viber.db (no Viber needed).
 
+use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+#[allow(dead_code)]
+#[path = "../src/keys.rs"]
+mod keys;
+#[path = "support/sample.rs"]
+mod sample;
+
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 
-/// Contacts 1 (owner) and 2 (Alice), direct chat 10, three incoming messages.
-fn plain_db(dir: &Path) -> PathBuf {
-    let path = dir.join("plain.db");
-    let con = rusqlite::Connection::open(&path).unwrap();
-    con.execute_batch(
-        "create table Contact(ContactID INT, Name TEXT, ClientName TEXT, Number TEXT);
+/// Contacts 1 (owner) and 2 (Alice), direct chat 10, three incoming messages (the 29.x layout).
+const HISTORY: &str = "create table Contact(ContactID INT, Name TEXT, ClientName TEXT, Number TEXT);
          create table ChatRelation(ChatID INT, ContactID INT);
          create table ChatInfo(ChatID INT, Name TEXT);
          create table Events(EventID INT, TimeStamp INT, Direction INT, ChatID INT, ContactID INT, Token INT,
@@ -21,9 +25,11 @@ fn plain_db(dir: &Path) -> PathBuf {
          insert into ChatInfo values (10, '');
          insert into Events values (1, 1765000000000, 0, 10, 2, 1000, 1, 'Привет', null, '', ''),
                                    (2, 1765000060000, 0, 10, 2, 1001, 1, 'hi', null, '', ''),
-                                   (3, 1765000120000, 1, 10, 1, 1002, 1, 'ПРИВЕТ всем', null, '', '');",
-    )
-    .unwrap();
+                                   (3, 1765000120000, 1, 10, 1, 1002, 1, 'ПРИВЕТ всем', null, '', '');";
+
+fn plain_db(dir: &Path) -> PathBuf {
+    let path = dir.join("plain.db");
+    rusqlite::Connection::open(&path).unwrap().execute_batch(HISTORY).unwrap();
     path
 }
 
@@ -150,4 +156,297 @@ fn sql_only_reads() {
         let (rc, _, err) = viberdb(&["--plain", plain, "sql", q]);
         assert_eq!(rc, 0, "{q}: {err}");
     }
+}
+
+// --- a synthetic Viber profile: config.db, an encrypted viber.db and its WAL -------------------------
+
+const PHONE: &str = "375000000001";
+const MACHINE_ID: &str = "0123456789abcdef0123456789abcdef";
+const TIMESTAMP: &str = "1700000000";
+/// The account tables `info` reads: schema 83, the Viber that wrote last.
+const VERSIONS: &str = "create table Versions(VersionNumber TEXT, TimeStamp INT);
+    insert into Versions values ('69.0.0.0', 1), ('83.0.0.0', 2);
+    create table Settings(Title TEXT, Value TEXT);
+    insert into Settings values ('ViberVersion', '29.7.0.4');";
+
+struct Viber {
+    dir: tempfile::TempDir,
+    profile: PathBuf,
+    plain: PathBuf,
+    key: [u8; 16],
+    enc_db: Vec<u8>,
+    wal: Option<sample::WalWriter>,
+}
+
+impl Viber {
+    /// The profile; `copy`: with the machine id of its machine in <profile>/machine-id.
+    fn new(copy: bool) -> Viber {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("ViberPC");
+        fs::create_dir_all(profile.join(PHONE)).unwrap();
+        rusqlite::Connection::open(profile.join("config.db"))
+            .unwrap()
+            .execute_batch(&format!(
+                "create table Accounts(ID TEXT, NickName TEXT, TimeStamp INT, IsDefault INT);
+                 insert into Accounts values ('{PHONE}', 'Me', {TIMESTAMP}, 1);"
+            ))
+            .unwrap();
+        if copy {
+            fs::write(profile.join("machine-id"), format!("{MACHINE_ID}\n")).unwrap();
+        }
+        let plain = dir.path().join("plain.db");
+        sample::plain_db(&plain, 4096, &format!("{HISTORY}\n{VERSIONS}"));
+        let key = sample::key_of_hexkey(&keys::machine_id_key(MACHINE_ID, TIMESTAMP));
+        let enc_db = sample::encrypt_db_with(&key, &fs::read(&plain).unwrap());
+        let v = Viber { dir, profile, plain, key, enc_db, wal: None };
+        v.write_live();
+        v
+    }
+
+    fn db(&self) -> PathBuf {
+        self.profile.join(PHONE).join("viber.db")
+    }
+
+    fn cache(&self) -> PathBuf {
+        self.dir.path().join("cache")
+    }
+
+    fn write_live(&self) {
+        sample::write_live(&self.profile.join(PHONE), &self.enc_db, self.wal.as_ref().map(|w| w.bytes()).as_deref());
+    }
+
+    /// Viber commits `sql` into its WAL (the previous WAL checkpointed first).
+    fn writes(&mut self, sql: &str) {
+        if let Some(w) = self.wal.take() {
+            self.enc_db = w.checkpoint(&self.enc_db);
+        }
+        let (_, wal) = sample::plain_wal(&self.plain, &[sql]);
+        self.wal = Some(sample::encrypt_wal_with(&self.key, &wal));
+        self.write_live();
+    }
+
+    /// viberdb on this profile, its cache in a directory of the test.
+    fn run(&self, args: &[&str]) -> (i32, String, String) {
+        let r = Command::new(BIN)
+            .arg("--profile")
+            .arg(&self.profile)
+            .args(args)
+            .env("XDG_CACHE_HOME", self.cache())
+            .env_remove("VIBERDB_MAX_AGE")
+            .output()
+            .unwrap();
+        let (out, err) = (String::from_utf8(r.stdout).unwrap(), String::from_utf8(r.stderr).unwrap());
+        let hexkey = keys::machine_id_key(MACHINE_ID, TIMESTAMP);
+        assert!(!out.contains(&hexkey) && !err.contains(&hexkey), "the key is never printed");
+        (r.status.code().unwrap_or(-1), out, err)
+    }
+
+    fn json(&self, args: &[&str]) -> Vec<serde_json::Value> {
+        let (rc, out, err) = self.run(&[&["--format", "json"], args].concat());
+        assert_eq!(rc, 0, "{err}");
+        out.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn info(&self) -> serde_json::Value {
+        let (rc, out, err) = self.run(&["--format", "json", "info"]);
+        assert_eq!(rc, 0, "{err}");
+        serde_json::from_str(&out).unwrap()
+    }
+
+    fn texts(&self, chat: &str) -> Vec<String> {
+        self.json(&["messages", chat]).iter().map(|m| m["text"].as_str().unwrap_or("").to_string()).collect()
+    }
+
+    /// The files of the profile with their contents: viberdb never changes them.
+    fn profile_files(&self) -> Vec<(PathBuf, Vec<u8>)> {
+        let mut out = Vec::new();
+        let mut dirs = vec![self.profile.clone()];
+        while let Some(d) = dirs.pop() {
+            for e in fs::read_dir(&d).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    dirs.push(p);
+                } else {
+                    out.push((p.clone(), fs::read(&p).unwrap()));
+                }
+            }
+        }
+        out.sort();
+        out
+    }
+}
+
+const NEW_MESSAGE: &str = "insert into Events values (4, 1765000180000, 0, 10, 2, 1003, 1, 'новое', null, '', '')";
+
+#[test]
+fn history_without_viber() {
+    let v = Viber::new(true);
+    let before = v.profile_files();
+    let chats = v.json(&["chats"]);
+    assert_eq!((chats.len(), chats[0]["name"].as_str()), (1, Some("Alice")));
+    assert_eq!(v.texts("Alice"), ["Привет", "hi", "ПРИВЕТ всем"]);
+    let found: Vec<_> = v.json(&["search", "привет"]).iter().map(|m| m["text"].to_string()).collect();
+    assert_eq!(found, ["\"ПРИВЕТ всем\"", "\"Привет\""]);
+
+    let info = v.info();
+    assert_eq!(info["key_scheme"], "machine-id");
+    assert_eq!((info["sync"].as_str(), info["cached"].as_bool()), (Some("current"), Some(true)));
+    assert_eq!((info["events"].as_i64(), info["account"].as_str()), (Some(3), Some(PHONE)));
+    assert_eq!((info["schema_version"].as_i64(), info["schema_described"].as_bool()), (Some(83), Some(true)));
+    assert_eq!(info["viber_version"], "29.7.0.4");
+    let cache = v.cache().join("viberdb").join(format!("{PHONE}.db"));
+    assert_eq!(info["cache"].as_str(), Some(cache.to_str().unwrap()));
+    assert!(info["synced"].as_str().is_some_and(|s| s.len() == 19), "{info}");
+    for gone in ["viber_dir", "viber_found", "viber_downloaded", "unsee", "error"] {
+        assert!(info.get(gone).is_none(), "{gone}: {info}");
+    }
+    assert_eq!(before, v.profile_files(), "the profile is not changed, nothing is created in it");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&v.cache().join("viberdb")), 0o700);
+        assert_eq!(mode(&cache), 0o600);
+    }
+}
+
+#[test]
+fn a_new_message_between_two_runs() {
+    let mut v = Viber::new(true);
+    assert_eq!(v.texts("Alice").len(), 3);
+    v.writes(NEW_MESSAGE);
+    let info = v.info();
+    let report = &info["sync_report"];
+    assert_eq!((info["sync"].as_str(), report["rebuilt"].as_bool()), (Some("fresh"), Some(false)), "{info}");
+    let pages = report["pages"].as_i64().unwrap();
+    let written = report["rewritten"].as_i64().unwrap() + report["added"].as_i64().unwrap();
+    assert!((1..=3).contains(&written) && written < pages, "{report}");
+    assert_eq!(v.texts("Alice").last().map(String::as_str), Some("новое"));
+
+    // Viber checkpoints: the same pages, nothing to write
+    v.enc_db = v.wal.take().unwrap().checkpoint(&v.enc_db);
+    v.write_live();
+    assert_eq!(v.info()["sync"], "current");
+    // --refresh builds the cache anew
+    let (rc, _, err) = v.run(&["--refresh", "chats"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(v.texts("Alice").len(), 4);
+}
+
+#[test]
+fn the_previous_cache_answers_while_viber_keeps_writing() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, UNIX_EPOCH};
+    let mut v = Viber::new(true);
+    assert_eq!(v.texts("Alice").len(), 3);
+    v.writes(NEW_MESSAGE);
+    let stop = AtomicBool::new(false);
+    let db = v.db();
+    let (rc, out, err) = std::thread::scope(|s| {
+        // Viber writing all the time: the mtime of viber.db changes during every read
+        s.spawn(|| {
+            let f = fs::File::options().write(true).open(&db).unwrap();
+            let mut n = 0;
+            while !stop.load(Ordering::Relaxed) {
+                n += 1;
+                f.set_modified(UNIX_EPOCH + Duration::from_secs(n)).unwrap();
+            }
+        });
+        let r = v.run(&["--format", "json", "messages", "Alice"]);
+        stop.store(true, Ordering::Relaxed);
+        r
+    });
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.starts_with("viberdb: Viber kept writing; the data may lag behind (cache of "), "{err}");
+    assert_eq!(out.lines().count(), 3, "the previous cache, without the new message");
+    let (rc, _, err) = v.run(&["chats"]);
+    assert_eq!((rc, err.as_str()), (0, ""));
+    assert_eq!(v.texts("Alice").len(), 4);
+}
+
+#[test]
+fn a_copied_profile_with_its_machine_id() {
+    let v = Viber::new(false);
+    let ok = |args: &[&str]| {
+        let (rc, _, err) = v.run(&[args, &["chats"]].concat());
+        assert_eq!(rc, 0, "{args:?}: {err}");
+    };
+    ok(&["--machine-id", MACHINE_ID]);
+    let file = v.dir.path().join("machine-id");
+    fs::write(&file, MACHINE_ID).unwrap();
+    ok(&["--machine-id", file.to_str().unwrap()]);
+    fs::write(v.profile.join("machine-id"), MACHINE_ID).unwrap();
+    ok(&[]);
+    fs::remove_file(v.profile.join("machine-id")).unwrap();
+
+    // without the id of its machine the key of this machine does not fit
+    let (rc, out, err) = v.run(&["chats"]);
+    assert_eq!((rc, out.as_str()), (1, ""));
+    let head = format!("viberdb: no key opened {} (tried: machine-id, username", v.db().display());
+    assert!(err.starts_with(&head), "{err}");
+    assert!(err.contains("put the machine id of that machine") && err.contains("--machine-id"), "{err}");
+}
+
+#[test]
+fn decrypt_writes_a_private_sqlite_file() {
+    let v = Viber::new(true);
+    let out_db = v.dir.path().join("history.db");
+    let (rc, out, err) = v.run(&["decrypt", "-o", out_db.to_str().unwrap()]);
+    assert_eq!((rc, out.trim(), err.trim()), (0, out_db.to_str().unwrap(), "key scheme: machine-id"));
+    let con = rusqlite::Connection::open(&out_db).unwrap();
+    let ok: String = con.query_row("pragma integrity_check", [], |r| r.get(0)).unwrap();
+    let n: i64 = con.query_row("select count(*) from Events", [], |r| r.get(0)).unwrap();
+    assert_eq!((ok.as_str(), n), ("ok", 3));
+    drop(con);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&out_db).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    // without -o: the path of the synced cache
+    let (rc, out, _) = v.run(&["decrypt"]);
+    assert_eq!((rc, out.trim().ends_with(&format!("{PHONE}.db"))), (0, true));
+    // an earlier copy is replaced
+    assert_eq!(v.run(&["decrypt", "-o", out_db.to_str().unwrap()]).0, 0);
+    let leftovers: Vec<_> = fs::read_dir(v.dir.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert!(leftovers.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{leftovers:?}");
+}
+
+#[test]
+fn decrypt_refuses_the_profile_and_other_files() {
+    let v = Viber::new(true);
+    let before = v.profile_files();
+    let inside = v.profile.join(PHONE).join("copy.db");
+    let (rc, _, err) = v.run(&["decrypt", "--force", "-o", inside.to_str().unwrap()]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("inside the Viber profile"), "{err}");
+    assert_eq!(before, v.profile_files());
+
+    let notes = v.dir.path().join("notes.txt");
+    fs::write(&notes, "my notes").unwrap();
+    let (rc, _, err) = v.run(&["decrypt", "-o", notes.to_str().unwrap()]);
+    assert_eq!((rc, err.contains("--force")), (1, true), "{err}");
+    assert_eq!(fs::read_to_string(&notes).unwrap(), "my notes");
+    assert_eq!(v.run(&["decrypt", "--force", "-o", notes.to_str().unwrap()]).0, 0);
+    assert!(fs::read(&notes).unwrap().starts_with(b"SQLite format 3\0"));
+    let (rc, _, err) = v.run(&["decrypt", "-o", v.dir.path().to_str().unwrap()]);
+    assert_eq!((rc, err.contains("is a directory")), (1, true), "{err}");
+}
+
+#[test]
+fn removed_options_and_commands_are_errors_with_code_1() {
+    let v = Viber::new(true);
+    for args in [
+        &["--viber-dir", "/opt/viber", "info"][..],
+        &["--max-age", "5", "chats"],
+        &["get-viber"],
+        &["build-helper"],
+        &[],
+    ] {
+        let (rc, out, err) = v.run(args);
+        assert_eq!((rc, out.as_str()), (1, ""), "{args:?}");
+        assert!(err.starts_with("error:"), "{args:?}: {err}");
+    }
+    let (rc, out, _) = v.run(&["--help"]);
+    assert_eq!((rc, out.contains("Usage:")), (0, true));
 }
