@@ -27,6 +27,8 @@ const BUILD_SH: &[u8] = include_bytes!("../helper/build.sh");
 const BUILD_PS1: &[u8] = include_bytes!("../helper/build.ps1");
 
 const SNAPSHOT_TRIES: u32 = 5;
+/// Exit code of viber_see when the key does not open the database.
+const WRONG_KEY: i32 = 3;
 
 /// The form of a decrypted copy as this program makes it, besides the helper source: raise it when what
 /// viberdb itself does to the copy changes (indexes and the like), so that older copies are made again.
@@ -271,21 +273,28 @@ pub fn snapshot_with(
     fail(format!("{} kept changing while it was copied; try again", db_path.display()))
 }
 
-pub fn find_key(
+/// Exports `snap` into `part` with the first key candidate that opens it: one helper run per candidate
+/// (exit code 3 = wrong key, the next one is tried); returns the scheme of the key.
+fn export_with_key(
     exe: &Path,
     viber_dir: &Path,
     snap: &Path,
+    part: &Path,
     profile: &Profile,
     account: &Account,
     explicit: Option<&str>,
-) -> Result<(&'static str, String)> {
+) -> Result<&'static str> {
     let users = [profile.owner(), env::var("USER").unwrap_or_default()];
     let ts = account.timestamp_text();
     let mut tried = Vec::new();
     for (scheme, k) in keys::candidates(&profile.machine_id(), ts.as_deref(), &users, explicit) {
-        let r = run_helper(exe, viber_dir, &[Path::new("check"), snap], &k)?;
+        let r = run_helper(exe, viber_dir, &[Path::new("export"), snap, part], &k)?;
         if r.status.success() {
-            return Ok((scheme, k));
+            return Ok(scheme);
+        }
+        if r.status.code() != Some(WRONG_KEY) {
+            let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
+            return fail(format!("export failed: {}", String::from_utf8_lossy(err).trim()));
         }
         tried.push(scheme);
     }
@@ -411,12 +420,7 @@ pub fn decrypt_in(
         // the snapshot goes into the private cache, not into $TMPDIR (often a tmpfs: the whole database in memory)
         let tmp = tempfile::Builder::new().prefix(".snapshot-").tempdir_in(cache)?;
         let (snap, state) = snapshot(&account.db, tmp.path())?;
-        let (scheme, k) = find_key(&exe, viber_dir, &snap, profile, account, explicit_key)?;
-        let r = run_helper(&exe, viber_dir, &[Path::new("export"), &snap, &part], &k)?;
-        if !r.status.success() {
-            let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
-            return fail(format!("export failed: {}", String::from_utf8_lossy(err).trim()));
-        }
+        let scheme = export_with_key(&exe, viber_dir, &snap, &part, profile, account, explicit_key)?;
         add_indexes(&part)?;
         paths::chmod(&part, 0o600).at(&part)?;
         Ok((state, scheme))
@@ -654,11 +658,12 @@ mod tests {
                 .execute_batch("create table Events(EventID INT, ChatID INT, TimeStamp INT)")
                 .unwrap();
             let script = format!(
-                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
+                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) [ -e '{wrong}' ] && exit 3; echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
                  if [ -e '{fail}' ]; then echo 'viber_see: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
                 log = dir.path().join("exports.log").display(),
                 plain = plain.display(),
-                fail = dir.path().join("fail").display()
+                fail = dir.path().join("fail").display(),
+                wrong = dir.path().join("wrongkey").display()
             );
             let exe = dir.path().join("viber_see");
             write(&exe, &script);
@@ -693,6 +698,17 @@ mod tests {
     }
 
     #[cfg(unix)] // a shell script stands for the helper
+    #[test]
+    #[cfg(unix)] // a shell script stands for the helper
+    fn a_wrong_key_is_reported_and_leaves_nothing() {
+        let f = Fake::new();
+        write(&f.dir.path().join("wrongkey"), "");
+        let err = f.run(None, false).err().unwrap().to_string();
+        assert!(err.contains("no key opened"), "{err}");
+        let left: Vec<_> = fs::read_dir(f.cache()).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{left:?}");
+    }
+
     #[test]
     fn failed_export_leaves_no_plain_data() {
         let f = Fake::new();
