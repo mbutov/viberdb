@@ -27,6 +27,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `service` (#61).
 * `watch` follows a running Viber (new messages, edits, reactions, deletions) and `events --after
   CURSOR` gives what came since a cursor; several agents at once share one decrypted copy (#61).
+* The helper `viber_see` is now `viberdb-unsee` (it removes the SEE encryption), its sources are in
+  `unsee/`; old copies under the old name are removed from the cache.
 
 ## 0.6.0 (2026-12-22)
 

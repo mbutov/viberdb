@@ -1,8 +1,8 @@
-//! The export of the helper viber_see on a plain (unencrypted) database: plain SQLite ignores the key,
+//! The export of unsee viberdb-unsee on a plain (unencrypted) database: plain SQLite ignores the key,
 //! so the copy of tables, keys, indexes, views, triggers and header values is tested without Viber.
-//! Runs only when VIBERDB_TEST_HELPER (a built helper) and VIBERDB_TEST_VIBER_DIR (a directory laid out
+//! Runs only when VIBERDB_TEST_UNSEE (a built unsee) and VIBERDB_TEST_VIBER_DIR (a directory laid out
 //! like a Viber installation: lib/ with Qt, plugins/sqldrivers/ with the SQLite driver) are set; CI
-//! builds the helper against the Qt of the distribution (see .github/workflows/test.yml).
+//! builds unsee against the Qt of the distribution (see .github/workflows/test.yml).
 
 use std::env;
 use std::path::{Path, PathBuf};
@@ -11,20 +11,20 @@ use std::process::Command;
 use rusqlite::Connection;
 
 fn setup() -> Option<(PathBuf, PathBuf)> {
-    let helper = env::var_os("VIBERDB_TEST_HELPER").filter(|v| !v.is_empty())?;
+    let unsee = env::var_os("VIBERDB_TEST_UNSEE").filter(|v| !v.is_empty())?;
     let viber = env::var_os("VIBERDB_TEST_VIBER_DIR").filter(|v| !v.is_empty())?;
-    Some((helper.into(), viber.into()))
+    Some((unsee.into(), viber.into()))
 }
 
-fn run(helper: &Path, viber: &Path, args: &[&Path]) -> (i32, String) {
-    let r = Command::new(helper)
+fn run(unsee: &Path, viber: &Path, args: &[&Path]) -> (i32, String) {
+    let r = Command::new(unsee)
         .args(args)
         .env("VIBER_HEXKEY", "00")
         .env("QT_PLUGIN_PATH", viber.join("plugins"))
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("LD_LIBRARY_PATH", viber.join("lib"))
         .output()
-        .expect("cannot run the helper");
+        .expect("cannot run unsee");
     (r.status.code().unwrap_or(-1), String::from_utf8_lossy(&r.stderr).into_owned())
 }
 
@@ -41,8 +41,8 @@ fn pragma(con: &Connection, name: &str) -> i64 {
 
 #[test]
 fn export_keeps_the_schema_and_the_data() {
-    let Some((helper, viber)) = setup() else {
-        eprintln!("skipped: VIBERDB_TEST_HELPER and VIBERDB_TEST_VIBER_DIR are not set");
+    let Some((unsee, viber)) = setup() else {
+        eprintln!("skipped: VIBERDB_TEST_UNSEE and VIBERDB_TEST_VIBER_DIR are not set");
         return;
     };
     let d = tempfile::tempdir().unwrap();
@@ -64,10 +64,10 @@ fn export_keeps_the_schema_and_the_data() {
     .unwrap();
     drop(con);
 
-    let (rc, err) = run(&helper, &viber, &[Path::new("check"), &src]);
+    let (rc, err) = run(&unsee, &viber, &[Path::new("check"), &src]);
     assert_eq!(rc, 0, "check: {err}");
     let out = d.path().join("plain.db");
-    let (rc, err) = run(&helper, &viber, &[Path::new("export"), &src, &out]);
+    let (rc, err) = run(&unsee, &viber, &[Path::new("export"), &src, &out]);
     assert_eq!(rc, 0, "export: {err}");
     assert!(!err.contains("not copied") && !err.contains("plain columns"), "{err}");
 
@@ -105,10 +105,10 @@ fn export_keeps_the_schema_and_the_data() {
 
 #[test]
 fn not_a_database_is_exit_code_3() {
-    let Some((helper, viber)) = setup() else { return };
+    let Some((unsee, viber)) = setup() else { return };
     let d = tempfile::tempdir().unwrap();
     let src = d.path().join("viber.db");
     std::fs::write(&src, vec![0x5a; 8192]).unwrap();
-    let (rc, err) = run(&helper, &viber, &[Path::new("export"), &src, &d.path().join("plain.db")]);
+    let (rc, err) = run(&unsee, &viber, &[Path::new("export"), &src, &d.path().join("plain.db")]);
     assert_eq!(rc, 3, "{err}");
 }

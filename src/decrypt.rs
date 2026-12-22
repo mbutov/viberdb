@@ -1,4 +1,4 @@
-//! Snapshot of viber.db, key selection and export into a plain SQLite file via helper/viber_see.
+//! Snapshot of viber.db, key selection and export into a plain SQLite file via viberdb-unsee (unsee/).
 
 use std::env;
 use std::fs::{self, File};
@@ -21,16 +21,16 @@ use crate::paths::{self, show};
 use crate::platform;
 use crate::profile::{Account, Profile};
 
-/// The helper source and its build script travel inside the binary, so a local build needs no checkout.
-const SRC: &[u8] = include_bytes!("../helper/viber_see.cpp");
-const BUILD_SH: &[u8] = include_bytes!("../helper/build.sh");
-const BUILD_PS1: &[u8] = include_bytes!("../helper/build.ps1");
+/// Unsee source and its build script travel inside the binary, so a local build needs no checkout.
+const SRC: &[u8] = include_bytes!("../unsee/unsee.cpp");
+const BUILD_SH: &[u8] = include_bytes!("../unsee/build.sh");
+const BUILD_PS1: &[u8] = include_bytes!("../unsee/build.ps1");
 
 const SNAPSHOT_TRIES: u32 = 5;
-/// Exit code of viber_see when the key does not open the database.
+/// Exit code of viberdb-unsee when the key does not open the database.
 const WRONG_KEY: i32 = 3;
 
-/// The form of a decrypted copy as this program makes it, besides the helper source: raise it when what
+/// The form of a decrypted copy as this program makes it, besides the unsee source: raise it when what
 /// viberdb itself does to the copy changes (indexes and the like), so that older copies are made again.
 const COPY_FORMAT: i64 = 2;
 
@@ -52,28 +52,28 @@ pub fn sha256_file(path: &Path) -> Result<String> {
     Ok(keys::hex(&h.finalize()))
 }
 
-/// A directory name for the helper built for this Viber: the path with its separators (and the drive
+/// A directory name for unsee built for this Viber: the path with its separators (and the drive
 /// colon on Windows) replaced, so that it stays one name.
 fn bin_tag(viber_dir: &Path) -> String {
     let tag = show(viber_dir).trim_matches(['/', '\\']).replace(['/', '\\', ':'], "_");
     if tag.is_empty() { "root".into() } else { tag }
 }
 
-/// The sha256 of the helper source this program carries: a helper is used only when it was built from it.
+/// The sha256 of the unsee source this program carries: an unsee build is used only when it was built from it.
 pub fn source_sha() -> String {
     sha256_hex(SRC)
 }
 
-/// Whether the file next to `exe` (`<exe>.source-sha256`) names the helper source of this program.
+/// Whether the file next to `exe` (`<exe>.source-sha256`) names the unsee source of this program.
 fn built_from_this_source(exe: &Path) -> bool {
     exe.is_file() && fs::read_to_string(source_mark(exe)).is_ok_and(|s| s.trim() == source_sha())
 }
 
-/// viber_see built here from the embedded helper/ sources (needs g++ and Qt 6 headers).
+/// viberdb-unsee built here from the embedded unsee/ sources (needs g++ and Qt 6 headers).
 pub fn build(viber_dir: &Path) -> Result<PathBuf> {
-    let exe = local_helper(viber_dir);
+    let exe = local_unsee(viber_dir);
     let src = tempfile::Builder::new().prefix("viberdb-build-").tempdir()?;
-    fs::write(src.path().join("viber_see.cpp"), SRC)?;
+    fs::write(src.path().join("unsee.cpp"), SRC)?;
     let mut cmd = if cfg!(windows) {
         fs::write(src.path().join("build.ps1"), BUILD_PS1)?;
         let mut c = Command::new("powershell");
@@ -85,10 +85,11 @@ pub fn build(viber_dir: &Path) -> Result<PathBuf> {
         c.arg(src.path().join("build.sh"));
         c
     };
-    let r = cmd.arg(viber_dir).arg(&exe).output().map_err(|e| Error::Msg(format!("cannot build the helper: {e}")))?;
+    let r =
+        cmd.arg(viber_dir).arg(&exe).output().map_err(|e| Error::Msg(format!("cannot build viberdb-unsee: {e}")))?;
     if !r.status.success() {
         let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
-        return fail(format!("cannot build the helper:\n{}", String::from_utf8_lossy(err).trim()));
+        return fail(format!("cannot build viberdb-unsee:\n{}", String::from_utf8_lossy(err).trim()));
     }
     fs::write(source_mark(&exe), sha256_hex(SRC))?;
     Ok(exe)
@@ -99,67 +100,73 @@ fn source_mark(exe: &Path) -> PathBuf {
     exe.with_extension("source-sha256")
 }
 
-/// Where a helper built here for this Viber goes.
-fn local_helper(viber_dir: &Path) -> PathBuf {
-    paths::cache().join("bin").join(bin_tag(viber_dir)).join(format!("viber_see{}", platform::EXE))
+/// Where an unsee build built here for this Viber goes.
+fn local_unsee(viber_dir: &Path) -> PathBuf {
+    paths::cache().join("bin").join(bin_tag(viber_dir)).join(format!("viberdb-unsee{}", platform::EXE))
 }
 
-pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
+pub fn unsee(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if rebuild {
         return build(viber_dir);
     }
-    let local = local_helper(viber_dir);
+    let local = local_unsee(viber_dir);
     if built_from_this_source(&local) {
         return Ok(local);
     }
-    let installed = bundle::installed_helper();
+    let installed = bundle::installed_unsee();
     if built_from_this_source(&installed) {
         return Ok(installed);
     }
     let cache = paths::cache();
-    prune_helpers(&cache);
-    if let Some(exe) = bundle::extract_helper(&cache, &source_sha())? {
+    prune_unsee(&cache);
+    if let Some(exe) = bundle::extract_unsee(&cache, &source_sha())? {
         return Ok(exe);
     }
-    crate::note!("viberdb: no helper of this source for this platform: building it here");
+    crate::note!("viberdb: no viberdb-unsee of this source for this platform: building it here");
     build(viber_dir)
 }
 
-/// Removes from the cache the bundled helpers of other sources (left by other versions of viberdb; one
-/// that still runs extracts its own again) and the downloaded helpers of earlier versions (`prebuilt/`
-/// before 0.6.0, `release/` in 0.6.0). Helpers built here are kept: they are rebuilt in place.
-fn prune_helpers(cache: &Path) {
+/// Removes from the cache the bundled unsee builds of other sources (left by other versions of viberdb; one
+/// that still runs extracts its own again) and the downloaded unsee builds of earlier versions (`prebuilt/`
+/// before 0.6.0, `release/` in 0.6.0) and builds under the old name `viber_see` (before 0.6.1). Builds
+/// made here are kept: they are rebuilt in place.
+fn prune_unsee(cache: &Path) {
     let bin = cache.join("bin");
     for old in ["prebuilt", "release"] {
         let _ = fs::remove_dir_all(bin.join(old));
     }
+    for dir in fs::read_dir(&bin).into_iter().flatten().flatten().map(|e| e.path()) {
+        for old in ["viber_see", "viber_see.exe", "viber_see.source-sha256"] {
+            let _ = fs::remove_file(dir.join(old));
+        }
+    }
     let Ok(dirs) = fs::read_dir(bin.join("bundled")) else { return };
     for dir in dirs.flatten().map(|e| e.path()) {
-        let exe = dir.join(format!("viber_see{}", platform::EXE));
+        let exe = dir.join(format!("viberdb-unsee{}", platform::EXE));
         if dir.is_dir() && !built_from_this_source(&exe) {
             let _ = fs::remove_dir_all(&dir);
         }
     }
 }
 
-/// Where the helper would come from, without downloading or building anything (for `info`).
-pub fn helper_source(viber_dir: &Path) -> &'static str {
-    if built_from_this_source(&local_helper(viber_dir)) {
+/// Where unsee would come from, without downloading or building anything (for `info`).
+pub fn unsee_source(viber_dir: &Path) -> &'static str {
+    if built_from_this_source(&local_unsee(viber_dir)) {
         "local build"
-    } else if built_from_this_source(&bundle::installed_helper()) {
+    } else if built_from_this_source(&bundle::installed_unsee()) {
         "installed"
-    } else if !bundle::HELPER.is_empty() {
+    } else if !bundle::UNSEE.is_empty() {
         "bundled"
     } else {
         "a local build (none bundled in this binary)"
     }
 }
 
-pub fn run_helper(exe: &Path, viber_dir: &Path, args: &[&Path], hexkey: &str) -> Result<Output> {
+pub fn run_unsee(exe: &Path, viber_dir: &Path, args: &[&Path], hexkey: &str) -> Result<Output> {
     let mut cmd = Command::new(exe);
     cmd.args(args).env("VIBER_HEXKEY", hexkey);
     platform::helper_env(&mut cmd, viber_dir);
-    // SAFETY: umask is async-signal-safe; the plain copy the helper writes is owner-only from its first byte.
+    // SAFETY: umask is async-signal-safe; the plain copy unsee writes is owner-only from its first byte.
     // (On Windows the files under the user's profile are private through its ACL.)
     #[cfg(unix)]
     unsafe {
@@ -235,7 +242,7 @@ pub fn snapshot_with(
     fail(format!("{} kept changing while it was copied; try again", db_path.display()))
 }
 
-/// Exports `snap` into `part` with the first key candidate that opens it: one helper run per candidate
+/// Exports `snap` into `part` with the first key candidate that opens it: one unsee run per candidate
 /// (exit code 3 = wrong key, the next one is tried); returns the scheme of the key.
 fn export_with_key(
     exe: &Path,
@@ -250,7 +257,7 @@ fn export_with_key(
     let ts = account.timestamp_text();
     let mut tried = Vec::new();
     for (scheme, k) in keys::candidates(&profile.machine_id(), ts.as_deref(), &users, explicit) {
-        let r = run_helper(exe, viber_dir, &[Path::new("export"), snap, part], &k)?;
+        let r = run_unsee(exe, viber_dir, &[Path::new("export"), snap, part], &k)?;
         if r.status.success() {
             return Ok(scheme);
         }
@@ -336,7 +343,7 @@ pub fn decrypt(
     max_age: u64,
 ) -> Result<Decrypted> {
     let job = Job { profile, account, viber_dir, explicit_key, max_age };
-    decrypt_in(&paths::cache(), || helper(viber_dir, false), &job, out, refresh)
+    decrypt_in(&paths::cache(), || unsee(viber_dir, false), &job, out, refresh)
 }
 
 #[derive(Clone, Copy)]
@@ -349,7 +356,7 @@ pub struct Job<'a> {
     pub max_age: u64,
 }
 
-/// decrypt() with the cache directory and the helper given; tests pass a fake helper.
+/// decrypt() with the cache directory and unsee given; tests pass a fake unsee.
 pub fn decrypt_in(
     cache: &Path,
     exe: impl FnOnce() -> Result<PathBuf>,
@@ -441,7 +448,7 @@ fn cached_copy(copy: &Path, meta_path: &Path, account: &Account, max_age: u64) -
     }
     let mut meta = load_meta(meta_path)?;
     let same_source = meta.get("source").and_then(Value::as_str) == Some(&show(&account.db));
-    // a copy made by another exporter (an older helper or viberdb) is made again
+    // a copy made by another exporter (an older unsee or viberdb) is made again
     let same_exporter = meta.get("exporter").and_then(Value::as_str) == Some(&sha256_hex(SRC))
         && meta.get("format").and_then(Value::as_i64) == Some(COPY_FORMAT);
     if !same_source || !same_exporter {
@@ -506,10 +513,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn helpers_of_other_sources_are_pruned() {
+    fn unsee_builds_of_other_sources_are_pruned() {
         let d = tempfile::tempdir().unwrap();
         let bin = d.path().join("bin");
-        let name = format!("viber_see{}", platform::EXE);
+        let name = format!("viberdb-unsee{}", platform::EXE);
         let put = |dir: &Path, mark: &str| {
             fs::create_dir_all(dir).unwrap();
             fs::write(dir.join(&name), b"x").unwrap();
@@ -520,12 +527,14 @@ mod tests {
         put(&bin.join("release").join("old"), &source_sha());
         put(&bin.join("prebuilt").join("old"), "0000");
         put(&bin.join("opt_viber"), "0000");
-        prune_helpers(d.path());
+        fs::write(bin.join("opt_viber").join("viber_see"), b"x").unwrap();
+        prune_unsee(d.path());
         assert!(bin.join("bundled").join("new").is_dir());
         assert!(!bin.join("bundled").join("old").exists());
         assert!(!bin.join("release").exists());
         assert!(!bin.join("prebuilt").exists());
         assert!(bin.join("opt_viber").is_dir(), "a local build stays");
+        assert!(!bin.join("opt_viber").join("viber_see").exists(), "the old name goes");
     }
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
@@ -625,15 +634,15 @@ mod tests {
         assert_eq!(names, ["viber.db"]);
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
-    /// A profile with one account and a fake viber_see that "exports" a prepared plain database.
+    #[cfg(unix)] // a shell script stands for unsee
+    /// A profile with one account and a fake viberdb-unsee that "exports" a prepared plain database.
     struct Fake {
         dir: tempfile::TempDir,
         profile: Profile,
         account: Account,
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     impl Fake {
         fn new() -> Fake {
             let dir = tempfile::tempdir().unwrap();
@@ -653,13 +662,13 @@ mod tests {
                 .unwrap();
             let script = format!(
                 "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) [ -e '{wrong}' ] && exit 3; echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
-                 if [ -e '{fail}' ]; then echo 'viber_see: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
+                 if [ -e '{fail}' ]; then echo 'viberdb-unsee: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
                 log = dir.path().join("exports.log").display(),
                 plain = plain.display(),
                 fail = dir.path().join("fail").display(),
                 wrong = dir.path().join("wrongkey").display()
             );
-            let exe = dir.path().join("viber_see");
+            let exe = dir.path().join("viberdb-unsee");
             write(&exe, &script);
             fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
             let profile = Profile::new(Some(prof_dir.to_str().unwrap()), Some("0123"), None, None).unwrap();
@@ -683,7 +692,7 @@ mod tests {
                 explicit_key: Some("ff"),
                 max_age,
             };
-            decrypt_in(&self.cache(), || Ok(self.dir.path().join("viber_see")), &job, out, refresh)
+            decrypt_in(&self.cache(), || Ok(self.dir.path().join("viberdb-unsee")), &job, out, refresh)
         }
 
         fn exports(&self) -> usize {
@@ -691,13 +700,13 @@ mod tests {
         }
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     fn mode(p: &Path) -> u32 {
         fs::metadata(p).unwrap().permissions().mode() & 0o777
     }
 
     #[test]
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     fn a_wrong_key_is_reported_and_leaves_nothing() {
         let f = Fake::new();
         write(&f.dir.path().join("wrongkey"), "");
@@ -707,7 +716,7 @@ mod tests {
         assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{left:?}");
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     #[test]
     fn failed_export_leaves_no_plain_data() {
         let f = Fake::new();
@@ -719,7 +728,7 @@ mod tests {
         assert_eq!(fs::read_dir(&out_dir).unwrap().count(), 0);
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     #[test]
     fn cache_is_private_even_if_created_by_another_command() {
         let f = Fake::new();
@@ -731,7 +740,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     fn a_young_copy_is_reused_with_max_age() {
         let f = Fake::new();
         f.run(None, false).unwrap();
@@ -753,7 +762,7 @@ mod tests {
         assert_eq!(f.exports(), 4);
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     #[test]
     fn cache_is_reused_and_a_damaged_meta_is_redone() {
         let f = Fake::new();
@@ -762,17 +771,17 @@ mod tests {
         write(&f.cache().join("375000000001.db.json"), "{broken");
         assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
         assert_eq!(f.exports(), 2);
-        // a copy made by another exporter (older metadata without it, or another helper source) is redone
+        // a copy made by another exporter (older metadata without it, or another unsee source) is redone
         let meta_path = f.cache().join("375000000001.db.json");
         let mut meta: Value = serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
-        meta["exporter"] = json!("an older helper");
+        meta["exporter"] = json!("an older unsee");
         fs::write(&meta_path, meta.to_string()).unwrap();
         assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
         assert_eq!(f.exports(), 3);
         assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(true));
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     #[test]
     fn parallel_runs_share_one_export() {
         let f = Fake::new();
@@ -817,15 +826,15 @@ mod tests {
         assert!(check_output(&profile, d.path(), true).is_err(), "a directory");
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
+    #[cfg(unix)] // a shell script stands for unsee
     #[test]
     fn files_of_the_helper_are_private() {
         let d = tempfile::tempdir().unwrap();
         let out = d.path().join("plain.db");
-        let script = d.path().join("helper.sh");
+        let script = d.path().join("unsee.sh");
         write(&script, "#!/bin/sh\necho \"$VIBER_HEXKEY\" > \"$1\"\n");
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        let r = run_helper(&script, d.path(), &[&out], "ff").unwrap();
+        let r = run_unsee(&script, d.path(), &[&out], "ff").unwrap();
         assert!(r.status.success());
         assert_eq!(fs::read_to_string(&out).unwrap(), "ff\n");
         assert_eq!(fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);

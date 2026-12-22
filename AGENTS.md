@@ -23,10 +23,10 @@ SQLite SEE and only the driver shipped with Viber can open it.
   (`current` points to it, older versions are removed; `--force` downloads
   again; without network the existing copy is used).
   Do not download it when `/opt/viber` exists.
-* The release binary carries its helper `viber_see`; a binary built from the
-  sources builds `helper/viber_see.cpp` on first use (needs `g++` and Qt 6
+* The release binary carries `viberdb-unsee`; a binary built from the
+  sources builds `unsee/unsee.cpp` on first use (needs `g++` and Qt 6
   headers; on macOS clang and a Qt 6 SDK; on Windows MSVC and a Qt 6 SDK,
-  `helper\build.ps1`). First run decrypts `viber.db` into
+  `unsee\build.ps1`). First run decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
   or its WAL changes (`--refresh` forces a new copy; `--max-age SECONDS` or
   `VIBERDB_MAX_AGE` reuses a younger copy even after a change).
@@ -62,7 +62,7 @@ SQLite SEE and only the driver shipped with Viber can open it.
   is an SQLite database, or with `--force`); later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
-* `build-helper` - build the helper locally; a local build is used
+* `build-helper` - build viberdb-unsee locally; a local build is used
   instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
   installed; prints the directory, the version and whether it downloaded.
@@ -115,19 +115,19 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, `src/`:
 
 * `main.rs` - clap commands, text/tsv/json output of each command.
-* `bundle.rs`, `build.rs` - the files the binary carries: the helper built
+* `bundle.rs`, `build.rs` - the files the binary carries: viberdb-unsee built
   from the same source in the same release job (when the build gets
-  `VIBERDB_BUNDLE_HELPER`) and the documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
-  installation the helper goes into `<cache>/bin/bundled/<sha>/`; `install`
+  `VIBERDB_BUNDLE_UNSEE`) and the documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
+  installation viberdb-unsee goes into `<cache>/bin/bundled/<sha>/`; `install`
   writes the files into the data directory (`~/.local/share/viberdb`,
-  Windows the installation directory), `uninstall` removes it. Order of the
-  helper: a local build, the installed one, the bundled one, else a new local
-  build (announced on stderr). A helper file
-  is used only when its mark (`viber_see.source-sha256`) names the helper
+  Windows the installation directory), `uninstall` removes it. Order of
+  viberdb-unsee: a local build, the installed one, the bundled one, else a new local
+  build (announced on stderr). A viberdb-unsee file
+  is used only when its mark (`viberdb-unsee.source-sha256`) names the unsee
   source this binary carries.
 * `platform.rs` - what differs between the platforms: profile, cache and Viber
   locations, the driver, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
-  `MachineGuid` without dashes), the environment of the helper
+  `MachineGuid` without dashes), the environment of viberdb-unsee
   (`LD_LIBRARY_PATH`, `DYLD_FRAMEWORK_PATH`, `PATH`), release file names
   (`linux-x86_64`, `macos-arm64`, `windows-x86_64`).
   Unix-only code (file modes, umask, the passwd owner, `get-viber`) is under
@@ -135,9 +135,9 @@ Rust, `src/`:
 * `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
   machine-id, owner, downloads folders.
 * `keys.rs` - key candidates, see `docs/en/keys.md`.
-* `decrypt.rs` - the helper (see the order above), snapshot, key search,
-  export, cache. The binary carries `helper/viber_see.cpp`, `helper/build.sh`
-  and `helper/build.ps1`, so a local build needs no checkout.
+* `decrypt.rs` - viberdb-unsee (see the order above), snapshot, key search,
+  export, cache. The binary carries `unsee/unsee.cpp`, `unsee/build.sh`
+  and `unsee/build.ps1`, so a local build needs no checkout.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
   `Cursor` (last EventID and, 29.x, last ReactionID - both AUTOINCREMENT),
   `after()` and `recent()` for following the history.
@@ -157,25 +157,25 @@ Rust, `src/`:
 
 Helper and releases:
 
-* `helper/viber_see.cpp` - Qt program: `check` a key or `export` the whole
+* `unsee/unsee.cpp` - Qt program: `check` a key or `export` the whole
   database to a plain file (tables with their original definitions and
   data, `sqlite_sequence`, indexes, views, triggers); the key comes in
   `VIBER_HEXKEY`.
-* `helper/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
+* `unsee/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
   (`VIBERSEE_RPATH=` - without, as in the release); macOS: against a Qt SDK
   (`QT_DIR`, Qt 6.10 - the oldest among Viber 27 and 29, Qt is backward
   compatible) with an rpath to the frameworks of `Viber.app`.
-* `helper/build.ps1` - Windows: MSVC (found with vswhere) against a Qt SDK
+* `unsee/build.ps1` - Windows: MSVC (found with vswhere) against a Qt SDK
   (`QT_DIR`, Qt 6.10 for MSVC); at run time the Qt DLLs of Viber via `PATH`.
-* `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
-  `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
+* `viberdb-unsee` loads the Qt of Viber through `LD_LIBRARY_PATH` and
+  `QT_PLUGIN_PATH` set in `decrypt::run_unsee`.
 * `.github/workflows/release.yml` - one tag `X.Y.Z` without a prefix (the
-  version in `Cargo.toml`) releases everything: per platform it builds the
-  helper (Linux on the oldest supported Ubuntu against the Qt of the Viber
+  version in `Cargo.toml`) releases everything: per platform it builds
+  viberdb-unsee (Linux on the oldest supported Ubuntu against the Qt of the Viber
   package, macOS on `macos-latest` and Windows on `windows-latest` against the
   Qt 6.10 SDK from aqt), then viberdb with it inside (Linux static musl,
   Windows with the C runtime inside); the release has `viberdb-*`,
-  `SHA256SUMS` and attestations, the helper only inside viberdb. On a pull request that changes the helper, the platform code
+  `SHA256SUMS` and attestations, viberdb-unsee only inside viberdb. On a pull request that changes viberdb-unsee, the platform code
   or the workflow it only builds (the files stay as artifacts).
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`). There are no `helper-N` releases any more
@@ -184,7 +184,7 @@ Helper and releases:
 * Actions are pinned to commit SHAs with the version in a comment;
   `.github/dependabot.yml` updates them and the crates monthly.
 
-Why the helper works this way:
+Why viberdb-unsee works this way:
 
 * The plain copy is made with `ATTACH DATABASE ... AS plain KEY ''` and
   copying the tables, not with `PRAGMA hexrekey=''`: that one re-encrypts the
@@ -194,7 +194,7 @@ Why the helper works this way:
   there falls back to `CREATE TABLE AS SELECT` (data kept, keys lost, a note
   on stderr). Triggers come last, so they do not fire while copying.
 * `-DQT_NO_VERSION_TAGGING`: the Qt headers of the distribution are newer than
-  the Qt libraries inside Viber; without it the helper needs a Qt version tag
+  the Qt libraries inside Viber; without it viberdb-unsee needs a Qt version tag
   that those libraries do not have.
 
 Documentation for people is the site https://mbutov.github.io/viberdb/

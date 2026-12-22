@@ -25,7 +25,7 @@ pub fn has_driver(viber_dir: &Path) -> bool {
     platform::driver(viber_dir).is_file()
 }
 
-/// Installed Viber, else the downloaded one; the real path, so the helper is built per version.
+/// Installed Viber, else the downloaded one; the real path, so unsee is built per version.
 pub fn default_dir() -> PathBuf {
     let installed = installed();
     if has_driver(&installed) || !has_driver(&current()) {

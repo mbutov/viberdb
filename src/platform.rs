@@ -1,5 +1,5 @@
 //! What differs between the platforms: where Viber and its profile are, where the machine id
-//! comes from, how the helper finds the Qt of Viber, the names of release files.
+//! comes from, how unsee finds the Qt of Viber, the names of release files.
 
 use std::env;
 use std::fs;
@@ -119,7 +119,7 @@ pub fn machine_guid(text: &str) -> Option<String> {
     (!id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
 }
 
-/// Environment for the helper: where it finds the Qt libraries and plugins of Viber.
+/// Environment for unsee: where it finds the Qt libraries and plugins of Viber.
 pub fn helper_env(cmd: &mut Command, viber_dir: &Path) {
     cmd.env("QT_PLUGIN_PATH", viber_dir.join(os::PLUGINS)).env("QT_QPA_PLATFORM", "offscreen");
     if cfg!(windows) {
@@ -133,7 +133,7 @@ pub fn helper_env(cmd: &mut Command, viber_dir: &Path) {
         // the same frameworks the driver loads, so that one QtCore is in the process
         cmd.env("DYLD_FRAMEWORK_PATH", viber_dir.join("Contents/Frameworks"));
     } else {
-        let lib = viber_dir.join("lib").to_string_lossy().into_owned(); // the released helper has no rpath
+        let lib = viber_dir.join("lib").to_string_lossy().into_owned(); // the released unsee has no rpath
         let ld = match env::var("LD_LIBRARY_PATH") {
             Ok(old) if !old.is_empty() => format!("{lib}:{old}"),
             _ => lib,

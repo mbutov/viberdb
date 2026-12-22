@@ -1,5 +1,5 @@
 //! Prepares the files the binary carries (see src/bundle.rs):
-//! * the helper viber_see, when VIBERDB_BUNDLE_HELPER names a file (the release workflow builds it from
+//! * unsee viberdb-unsee, when VIBERDB_BUNDLE_UNSEE names a file (the release workflow builds it from
 //!   the same source just before); otherwise nothing;
 //! * llms-full.txt: the English pages of the documentation site in one file.
 
@@ -13,14 +13,14 @@ const PAGES: [&str; 4] = ["index", "changes", "keys", "schema"];
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
 
-    println!("cargo:rerun-if-env-changed=VIBERDB_BUNDLE_HELPER");
-    let helper = out.join("bundled_helper");
-    match env::var_os("VIBERDB_BUNDLE_HELPER").filter(|p| !p.is_empty()) {
+    println!("cargo:rerun-if-env-changed=VIBERDB_BUNDLE_UNSEE");
+    let unsee = out.join("bundled_unsee");
+    match env::var_os("VIBERDB_BUNDLE_UNSEE").filter(|p| !p.is_empty()) {
         Some(p) => {
             println!("cargo:rerun-if-changed={}", PathBuf::from(&p).display());
-            fs::copy(&p, &helper).expect("VIBERDB_BUNDLE_HELPER: cannot read the helper");
+            fs::copy(&p, &unsee).expect("VIBERDB_BUNDLE_UNSEE: cannot read unsee");
         }
-        None => fs::write(&helper, []).expect("OUT_DIR"),
+        None => fs::write(&unsee, []).expect("OUT_DIR"),
     }
 
     let mut full = String::new();

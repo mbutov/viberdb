@@ -17,9 +17,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
-      # the export of the helper on a plain database (tests/export.rs): built against the Qt of Ubuntu,
+      # the export of viberdb-unsee on a plain database (tests/export.rs): built against the Qt of Ubuntu,
       # laid out like a Viber installation
-      - name: helper against the system Qt
+      - name: viberdb-unsee against the system Qt
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends qt6-base-dev libqt6sql6-sqlite
@@ -28,8 +28,8 @@ jobs:
           mkdir -p "$v/lib" "$v/plugins/sqldrivers"
           ln -s "$lib/libQt6Core.so.6" "$lib/libQt6Sql.so.6" "$v/lib/"
           ln -s "$lib/qt6/plugins/sqldrivers/libqsqlite.so" "$v/plugins/sqldrivers/"
-          bash helper/build.sh "$v" "$RUNNER_TEMP/viber_see"
-          echo "VIBERDB_TEST_HELPER=$RUNNER_TEMP/viber_see" >> "$GITHUB_ENV"
+          bash unsee/build.sh "$v" "$RUNNER_TEMP/viberdb-unsee"
+          echo "VIBERDB_TEST_UNSEE=$RUNNER_TEMP/viberdb-unsee" >> "$GITHUB_ENV"
           echo "VIBERDB_TEST_VIBER_DIR=$v" >> "$GITHUB_ENV"
       - run: cargo test --locked
 
