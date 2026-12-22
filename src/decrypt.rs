@@ -50,7 +50,8 @@ pub fn decrypt_in(
     let cache = Cache::new(cache_dir, &account.id);
     let report = cache::sync(&cache, &Source { db: &account.db, key: &key, scheme: key_scheme }, refresh)?;
     if report.sync == Sync::Stale {
-        crate::note!("viberdb: Viber kept writing; the data may lag behind (cache of {})", report.synced);
+        let why = report.lag.map_or("the cache was not synced", |l| l.warning());
+        crate::note!("viberdb: {why}; the data may lag behind (cache of {})", report.synced);
     }
     Ok(Decrypted { cache, key_scheme, report })
 }

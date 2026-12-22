@@ -454,3 +454,21 @@ fn removed_options_and_commands_are_errors_with_code_1() {
     let (rc, out, _) = v.run(&["--help"]);
     assert_eq!((rc, out.contains("Usage:")), (0, true));
 }
+
+#[test]
+fn decrypt_removes_copies_of_killed_runs() {
+    use std::time::{Duration, SystemTime};
+    let v = Viber::new(true);
+    let old = v.dir.path().join(".viberdb-killed.part");
+    let young = v.dir.path().join(".viberdb-running.part");
+    for p in [&old, &young] {
+        fs::write(p, "half a history").unwrap();
+    }
+    let f = fs::File::options().write(true).open(&old).unwrap();
+    f.set_modified(SystemTime::now() - Duration::from_secs(2 * 3600)).unwrap();
+    drop(f);
+    let out_db = v.dir.path().join("history.db");
+    assert_eq!(v.run(&["decrypt", "-o", out_db.to_str().unwrap()]).0, 0);
+    assert!(!old.exists(), "older than an hour: a killed run");
+    assert!(young.exists(), "maybe another run that is still writing");
+}

@@ -31,8 +31,13 @@ use crate::see::{Key, Layout, SQLITE_MAGIC};
 pub const FORMAT: i64 = 3;
 /// A sync that would keep more changed pages than this in memory builds the cache anew instead.
 const MAX_CHANGED_BYTES: usize = 64 << 20;
-/// How long a sync waits for readers of the cache to finish.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a sync waits for readers of the cache to finish; then the previous cache answers.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+/// The size and mtime of the live files are trusted to mean "no change" only for files changed this long
+/// before the state was taken ("racy git"): a write within one tick of a coarse clock keeps the mtime.
+const RACY_SECONDS: i64 = 2;
+/// Temporary files of `decrypt -o` left by a killed run are removed when they are older than this.
+const OLD_PART: Duration = Duration::from_secs(3600);
 
 /// The files of the cache of one account.
 #[derive(Clone, Debug)]
@@ -139,8 +144,30 @@ pub enum Sync {
     Fresh,
     /// nothing had changed
     Current,
-    /// the live files kept changing: the cache is that of the last sync, the data may lag behind
+    /// the cache is that of the last sync, the data may lag behind (why: SyncReport::lag)
     Stale,
+}
+
+/// Why a sync answered with the previous cache.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Lag {
+    /// the live files changed during every read
+    KeptChanging,
+    /// another viberdb kept reading the cache longer than a sync waits
+    CacheBusy,
+    /// a new cache could not replace the old one: another viberdb has it open (Windows)
+    CacheInUse,
+}
+
+impl Lag {
+    /// The warning for stderr.
+    pub fn warning(self) -> &'static str {
+        match self {
+            Lag::KeptChanging => "Viber kept writing",
+            Lag::CacheBusy => "another viberdb kept reading the cache",
+            Lag::CacheInUse => "another viberdb has the cache open, it was not replaced",
+        }
+    }
 }
 
 impl Sync {
@@ -173,11 +200,24 @@ pub struct SyncReport {
     pub attempts: u32,
     /// local time of the last sync that saw the live files (now unless stale)
     pub synced: String,
+    /// why the previous cache answered (Sync::Stale)
+    pub lag: Option<Lag>,
 }
 
 impl SyncReport {
     fn new(sync: Sync, pages: u32, synced: String) -> SyncReport {
-        SyncReport { sync, rebuilt: false, pages, rewritten: 0, added: 0, cut: 0, wal_frames: 0, attempts: 0, synced }
+        SyncReport {
+            sync,
+            rebuilt: false,
+            pages,
+            rewritten: 0,
+            added: 0,
+            cut: 0,
+            wal_frames: 0,
+            attempts: 0,
+            synced,
+            lag: None,
+        }
     }
 }
 
@@ -189,6 +229,9 @@ pub fn sync(cache: &Cache, src: &Source<'_>, refresh: bool) -> Result<SyncReport
     sync_with(cache, src, refresh, &mut Hooks::default())
 }
 
+/// Puts a rebuilt cache (a finished temporary file) in place of the old one.
+type Rename<'a> = Box<dyn FnMut(tempfile::TempPath, &Path) -> Result<()> + 'a>;
+
 /// Points where the tests step in.
 struct Hooks<'a> {
     /// the pause between reads of the live files
@@ -197,23 +240,34 @@ struct Hooks<'a> {
     read: Box<dyn FnMut() + 'a>,
     /// after a page was written into the cache (a test reads the cache there, or fails the sync)
     written: Box<dyn FnMut(u32) -> Result<()> + 'a>,
+    /// how long a sync waits for the readers of the cache
+    busy: Duration,
+    /// puts a rebuilt cache in place of the old one
+    rename: Rename<'a>,
 }
 
 impl Default for Hooks<'_> {
     fn default() -> Self {
-        Hooks { pause: Box::new(sleep), read: Box::new(|| {}), written: Box::new(|_| Ok(())) }
+        Hooks {
+            pause: Box::new(sleep),
+            read: Box::new(|| {}),
+            written: Box::new(|_| Ok(())),
+            busy: BUSY_TIMEOUT,
+            rename: Box::new(persist),
+        }
     }
 }
 
 fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &mut Hooks<'_>) -> Result<SyncReport> {
     paths::create_private_dir(&cache.dir).at(&cache.dir)?;
     let _lock = lock_account(cache)?;
+    remove_leftovers(cache);
     let meta = match cache.load_meta().filter(|m| usable(cache, m, src)) {
         Some(m) if !refresh => m,
         old => return rebuild(cache, src, old.as_ref(), hooks),
     };
 
-    if State::of(src.db) == meta.state {
+    if unchanged_since(&meta, &State::of(src.db)) {
         return Ok(SyncReport::new(Sync::Current, cache_pages(cache, &meta)?, now().0));
     }
     let planned = live::read_consistent(src.db, &mut *hooks.pause, |snap| {
@@ -222,7 +276,7 @@ fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &mut Hooks<'
         plan
     })?;
     let Some(Consistent { value: plan, state, attempts }) = planned else {
-        return Ok(stale(cache, &meta));
+        return Ok(stale(cache, &meta, Lag::KeptChanging));
     };
     let Some(plan) = plan else { return rebuild(cache, src, Some(&meta), hooks) };
     let mut report = SyncReport::new(Sync::Current, plan.pages, now().0);
@@ -236,11 +290,18 @@ fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &mut Hooks<'
     report.added = plan.pages.saturating_sub(plan.old_pages);
     report.cut = plan.old_pages.saturating_sub(plan.pages);
     let mut meta = meta;
-    meta.syncing = true;
-    meta.save(cache)?;
-    write_changes(cache, &meta.layout(), &plan, &mut *hooks.written)?;
+    if !write_changes(cache, &mut meta, &plan, hooks.busy, &mut *hooks.written)? {
+        return Ok(stale(cache, &meta, Lag::CacheBusy));
+    }
     report.synced = finish(cache, meta, src, state)?;
     Ok(report)
+}
+
+/// The live files are as the metadata recorded them, and that state can be trusted: every file was last
+/// changed well before the state was taken, so a later write would have changed its mtime.
+fn unchanged_since(meta: &Meta, now: &State) -> bool {
+    let limit = (meta.synced_unix - RACY_SECONDS).saturating_mul(1_000_000_000);
+    *now == meta.state && [now.db, now.wal].iter().flatten().all(|s| s.mtime_ns < limit)
 }
 
 /// The metadata describes a cache of this format and source, finished, and the cache file has its layout.
@@ -261,9 +322,12 @@ fn cache_pages(cache: &Cache, meta: &Meta) -> Result<u32> {
     Ok(u32::try_from(len / meta.page_size as u64).unwrap_or(u32::MAX))
 }
 
-fn stale(cache: &Cache, meta: &Meta) -> SyncReport {
+fn stale(cache: &Cache, meta: &Meta, lag: Lag) -> SyncReport {
     let mut report = SyncReport::new(Sync::Stale, cache_pages(cache, meta).unwrap_or(0), meta.synced.clone());
-    report.attempts = live::TRIES;
+    report.lag = Some(lag);
+    if lag == Lag::KeptChanging {
+        report.attempts = live::TRIES;
+    }
     report
 }
 
@@ -291,19 +355,27 @@ fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option
     let old_pages = u32::try_from(len / layout.page_size as u64).unwrap_or(u32::MAX);
     let ours = live::read_nonces(&file, layout, old_pages).at(&cache.db)?;
     let theirs = snap.nonces()?;
-    let changed: Vec<u32> =
-        (1..=snap.pages()).filter(|&p| ours.get(p as usize - 1) != theirs.get(p as usize - 1)).collect();
+    // the lock-byte page is never written (on Windows its bytes carry the locks of SQLite)
+    let changed: Vec<u32> = (1..=snap.pages())
+        .filter(|&p| p != layout.lock_page() && ours.get(p as usize - 1) != theirs.get(p as usize - 1))
+        .collect();
     if changed.len().saturating_mul(layout.page_size) > MAX_CHANGED_BYTES {
         return Ok(None);
     }
     let mut changes = Vec::with_capacity(changed.len());
     for pgno in changed {
-        let mut page = vec![0u8; layout.page_size];
-        snap.page(pgno, &mut page)?;
-        key.decrypt_page(pgno, &mut page, layout)?;
-        changes.push((pgno, page));
+        changes.push((pgno, read_page(snap, key, pgno)?));
     }
     Ok(Some(Plan { changes, pages: snap.pages(), old_pages, wal_frames: snap.wal_frames() }))
+}
+
+/// Page `pgno` of the snapshot decrypted; a page without data stays zeros.
+fn read_page(snap: &Snapshot, key: &Key, pgno: u32) -> Result<Vec<u8>> {
+    let mut page = vec![0u8; snap.layout().page_size];
+    if snap.page(pgno, &mut page)? {
+        key.decrypt_page(pgno, &mut page, snap.layout())?;
+    }
+    Ok(page)
 }
 
 fn check_key(snap: &Snapshot, key: &Key) -> Result<()> {
@@ -316,20 +388,28 @@ fn check_key(snap: &Snapshot, key: &Key) -> Result<()> {
 }
 
 /// Writes the planned pages into the cache in place under an exclusive SQLite lock, then the header.
+/// `syncing` goes into the metadata only once the lock is held. False: the readers of the cache did not
+/// let go within `busy`; nothing was written.
 fn write_changes(
     cache: &Cache,
-    layout: &Layout,
+    meta: &mut Meta,
     plan: &Plan,
+    busy: Duration,
     written: &mut dyn FnMut(u32) -> Result<()>,
-) -> Result<()> {
-    let ps = layout.page_size as u64;
+) -> Result<bool> {
+    let ps = meta.page_size as u64;
     // Opened before the SQLite connection and closed after it: closing a descriptor of a file drops all
     // POSIX locks of the process on it, so the lock of the connection must not outlive this one.
     let file = File::options().read(true).write(true).open(&cache.db).at(&cache.db)?;
     let con = Connection::open_with_flags(&cache.db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    con.busy_timeout(BUSY_TIMEOUT)?;
+    con.busy_timeout(busy)?;
     // readers wait for the end of the sync; the connection itself writes nothing (no journal either)
-    con.execute_batch("BEGIN EXCLUSIVE")?;
+    match con.execute_batch("BEGIN EXCLUSIVE") {
+        Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::DatabaseBusy => return Ok(false),
+        other => other?,
+    }
+    meta.syncing = true;
+    meta.save(cache)?;
     let counter = read_counter(&file).at(&cache.db)?.wrapping_add(1);
     for (pgno, page) in &plan.changes {
         let mut page = page.clone();
@@ -348,7 +428,7 @@ fn write_changes(
     con.execute_batch("COMMIT")?;
     drop(con);
     drop(file);
-    Ok(())
+    Ok(true)
 }
 
 /// Page 1 of the cache: rollback journal instead of WAL (bytes 18-19), the change counter (24-27) and the
@@ -376,7 +456,6 @@ fn write_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
 /// Builds the cache from scratch into a new file that replaces it. When the live files keep changing,
 /// the old cache (if `old` describes a usable one) answers, stale.
 fn rebuild(cache: &Cache, src: &Source<'_>, old: Option<&Meta>, hooks: &mut Hooks<'_>) -> Result<SyncReport> {
-    remove_leftovers(cache);
     let counter = File::open(&cache.db).and_then(|f| read_counter(&f)).map_or(1, |c| c.wrapping_add(1));
     let built = live::read_consistent(src.db, &mut *hooks.pause, |snap| {
         let part = build(cache, snap, src.key, counter);
@@ -385,7 +464,7 @@ fn rebuild(cache: &Cache, src: &Source<'_>, old: Option<&Meta>, hooks: &mut Hook
     })?;
     let Some(Consistent { value: (part, layout, pages, wal_frames), state, attempts }) = built else {
         return match old {
-            Some(m) => Ok(stale(cache, m)),
+            Some(m) => Ok(stale(cache, m, Lag::KeptChanging)),
             None => fail(format!("{} kept changing while it was read; try again", show(src.db))),
         };
     };
@@ -406,7 +485,19 @@ fn rebuild(cache: &Cache, src: &Source<'_>, old: Option<&Meta>, hooks: &mut Hook
     for suffix in ["-journal", "-wal", "-shm"] {
         remove_if_there(&with_suffix(&cache.db, suffix))?;
     }
-    persist(part, &cache.db)?;
+    if let Err(e) = (hooks.rename)(part, &cache.db) {
+        // the new copy went with its temporary file; the old one stays as it was
+        return match old {
+            Some(m) => {
+                m.save(cache)?;
+                Ok(stale(cache, m, Lag::CacheInUse))
+            }
+            None => {
+                let _ = fs::remove_file(&cache.meta);
+                Err(e)
+            }
+        };
+    }
     let mut report = SyncReport::new(Sync::Fresh, pages, meta.synced.clone());
     report.rebuilt = true;
     report.added = pages;
@@ -426,8 +517,10 @@ fn build(cache: &Cache, snap: &Snapshot, key: &Key, counter: u32) -> Result<(tem
     let mut out = BufWriter::with_capacity(1 << 20, tmp.as_file());
     let mut page = vec![0u8; layout.page_size];
     for pgno in 1..=snap.pages() {
-        snap.page(pgno, &mut page)?;
-        key.decrypt_page(pgno, &mut page, layout)?;
+        // pages without data (the lock-byte page, a hole) stay zeros
+        if snap.page(pgno, &mut page)? {
+            key.decrypt_page(pgno, &mut page, layout)?;
+        }
         if pgno == 1 {
             patch_header(&mut page, counter, snap.pages());
         }
@@ -475,15 +568,31 @@ fn finish(cache: &Cache, mut meta: Meta, src: &Source<'_>, state: State) -> Resu
 
 /// `decrypt -o`: the cache copied into `out` through a new file next to it (0600 from the first byte),
 /// renamed over `out` when complete. Under the lock of the account, so no sync changes the cache meanwhile.
+/// An interruption (Ctrl+C) deletes the temporary file; ones left by a killed run are removed after an hour.
 pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     let _lock = lock_account(cache)?;
     let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    remove_old_parts(dir);
     let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
+    let _interrupt = crate::interrupt::RemoveOnInterrupt::new(part.path());
     paths::chmod(part.path(), 0o600).at(part.path())?;
     let mut from = File::open(&cache.db).at(&cache.db)?;
     io::copy(&mut from, part.as_file_mut()).at(part.path())?;
     part.as_file().sync_all().at(part.path())?;
     persist(part.into_temp_path(), out)
+}
+
+/// `.viberdb-*.part` files in `dir` older than OLD_PART: copies of `decrypt -o` that were killed.
+fn remove_old_parts(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok());
+        if name.starts_with(".viberdb-") && name.ends_with(".part") && old.is_some_and(|age| age > OLD_PART) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
 }
 
 /// An exclusive lock on `<cache>/<phone>.lock`, held while the returned file is open.
@@ -639,7 +748,7 @@ mod tests {
             assert_eq!((meta.format, meta.page_size, meta.syncing), (FORMAT, page_size as usize, false));
             assert_eq!((meta.source, meta.key_scheme), (show(&f.live), "machine-id".to_string()));
             assert_eq!(meta.state, State::of(&f.live));
-            assert_eq!(f.sync().sync, Sync::Current, "nothing changed: not even read");
+            assert_eq!(f.sync().sync, Sync::Current, "nothing changed");
         }
     }
 
@@ -841,6 +950,106 @@ mod tests {
         fs::write(&part, b"half a history").unwrap();
         f.sync();
         assert!(!part.exists());
+        // also before a sync that writes nothing
+        fs::write(&part, b"half a history").unwrap();
+        assert_eq!(f.sync().sync, Sync::Current);
+        assert!(!part.exists());
+    }
+
+    #[test]
+    fn the_lock_byte_page_is_never_written() {
+        // the lock-byte page moved to page 50 (only in this thread): it is read as zeros, never decrypted,
+        // and stays zeros in the cache
+        crate::see::TEST_PENDING_BYTE.with(|c| c.set(49 * 512));
+        let mut f = fixture(512);
+        let lock = Layout { page_size: 512, reserve: 12 }.lock_page();
+        let page_of =
+            |db: &Path, pgno: u32| fs::read(db).unwrap()[(pgno as usize - 1) * 512..pgno as usize * 512].to_vec();
+        let r = f.sync();
+        assert!(r.rebuilt && r.pages > lock, "{r:?}");
+        assert!(page_of(&f.cache.db, lock).iter().all(|&b| b == 0));
+        f.viber_writes(&["UPDATE t SET v = 'changed everywhere'"]);
+        let r = f.sync();
+        assert!(!r.rebuilt && r.rewritten > 10, "{r:?}");
+        assert!(page_of(&f.cache.db, lock).iter().all(|&b| b == 0));
+        assert_ne!(page_of(&f.cache.db, lock + 1), vec![0u8; 512]);
+        crate::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
+    }
+
+    #[test]
+    fn a_long_reader_makes_a_stale_answer_not_a_broken_cache() {
+        let mut f = fixture(4096);
+        f.sync();
+        let before = (fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap());
+        f.viber_writes(&["UPDATE t SET v = 'x' WHERE id < 50"]);
+        let reader = Connection::open_with_flags(&f.cache.db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        reader.execute_batch("BEGIN").unwrap();
+        let n: i64 = reader.query_row("SELECT count(*) FROM t", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 300);
+        let mut hooks = quiet();
+        hooks.busy = Duration::from_millis(50);
+        let r = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap();
+        assert_eq!((r.sync, r.lag), (Sync::Stale, Some(Lag::CacheBusy)));
+        assert_eq!((fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap()), before, "not marked syncing");
+        reader.execute_batch("COMMIT").unwrap();
+        drop(reader);
+        assert_eq!(f.sync().sync, Sync::Fresh);
+        f.check();
+    }
+
+    #[test]
+    fn a_cache_that_cannot_be_replaced_stays() {
+        let f = fixture(4096);
+        let in_use = |_: tempfile::TempPath, _: &Path| -> Result<()> { fail("the cache is open elsewhere") };
+        // without a previous cache: the error
+        let mut hooks = quiet();
+        hooks.rename = Box::new(in_use);
+        let err = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap_err();
+        assert_eq!(err.to_string(), "the cache is open elsewhere");
+        assert!(f.cache.load_meta().is_none());
+        // with one: it answers, as it was
+        f.sync();
+        let before = (fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap());
+        let mut hooks = quiet();
+        hooks.rename = Box::new(in_use);
+        let r = sync_with(&f.cache, &f.src(), true, &mut hooks).unwrap();
+        assert_eq!((r.sync, r.lag), (Sync::Stale, Some(Lag::CacheInUse)));
+        assert_eq!((fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap()), before);
+        let left: Vec<_> = fs::read_dir(&f.cache.dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{left:?}");
+    }
+
+    #[test]
+    fn size_and_mtime_are_trusted_only_for_files_changed_long_before() {
+        let meta_state = State { db: Some(live::Stamp { len: 4096, mtime_ns: 1_000_000_000_000 }), ..State::default() };
+        let meta = |synced_unix| Meta {
+            format: FORMAT,
+            source: String::new(),
+            state: meta_state.clone(),
+            key_scheme: String::new(),
+            page_size: 4096,
+            reserve: 12,
+            synced: String::new(),
+            synced_unix,
+            syncing: false,
+        };
+        assert!(unchanged_since(&meta(1_000 + 10), &meta_state), "changed 10 s before the sync");
+        assert!(!unchanged_since(&meta(1_000 + 1), &meta_state), "within the racy window");
+        let mut other = meta_state.clone();
+        other.wal = Some(live::Stamp { len: 32, mtime_ns: 0 });
+        assert!(!unchanged_since(&meta(2_000), &other));
+
+        // a live file changed just before the sync: the next sync compares the nonces (reads), an older
+        // one is trusted without reading
+        let f = fixture(4096);
+        f.sync();
+        assert_eq!(f.sync().attempts, 1, "read again: the file is too recent to trust its mtime");
+        set_mtime(&f.live, 1_000);
+        f.sync(); // the state with the old mtime goes into the metadata only with a write
+        let mut m = f.cache.load_meta().unwrap();
+        m.state = State::of(&f.live);
+        m.save(&f.cache).unwrap();
+        assert_eq!(f.sync().attempts, 0, "trusted: nothing read");
     }
 
     #[cfg(unix)]

@@ -6,6 +6,7 @@ mod data;
 mod db;
 mod decrypt;
 mod error;
+mod interrupt;
 mod keys;
 mod live;
 mod net;

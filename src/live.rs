@@ -1,9 +1,10 @@
 //! The live database of an account: viber.db and viber.db-wal read as bytes, never opened with SQLite and
 //! never locked (constitution, I; spec FR-002), in a consistent state (research R5): the size and mtime of
-//! both files are taken before and after a read, and a read during which they changed is repeated.
+//! both files are taken before and after a read, the header of the WAL and the frame after its last valid
+//! one are looked at again after it, and a read during which anything changed is repeated.
 
 use std::fs::{self, File};
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -16,8 +17,6 @@ use crate::wal::Wal;
 
 /// Reads of the live files before giving up (the caller then answers from the cache it has).
 pub const TRIES: u32 = 5;
-/// Pages read from the database file at once when collecting nonces.
-const CHUNK_PAGES: usize = 256;
 
 pub fn wal_path(db: &Path) -> PathBuf {
     let mut s = db.as_os_str().to_owned();
@@ -139,31 +138,35 @@ impl Snapshot {
         self.wal.page(pgno).is_some()
     }
 
-    /// Reads the current version of page `pgno` (encrypted) into `buf` (page_size bytes).
-    pub fn page(&self, pgno: u32, buf: &mut [u8]) -> Result<()> {
+    /// Reads the current version of page `pgno` (encrypted) into `buf` (page_size bytes). False: the page
+    /// holds no data and `buf` is zeros - the lock-byte page, or a page past the end of the file that the
+    /// WAL does not have (SQLite reads zeros there too). Such a page is not decrypted.
+    pub fn page(&self, pgno: u32, buf: &mut [u8]) -> Result<bool> {
         if pgno == 0 || pgno > self.pages {
             return fail(format!("{}: page {pgno}: beyond the end of the database", show(&self.path)));
         }
+        if pgno == self.layout.lock_page() {
+            buf.fill(0);
+            return Ok(false);
+        }
         if let Some(p) = self.wal.page(pgno) {
             buf.copy_from_slice(p);
-            return Ok(());
+            return Ok(true);
         }
         if pgno > self.file_pages {
-            return fail(format!("{}: page {pgno}: beyond the end of the file and not in the WAL", show(&self.path)));
+            buf.fill(0);
+            return Ok(false);
         }
         let off = u64::from(pgno - 1) * self.layout.page_size as u64;
-        read_at(&self.file, buf, off).at(&self.path)
+        read_at(&self.file, buf, off).at(&self.path)?;
+        Ok(true)
     }
 
-    /// The nonces of pages 1..=pages() in their current versions.
+    /// The nonces of pages 1..=pages() in their current versions; zeros for pages without data.
     pub fn nonces(&self) -> Result<Vec<Nonce>> {
         let from_file = self.pages.min(self.file_pages);
         let mut out = read_nonces(&self.file, self.layout, from_file).at(&self.path)?;
-        let mut buf = vec![0u8; self.layout.page_size];
-        for pgno in from_file + 1..=self.pages {
-            self.page(pgno, &mut buf)?; // only the WAL has pages past the file
-            out.push(self.layout.nonce(&buf));
-        }
+        out.resize(self.pages as usize, [0; NONCE_LEN]);
         for (i, n) in out.iter_mut().enumerate() {
             if let Some(p) = self.wal.page(i as u32 + 1) {
                 *n = self.layout.nonce(p);
@@ -171,32 +174,52 @@ impl Snapshot {
         }
         Ok(out)
     }
+
+    /// The WAL this snapshot read is still the one on disk (wal::Wal::still_on_disk).
+    fn wal_unchanged(&self) -> bool {
+        self.wal.still_on_disk(&wal_path(&self.path))
+    }
 }
 
-/// The nonces of the first `pages` pages of a database file of `layout` (an encrypted one or the cache).
+/// The nonces of the first `pages` pages of a database file of `layout` (an encrypted one or the cache):
+/// only the 12 bytes of each reserve are read; the lock-byte page is not read and has zeros.
 pub fn read_nonces(file: &File, layout: Layout, pages: u32) -> io::Result<Vec<Nonce>> {
-    let ps = layout.page_size;
-    let at = layout.usable();
-    let mut out = Vec::with_capacity(pages as usize);
-    let mut buf = vec![0u8; ps * CHUNK_PAGES];
-    let mut done = 0usize;
-    while done < pages as usize {
-        let n = (pages as usize - done).min(CHUNK_PAGES);
-        read_at(file, &mut buf[..n * ps], (done * ps) as u64)?;
-        for page in buf[..n * ps].chunks_exact(ps) {
-            let mut nonce = [0u8; NONCE_LEN];
-            nonce.copy_from_slice(&page[at..at + NONCE_LEN]);
-            out.push(nonce);
+    let ps = layout.page_size as u64;
+    let lock = layout.lock_page();
+    let mut out = vec![[0u8; NONCE_LEN]; pages as usize];
+    for (i, nonce) in out.iter_mut().enumerate() {
+        let pgno = i as u32 + 1;
+        if pgno != lock {
+            read_at(file, nonce, i as u64 * ps + layout.usable() as u64)?;
         }
-        done += n;
     }
     Ok(out)
 }
 
+/// Reads exactly `buf.len()` bytes at `offset`, without moving a shared file position.
 pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
-    let mut f = file;
-    f.seek(SeekFrom::Start(offset))?;
-    f.read_exact(buf)
+    let mut done = 0;
+    while done < buf.len() {
+        match read_at_most(file, &mut buf[done..], offset + done as u64)? {
+            0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
+            n => done += n,
+        }
+    }
+    Ok(())
+}
+
+/// One positioned read at `offset`; 0 at the end of the file.
+pub fn read_at_most(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt;
+        file.read_at(buf, offset)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::FileExt;
+        file.seek_read(buf, offset)
+    }
 }
 
 /// What a consistent read gave, with the state of the files it saw.
@@ -217,9 +240,12 @@ pub fn read_consistent<T>(
 ) -> Result<Option<Consistent<T>>> {
     for attempt in 1..=TRIES {
         let before = State::of(db);
-        let result = Snapshot::open(db).and_then(|s| read(&s));
-        let after = State::of(db);
-        if before == after {
+        let (result, wal_same) = match Snapshot::open(db) {
+            Ok(snap) => (read(&snap), snap.wal_unchanged()),
+            Err(e) => (Err(e), true),
+        };
+        // size and mtime miss a write within one tick of a coarse clock: the WAL is checked by content too
+        if before == State::of(db) && wal_same {
             return result.map(|value| Some(Consistent { value, state: before, attempts: attempt }));
         }
         if attempt < TRIES {
@@ -303,6 +329,59 @@ mod tests {
         let snap = Snapshot::open(&path).unwrap();
         assert_eq!((snap.pages(), snap.nonces().unwrap().len()), (2, 2));
         assert!(snap.page(3, &mut [0u8; 512]).unwrap_err().to_string().contains("page 3: beyond the end"));
+    }
+
+    #[test]
+    fn pages_without_data_are_zeros() {
+        // the lock-byte page moved to page 3 (only in this thread); the WAL grows the database to 7 pages
+        crate::see::TEST_PENDING_BYTE.with(|c| c.set(2 * 512));
+        let dir = tempfile::tempdir().unwrap();
+        let mut w = WalWriter::new(512, (3, 4), false);
+        w.encrypted_frame(7, &plain_page(7, 70), 7);
+        let path = sample::write_live(dir.path(), &encrypted(5), Some(&w.bytes()));
+        let snap = Snapshot::open(&path).unwrap();
+        let mut buf = vec![1u8; 512];
+        assert!(!snap.page(3, &mut buf).unwrap(), "the lock-byte page");
+        assert!(buf.iter().all(|&b| b == 0));
+        assert!(!snap.page(6, &mut buf).unwrap(), "past the end of the file, not in the WAL");
+        assert!(buf.iter().all(|&b| b == 0));
+        assert!(snap.page(7, &mut buf).unwrap() && snap.page(4, &mut buf).unwrap());
+        let nonces = snap.nonces().unwrap();
+        assert_eq!((nonces.len(), nonces[2], nonces[5]), (7, [0; 12], [0; 12]));
+        assert_ne!(nonces[3], [0; 12]);
+        crate::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
+    }
+
+    #[test]
+    fn a_wal_rewritten_within_one_tick_is_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        // a new generation of the WAL over a longer old one
+        let mut old = WalWriter::new(512, (1, 2), false);
+        for pgno in 1..=3 {
+            old.encrypted_frame(pgno, &plain_page(pgno, 9), if pgno == 3 { 3 } else { 0 });
+        }
+        let mut w = WalWriter::new(512, (2, 5), false);
+        w.encrypted_frame(2, &plain_page(2, 20), 3);
+        let mut data = old.bytes();
+        data[..w.bytes().len()].copy_from_slice(&w.bytes());
+        let path = sample::write_live(dir.path(), &encrypted(3), Some(&data));
+        let wal = wal_path(&path);
+        let mtime = fs::metadata(&wal).unwrap().modified().unwrap();
+        let mut calls = 0;
+        let got = read_consistent(&path, &mut no_pause(), |snap| {
+            calls += 1;
+            if calls == 1 {
+                // Viber commits one more frame over the old ones: same size, same mtime (a coarse clock)
+                w.encrypted_frame(3, &plain_page(3, 30), 3);
+                data[..w.bytes().len()].copy_from_slice(&w.bytes());
+                fs::write(&wal, &data).unwrap();
+                File::options().write(true).open(&wal).unwrap().set_modified(mtime).unwrap();
+            }
+            Ok(decrypted(snap, 3))
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!((got.attempts, got.value), (2, 30));
     }
 
     #[test]
