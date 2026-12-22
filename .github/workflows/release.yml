@@ -1,11 +1,7 @@
-# One tag X.Y.Z releases everything: for every platform (static x86_64 Linux, Apple Silicon macOS, x86_64
-# Windows) the job builds viberdb-unsee first and then viberdb with it inside; the release carries
-# the viberdb files, SHA256SUMS and build provenance attestations (viberdb-unsee is published only inside
-# viberdb). viberdb is run as downloaded or installed with `viberdb install`; `viberdb upgrade` finds the
-# file of its platform; a viberdb built from the sources builds viberdb-unsee itself.
-# viberdb-unsee: Linux against the Qt of the Viber package (downloaded from the Viber CDN only to link
-# against, not published), macOS and Windows against the Qt SDK of the oldest Qt among the supported
-# Viber versions (Viber 27 ships Qt 6.10, Viber 29 Qt 6.11; Qt is backward compatible).
+# One tag X.Y.Z releases everything: viberdb for every platform (static x86_64 Linux, Apple Silicon macOS,
+# x86_64 Windows), SHA256SUMS and build provenance attestations. viberdb decrypts the database of Viber
+# itself, so nothing else is built or downloaded. viberdb is run as downloaded or installed with
+# `viberdb install`; `viberdb upgrade` finds the file of its platform.
 # Run: set the version in Cargo.toml, push a tag with the same version, no prefix (0.4.0).
 name: release
 
@@ -14,18 +10,14 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
   # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
   pull_request:
-    paths: ['.github/workflows/release.yml', 'src/platform.rs', 'unsee/**', 'build.rs']
+    paths: ['.github/workflows/release.yml', 'src/platform.rs', 'build.rs']
 
 permissions:
   contents: read
 
-env:
-  QT_VERSION: 6.10.2
-
 jobs:
   linux-x86_64:
-    # the oldest supported Ubuntu: glibc and Qt headers of viberdb-unsee old enough for current distributions
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -39,17 +31,8 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends g++ qt6-base-dev musl-tools
+          sudo apt-get install -y --no-install-recommends musl-tools
           rustup target add x86_64-unknown-linux-musl
-
-      - name: Helper (against the Qt of the Viber package)
-        run: |
-          cargo run --release --quiet -- get-viber
-          viber=$(readlink -f ~/.cache/viberdb/viber/current)
-          VIBERSEE_RPATH= unsee/build.sh "$viber" "$RUNNER_TEMP/viberdb-unsee"
-          strip "$RUNNER_TEMP/viberdb-unsee"
-          LD_LIBRARY_PATH="$viber/lib" ldd "$RUNNER_TEMP/viberdb-unsee"
-          echo "VIBERDB_BUNDLE_UNSEE=$RUNNER_TEMP/viberdb-unsee" >> "$GITHUB_ENV"
 
       - name: Test
         run: cargo test --locked
@@ -80,18 +63,6 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
 
-      - name: Helper (against the Qt SDK)
-        run: |
-          # the system Python is externally managed (PEP 668): aqt goes into its own venv
-          python3 -m venv "$RUNNER_TEMP/aqt"
-          "$RUNNER_TEMP/aqt/bin/pip" install --quiet aqtinstall
-          "$RUNNER_TEMP/aqt/bin/aqt" install-qt mac desktop "$QT_VERSION" clang_64 --outputdir "$HOME/Qt" --archives qtbase
-          QT_DIR="$HOME/Qt/$QT_VERSION/macos" VIBERSEE_RPATH=/Applications/Viber.app/Contents/Frameworks \
-            unsee/build.sh /Applications/Viber.app "$RUNNER_TEMP/viberdb-unsee"
-          otool -L "$RUNNER_TEMP/viberdb-unsee"
-          codesign -dv "$RUNNER_TEMP/viberdb-unsee"
-          echo "VIBERDB_BUNDLE_UNSEE=$RUNNER_TEMP/viberdb-unsee" >> "$GITHUB_ENV"
-
       - name: Test
         run: cargo test --locked
 
@@ -121,19 +92,6 @@ jobs:
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
-
-      - name: Helper (MSVC, against the Qt SDK)
-        shell: pwsh
-        run: |
-          python -m venv "$env:RUNNER_TEMP\aqt"
-          & "$env:RUNNER_TEMP\aqt\Scripts\pip" install --quiet aqtinstall
-          & "$env:RUNNER_TEMP\aqt\Scripts\aqt" install-qt windows desktop $env:QT_VERSION win64_msvc2022_64 --outputdir C:\Qt --archives qtbase
-          $env:QT_DIR = "C:\Qt\$env:QT_VERSION\msvc2022_64"
-          # built into a directory with Cyrillic and a space in its name: user names like that must work
-          $out = "$env:RUNNER_TEMP\сборка помощника\viberdb-unsee.exe"
-          .\unsee\build.ps1 -Out $out
-          Copy-Item -LiteralPath $out "$env:RUNNER_TEMP\viberdb-unsee.exe"
-          "VIBERDB_BUNDLE_UNSEE=$env:RUNNER_TEMP\viberdb-unsee.exe" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
 
       - name: Test
         run: cargo test --locked
@@ -182,4 +140,4 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "viberdb $GITHUB_REF_NAME" \
-            --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows with viberdb-unsee inside, built from $GITHUB_SHA by the release workflow. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"
+            --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows, built from $GITHUB_SHA by the release workflow. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"
