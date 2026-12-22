@@ -29,7 +29,8 @@ SQLite SEE and only the driver shipped with Viber can open it.
   headers; on macOS clang and a Qt 6 SDK; on Windows MSVC and a Qt 6 SDK,
   `helper\build.ps1`). First run decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
-  or its WAL changes (`--refresh` forces a new copy).
+  or its WAL changes (`--refresh` forces a new copy; `--max-age SECONDS` or
+  `VIBERDB_MAX_AGE` reuses a younger copy even after a change).
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
   Text output is for people; multi-line messages are indented.
 * Diagnostics go to stderr, data to stdout; exit code 1 on errors.

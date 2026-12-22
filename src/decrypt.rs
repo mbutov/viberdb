@@ -371,8 +371,9 @@ pub fn decrypt(
     viber_dir: &Path,
     explicit_key: Option<&str>,
     refresh: bool,
+    max_age: u64,
 ) -> Result<Decrypted> {
-    let job = Job { profile, account, viber_dir, explicit_key };
+    let job = Job { profile, account, viber_dir, explicit_key, max_age };
     decrypt_in(&paths::cache(), || helper(viber_dir, false), &job, out, refresh)
 }
 
@@ -382,6 +383,8 @@ pub struct Job<'a> {
     pub account: &'a Account,
     pub viber_dir: &'a Path,
     pub explicit_key: Option<&'a str>,
+    /// seconds a cached copy is reused although viber.db changed since (0: only a current one)
+    pub max_age: u64,
 }
 
 /// decrypt() with the cache directory and the helper given; tests pass a fake helper.
@@ -392,7 +395,7 @@ pub fn decrypt_in(
     out: Option<PathBuf>,
     refresh: bool,
 ) -> Result<Decrypted> {
-    let Job { profile, account, viber_dir, explicit_key } = *job;
+    let Job { profile, account, viber_dir, explicit_key, max_age } = *job;
     private_cache(cache)?;
     let mut lock = None;
     let (out, meta_path) = match out {
@@ -400,12 +403,12 @@ pub fn decrypt_in(
         None => {
             let o = cache.join(format!("{}.db", account.id));
             let meta_path = with_suffix(&o, ".json");
-            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account) {
+            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account, max_age) {
                 return Ok(d);
             }
             // one export per account at a time; a run that waited takes the copy the other one made
             lock = Some(lock_account(cache, &account.id)?);
-            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account) {
+            if !refresh && let Some(d) = cached_copy(&o, &meta_path, account, max_age) {
                 return Ok(d);
             }
             (o, Some(meta_path))
@@ -443,6 +446,7 @@ pub fn decrypt_in(
     meta.insert("exporter".into(), Value::from(sha256_hex(SRC)));
     meta.insert("format".into(), Value::from(COPY_FORMAT));
     meta.insert("created".into(), Value::from(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()));
+    meta.insert("created_unix".into(), Value::from(chrono::Utc::now().timestamp()));
     meta.insert("cached".into(), Value::Bool(false));
     if let Some(mp) = meta_path {
         fs::write(&mp, json_line(&Value::Object(meta.clone()))).at(&mp)?;
@@ -453,7 +457,7 @@ pub fn decrypt_in(
 }
 
 /// The cached copy of the account when it is current: same source, same state of viber.db and its WAL.
-fn cached_copy(copy: &Path, meta_path: &Path, account: &Account) -> Option<Decrypted> {
+fn cached_copy(copy: &Path, meta_path: &Path, account: &Account, max_age: u64) -> Option<Decrypted> {
     if !copy.exists() {
         return None;
     }
@@ -462,10 +466,22 @@ fn cached_copy(copy: &Path, meta_path: &Path, account: &Account) -> Option<Decry
     // a copy made by another exporter (an older helper or viberdb) is made again
     let same_exporter = meta.get("exporter").and_then(Value::as_str) == Some(&sha256_hex(SRC))
         && meta.get("format").and_then(Value::as_i64) == Some(COPY_FORMAT);
-    if !same_source || !same_exporter || meta.get("state") != Some(&source_state(&account.db)) {
+    if !same_source || !same_exporter {
+        return None;
+    }
+    let current = meta.get("state") == Some(&source_state(&account.db));
+    let young = || {
+        let made = meta.get("created_unix").and_then(Value::as_i64)?;
+        let age = chrono::Utc::now().timestamp().checked_sub(made)?;
+        (0..=max_age as i64).contains(&age).then_some(())
+    };
+    if !current && (max_age == 0 || young().is_none()) {
         return None;
     }
     meta.insert("cached".into(), Value::Bool(true));
+    if !current {
+        meta.insert("outdated".into(), Value::Bool(true)); // Viber changed the database since
+    }
     Some(Decrypted { path: copy.to_path_buf(), meta })
 }
 
@@ -678,11 +694,16 @@ mod tests {
         }
 
         fn run(&self, out: Option<PathBuf>, refresh: bool) -> Result<Decrypted> {
+            self.run_aged(out, refresh, 0)
+        }
+
+        fn run_aged(&self, out: Option<PathBuf>, refresh: bool, max_age: u64) -> Result<Decrypted> {
             let job = Job {
                 profile: &self.profile,
                 account: &self.account,
                 viber_dir: self.dir.path(),
                 explicit_key: Some("ff"),
+                max_age,
             };
             decrypt_in(&self.cache(), || Ok(self.dir.path().join("viber_see")), &job, out, refresh)
         }
@@ -732,6 +753,29 @@ mod tests {
     }
 
     #[cfg(unix)] // a shell script stands for the helper
+    #[test]
+    #[cfg(unix)] // a shell script stands for the helper
+    fn a_young_copy_is_reused_with_max_age() {
+        let f = Fake::new();
+        f.run(None, false).unwrap();
+        // Viber wrote to the database meanwhile
+        write(&f.account.db, "encrypted, changed");
+        let d = f.run_aged(None, false, 60).unwrap();
+        assert_eq!((d.meta["cached"].clone(), d.meta["outdated"].clone()), (json!(true), json!(true)));
+        assert_eq!(f.exports(), 1);
+        // without max-age, or older than it, the copy is made again
+        assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
+        write(&f.account.db, "encrypted, changed again");
+        let meta_path = f.cache().join("375000000001.db.json");
+        let mut meta: Value = serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
+        meta["created_unix"] = json!(chrono::Utc::now().timestamp() - 120);
+        fs::write(&meta_path, meta.to_string()).unwrap();
+        assert_eq!(f.run_aged(None, false, 60).unwrap().meta["cached"], json!(false));
+        // --refresh wins
+        assert_eq!(f.run_aged(None, true, 60).unwrap().meta["cached"], json!(false));
+        assert_eq!(f.exports(), 4);
+    }
+
     #[test]
     fn cache_is_reused_and_a_damaged_meta_is_redone() {
         let f = Fake::new();
