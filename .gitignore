@@ -1,4 +1,4 @@
-helper/build/
+unsee/build/
 *.db
 *.db-wal
 *.db-shm

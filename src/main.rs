@@ -26,7 +26,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
-use crate::decrypt::{decrypt, helper};
+use crate::decrypt::{decrypt, unsee};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
 use crate::paths::{abspath, show};
@@ -207,7 +207,7 @@ enum Cmd {
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
     },
-    /// (re)build the helper for --viber-dir
+    /// (re)build unsee for --viber-dir
     BuildHelper,
     /// print the documentation for agents (llms.txt) from the binary
     Docs {
@@ -230,7 +230,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// remove the installed command, its files and the cache with decrypted copies, the helper and Viber libraries
+    /// remove the installed command, its files and the cache with decrypted copies, unsee and Viber libraries
     Uninstall {
         /// directory of the command (default $XDG_BIN_HOME or ~/.local/bin)
         #[arg(long, value_name = "DIR")]
@@ -402,7 +402,7 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         info.insert("viber_dir".into(), Value::from(show(&vdir)));
         info.insert("viber_found".into(), Value::Bool(viber::has_driver(&vdir)));
         info.insert("viber_downloaded".into(), viber::downloaded_version(&vdir).unwrap_or(Value::Null));
-        info.insert("helper".into(), Value::from(decrypt::helper_source(&vdir)));
+        info.insert("unsee".into(), Value::from(decrypt::unsee_source(&vdir)));
         info.insert("accounts".into(), Value::Array(accounts));
     }
     match info_counts(s) {
@@ -929,7 +929,7 @@ fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     } else {
         out.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
     }
-    out.line(&format!("its files (helper, documentation) in {}", show(&data)))?;
+    out.line(&format!("its files (viberdb-unsee, documentation) in {}", show(&data)))?;
     out.flush()?;
     if !setup::in_path(&bin) {
         crate::note!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
@@ -963,7 +963,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Watch { chat, reactions, since, interval } => cmd_watch(a, out, chat, *reactions, since, *interval),
         Cmd::Events { after, chat, reactions, limit } => cmd_events(a, out, after, chat, *reactions, *limit),
         Cmd::BuildHelper => {
-            out.line(&show(&helper(&a.src.viber_dir()?, true)?))?;
+            out.line(&show(&unsee(&a.src.viber_dir()?, true)?))?;
             Ok(0)
         }
         Cmd::Docs { full } => {
@@ -973,7 +973,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Install { dir } => cmd_install(out, dir.as_deref()),
         Cmd::Upgrade { version, force } => {
             let u = setup::upgrade(&setup::current_exe()?, version.as_deref(), *force)?;
-            // an installed viberdb: the new binary writes its own files (helper, documentation)
+            // an installed viberdb: the new binary writes its own files (unsee, documentation)
             if u.changed && bundle::data_dir().join("VERSION").exists() {
                 let dir = u.path.parent().map(show).unwrap_or_default();
                 let _ = std::process::Command::new(&u.path).args(["install", "--dir", &dir]).output();

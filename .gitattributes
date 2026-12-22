@@ -1,4 +1,4 @@
-# Line endings stay LF in every checkout, Windows included: the sha256 of helper/viber_see.cpp identifies
+# Line endings stay LF in every checkout, Windows included: the sha256 of unsee/unsee.cpp identifies
 # the helper source (the release lists it, helper files carry it as a mark), and a checkout that turns it
 # into CRLF would make it another source; the embedded docs and scripts stay byte-identical too.
 * text=auto eol=lf

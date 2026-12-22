@@ -5,7 +5,7 @@
   "projectTitle": "viberdb",
   "description": "Read-only command line access to your own Viber Desktop history on Linux, macOS (Apple Silicon) and Windows: chats, messages, contacts and received files from the encrypted local database, as text, TSV or JSON Lines.",
   "excludeFolders": [
-    "helper",
+    "unsee",
     "tests",
     "src",
     "docs/ru"
@@ -19,7 +19,7 @@
   ],
   "rules": [
     "Command line tool, not a library: download the binary for the platform from the releases (releases/latest/download/viberdb-linux-x86_64, viberdb-macos-arm64 or viberdb-windows-x86_64.exe), run it as is or install it with viberdb install; viberdb upgrade updates it, viberdb uninstall removes it and the cache with the decrypted history (only when the user asks). The Rust modules are internal, not a public API.",
-    "Needs Viber Desktop installed on the machine (/opt/viber, /Applications/Viber.app, %LOCALAPPDATA%\\Viber); on Linux viberdb get-viber can fetch its libraries instead. The small Qt helper viber_see is downloaded from the releases (sha256-checked); elsewhere viberdb is built with cargo and the helper locally.",
+    "Needs Viber Desktop installed on the machine (/opt/viber, /Applications/Viber.app, %LOCALAPPDATA%\\Viber); on Linux viberdb get-viber can fetch its libraries instead. The release binary carries viberdb-unsee, a small Qt program that opens the database with the Viber driver; elsewhere viberdb is built with cargo and viberdb-unsee locally.",
     "Do not open <profile>/<phone>/viber.db with sqlite3: it is encrypted with SQLite SEE. Use viberdb commands, viberdb sql \"QUERY\" for read-only SQL, or viberdb decrypt -o FILE for a plain SQLite copy (never inside the Viber profile).",
     "Start with viberdb info when something fails; --refresh forces a new decrypted copy.",
     "Parse --format json (JSON Lines) or --format tsv, not the text output. Data goes to stdout, diagnostics to stderr, exit code 1 on errors. token and reply_to are 64-bit integers above 2^53.",

@@ -20,7 +20,8 @@ Ask the user before downloading or installing anything.
   `viberdb upgrade` replaces it with the newest release (sha256-checked).
 - Viber Desktop must be installed on the machine (`/opt/viber`, `/Applications/Viber.app`,
   `%LOCALAPPDATA%\Viber`); on Linux `viberdb get-viber` downloads its libraries instead.
-- The release binary carries its files: the small Qt helper `viber_see` and this documentation
+- The release binary carries its files: `viberdb-unsee` (a small Qt program that opens the database
+  with the Viber driver) and this documentation
   (`viberdb docs`, `viberdb docs --full`), so it works offline; it keeps them and a decrypted copy in
   its cache
   (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).

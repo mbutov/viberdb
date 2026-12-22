@@ -1,4 +1,4 @@
-//! HTTPS downloads: the released helper, the Viber package, viberdb releases.
+//! HTTPS downloads: the Viber package, viberdb releases.
 
 use std::fs::{self, File};
 use std::io::{self, Read, Write};

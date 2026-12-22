@@ -1,10 +1,10 @@
-// viber_see - opens a Viber Desktop database encrypted with SQLite SEE through the SQLite
+// viberdb-unsee - opens a Viber Desktop database encrypted with SQLite SEE through the SQLite
 // driver shipped with Viber (<viber>/plugins/sqldrivers/libqsqlite.so) and either checks a
 // key or exports the whole database (tables with their definitions, data, indexes, views, triggers)
 // into a plain (unencrypted) SQLite file.
 //
-//   VIBER_HEXKEY=<hex> viber_see check  <encrypted.db>
-//   VIBER_HEXKEY=<hex> viber_see export <encrypted.db> <plain.db>
+//   VIBER_HEXKEY=<hex> viberdb-unsee check  <encrypted.db>
+//   VIBER_HEXKEY=<hex> viberdb-unsee export <encrypted.db> <plain.db>
 //
 // The key is taken from the environment so that it does not show up in the process list.
 // The encrypted file is opened as given: callers pass a snapshot copy, never the live
@@ -25,7 +25,7 @@
 #include <cstring>
 
 static int fail(const char* what, const QString& detail, int code) {
-    std::fprintf(stderr, "viber_see: %s: %s\n", what, detail.toUtf8().constData());
+    std::fprintf(stderr, "viberdb-unsee: %s: %s\n", what, detail.toUtf8().constData());
     return code;
 }
 
@@ -103,7 +103,7 @@ static int exportPlain(QSqlQuery& q, const QString& dst) {
             copied = false;
         }
         if (!copied) {
-            std::fprintf(stderr, "viber_see: %s: original definition not usable (%s), copied as plain columns\n",
+            std::fprintf(stderr, "viberdb-unsee: %s: original definition not usable (%s), copied as plain columns\n",
                          o.name.toUtf8().constData(), why.toUtf8().constData());
             if (!q.exec(QStringLiteral("CREATE TABLE plain.%1 AS SELECT * FROM main.%1").arg(n)))
                 return fail("copy table", o.name + QStringLiteral(": ") + q.lastError().text(), 4);
@@ -126,7 +126,7 @@ static int exportPlain(QSqlQuery& q, const QString& dst) {
             ++others;
         } else {
             ++skipped;
-            std::fprintf(stderr, "viber_see: %s %s not copied: %s\n", o.type.toUtf8().constData(),
+            std::fprintf(stderr, "viberdb-unsee: %s %s not copied: %s\n", o.type.toUtf8().constData(),
                          o.name.toUtf8().constData(), q.lastError().text().toUtf8().constData());
         }
     }
@@ -149,7 +149,7 @@ int main(int argc, char* argv[]) {
     }
     const char* key = std::getenv("VIBER_HEXKEY");
     if (!key || !*key) {
-        std::fprintf(stderr, "viber_see: VIBER_HEXKEY is not set\n");
+        std::fprintf(stderr, "viberdb-unsee: VIBER_HEXKEY is not set\n");
         return 2;
     }
     const bool doExport = !std::strcmp(argv[1], "export");

@@ -63,10 +63,10 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
     * Windows: `%LOCALAPPDATA%\Viber`.
     * Another location: `--viber-dir DIR` or the `VIBER_DIR` environment variable.
 * Nothing else on x86_64 Linux, Apple Silicon macOS and x86_64 Windows: the release binary carries
-  its files - the small helper `viber_see` (a Qt program that loads the Viber driver) and the
+  its files - `viberdb-unsee` (a small Qt program that opens the database with the Viber driver) and the
   documentation - so it works offline. Without installation they go into the cache, `install` puts
   them into `~/.local/share/viberdb` (Windows: next to `viberdb.exe`). A binary built from the sources
-  builds the helper itself on first use.
+  builds `viberdb-unsee` itself on first use.
 
 Checked with Viber 27.3 and 29.7 on Linux, 29.9.2 on macOS, 29.9.2 (and the driver and Qt of 27.3.0) on
 Windows.
@@ -217,7 +217,7 @@ viberdb talks to the network only to download its own releases (`upgrade`) and (
 * `viberdb info` shows the profile, the accounts, the Viber directory, the key scheme and the error.
 * "no key opened": a profile from another machine needs its machine id (`--machine-id`).
 * After a Viber update: `--refresh` makes a new decrypted copy.
-* A viberdb built from the sources builds its helper locally:
+* A viberdb built from the sources builds `viberdb-unsee` locally:
   Linux `g++` and the Qt 6 headers (Arch `qt6-base`, Debian/Ubuntu `qt6-base-dev`); macOS clang and a
   Qt 6 SDK; Windows MSVC and a Qt 6 SDK for MSVC. `viberdb build-helper` builds it on purpose.
 
@@ -230,9 +230,9 @@ viberdb is written mostly by coding agents (Claude Code with Claude Opus) under 
 
 * `cargo build --release`, `cargo test` (the smoke test runs on the local profile and does nothing
   where there is none), `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
-* The helper: `helper/viber_see.cpp`, built by `helper/build.sh` (Linux, macOS) and
-  `helper/build.ps1` (Windows) against Qt 6.10 - the oldest Qt among the supported Viber versions.
-* Releases: one tag `X.Y.Z` builds the helper and viberdb with it inside for every platform.
+* `viberdb-unsee`: `unsee/unsee.cpp`, built by `unsee/build.sh` (Linux, macOS) and
+  `unsee/build.ps1` (Windows) against Qt 6.10 - the oldest Qt among the supported Viber versions.
+* Releases: one tag `X.Y.Z` builds `viberdb-unsee` and viberdb with it inside for every platform.
 * `AGENTS.md` in the repository describes the code for coding agents.
 
 The Viber libraries are downloaded from the Viber CDN on the user's machine; they are not part of
