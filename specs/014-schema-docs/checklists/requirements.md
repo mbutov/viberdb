@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - FR-013 (общие представления поверх схем)
+- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,4 +33,4 @@
 
 - Зависит от 001 (`sql` по кэшу) и 002 (история копии, таблицы viberdb).
 - Связана с открытым вопросом о переводе схемы (004): описание различий схем (FR-002) нужно в любом варианте.
-- Открыто: FR-013.
+- FR-013: общих представлений нет, решение владельца.
