@@ -99,7 +99,7 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`) |
 | `search TEXT` | case-insensitive search in the text, file names, links, shared contacts and pins, newest first (`--chat`, `--since`, `--until`, `--limit`, `--meta`) |
 | `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones |
-| `sql QUERY` | read-only SQL on the decrypted copy ([tables](schema.md)) |
+| `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`) |
 | `decrypt` | a plain SQLite copy (`-o FILE`; never inside the profile; `--force` replaces a non-SQLite file) |

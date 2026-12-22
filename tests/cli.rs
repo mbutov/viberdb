@@ -96,7 +96,7 @@ fn errors_go_to_stderr_with_exit_code() {
     assert_eq!((rc, err.starts_with("viberdb: attachments need a profile")), (1, true), "{err}");
     assert_eq!(
         viberdb(&["--plain", plain, "sql", "delete from Events"]).2,
-        "viberdb: attempt to write a readonly database\n"
+        "viberdb: sql only reads: this statement would write or change the connection\n"
     );
 }
 
@@ -120,5 +120,34 @@ fn key_must_be_hex() {
         let (rc, _, err) = viberdb(&["--profile", "/nonexistent", "--key", bad, "decrypt"]);
         assert_eq!(rc, 1);
         assert_eq!(err, "viberdb: --key must be a hex string with an even number of digits\n");
+    }
+}
+
+#[test]
+fn sql_only_reads() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let leak = d.path().join("leak.db");
+    let other = d.path().join("other.db");
+    for q in [
+        format!("vacuum into '{}'", leak.display()),
+        format!("attach '{}' as x", other.display()),
+        "create temp table t(x)".to_string(),
+        "insert into Events(EventID) values (9)".to_string(),
+        "pragma query_only = 0".to_string(),
+        "pragma user_version = 5".to_string(),
+        "vacuum".to_string(),
+        "select load_extension('x')".to_string(),
+    ] {
+        let (rc, _, err) = viberdb(&["--plain", plain, "sql", &q]);
+        assert_eq!(rc, 1, "{q}: {err}");
+    }
+    assert!(!leak.exists() && !other.exists(), "no file is written");
+    for q in
+        ["select count(*) from Events", "pragma table_info(Events)", "pragma user_version", "pragma integrity_check"]
+    {
+        let (rc, _, err) = viberdb(&["--plain", plain, "sql", q]);
+        assert_eq!(rc, 0, "{q}: {err}");
     }
 }
