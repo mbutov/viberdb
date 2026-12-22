@@ -60,7 +60,8 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `search TEXT [--chat CHAT] [--since T] [--until T] [--limit N] [--meta]` - case-insensitive search,
   newest first, in message text, file names, link previews, shared contacts and pins.
 - `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat are; copy them out.
-- `sql QUERY` - read-only SQL on the decrypted copy (tables: the database page).
+- `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that
+  writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...) is refused.
 - `watch [--chat CHAT]... [--reactions] [--since CURSOR|10m|TIME] [--interval S]` - follow a running
   Viber: one event per line as it is recorded, until stopped.
 - `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N]` - what was recorded after a

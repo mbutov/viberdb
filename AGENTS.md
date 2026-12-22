@@ -51,7 +51,9 @@ SQLite SEE and only the driver shipped with Viber can open it.
   `--meta` searches the whole JSON metadata (keys and technical values too).
 * `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
-* `sql QUERY` - any read-only SQL on the decrypted copy.
+* `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
+  reading pragmas; writes, ATTACH, VACUUM (INTO), setting pragmas and
+  extensions are refused (exit code 1), see `read_only_sql` in `main.rs`.
 * `watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME]` - follow a
   running Viber, one event record per line (`event`: message, edited,
   reaction, deleted; `cursor`) until stopped; `events --after CURSOR` - one
