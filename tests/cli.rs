@@ -335,23 +335,27 @@ fn a_new_message_between_two_runs() {
 
 #[test]
 fn the_previous_cache_answers_while_viber_keeps_writing() {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, UNIX_EPOCH};
     let mut v = Viber::new(true);
     assert_eq!(v.texts("Alice").len(), 3);
     v.writes(NEW_MESSAGE);
     let stop = AtomicBool::new(false);
+    let changes = AtomicU64::new(0);
     let db = v.db();
     let (rc, out, err) = std::thread::scope(|s| {
         // Viber writing all the time: the mtime of viber.db changes during every read
         s.spawn(|| {
             let f = fs::File::options().write(true).open(&db).unwrap();
-            let mut n = 0;
             while !stop.load(Ordering::Relaxed) {
-                n += 1;
+                let n = changes.fetch_add(1, Ordering::Relaxed) + 1;
                 f.set_modified(UNIX_EPOCH + Duration::from_secs(n)).unwrap();
             }
         });
+        // the writer must already be running when viberdb reads (on a loaded machine the thread starts late)
+        while changes.load(Ordering::Relaxed) < 100 {
+            std::thread::yield_now();
+        }
         let r = v.run(&["--format", "json", "messages", "Alice"]);
         stop.store(true, Ordering::Relaxed);
         r
