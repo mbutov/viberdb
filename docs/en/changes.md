@@ -29,6 +29,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   CURSOR` gives what came since a cursor; several agents at once share one decrypted copy (#61).
 * The helper `viber_see` is now `viberdb-unsee` (it removes the SEE encryption), its sources are in
   `unsee/`; old copies under the old name are removed from the cache.
+* A decrypted copy is made about 4 times faster: the snapshot is decrypted in place, so the copy is
+  the original database page by page; copying the tables is kept for a driver that cannot do it.
 
 ## 0.6.0 (2026-12-22)
 

@@ -242,9 +242,12 @@ pub fn snapshot_with(
     fail(format!("{} kept changing while it was copied; try again", db_path.display()))
 }
 
-/// Exports `snap` into `part` with the first key candidate that opens it: one unsee run per candidate
-/// (exit code 3 = wrong key, the next one is tried); returns the scheme of the key.
-fn export_with_key(
+/// Makes `part` the plain copy of `snap` with the first key candidate that opens it: one unsee run per
+/// candidate (exit code 3 = wrong key, the next one is tried); returns the scheme of the key.
+/// unsee removes the encryption of the snapshot in place (`decrypt`: SEE rewrites the pages, the copy is
+/// the same database page by page), which is then moved to `part`; when the driver cannot do that, the
+/// tables are copied into `part` (`export`).
+fn plain_copy_with_key(
     exe: &Path,
     viber_dir: &Path,
     snap: &Path,
@@ -257,15 +260,21 @@ fn export_with_key(
     let ts = account.timestamp_text();
     let mut tried = Vec::new();
     for (scheme, k) in keys::candidates(&profile.machine_id(), ts.as_deref(), &users, explicit) {
+        let r = run_unsee(exe, viber_dir, &[Path::new("decrypt"), snap], &k)?;
+        if r.status.success() {
+            move_file(snap, part)?;
+            return Ok(scheme);
+        }
+        if r.status.code() == Some(WRONG_KEY) {
+            tried.push(scheme);
+            continue;
+        }
+        crate::note!("viberdb: {} (copying the tables instead)", output_text(&r));
         let r = run_unsee(exe, viber_dir, &[Path::new("export"), snap, part], &k)?;
         if r.status.success() {
             return Ok(scheme);
         }
-        if r.status.code() != Some(WRONG_KEY) {
-            let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
-            return fail(format!("export failed: {}", String::from_utf8_lossy(err).trim()));
-        }
-        tried.push(scheme);
+        return fail(format!("export failed: {}", output_text(&r)));
     }
     let mut hint = String::new();
     if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
@@ -278,6 +287,23 @@ fn export_with_key(
     }
     let tried = if tried.is_empty() { "nothing".to_string() } else { tried.join(", ") };
     fail(format!("no key opened {} (tried: {tried}){hint}", account.db.display()))
+}
+
+/// What a failed unsee run said.
+fn output_text(r: &Output) -> String {
+    let err = if r.stderr.is_empty() { &r.stdout } else { &r.stderr };
+    String::from_utf8_lossy(err).trim().to_string()
+}
+
+/// Moves `from` over `to`: a rename within the cache, a copy into another file system (`decrypt -o`).
+fn move_file(from: &Path, to: &Path) -> Result<()> {
+    // owner-only before it leaves the private cache (a copy takes the mode of its source)
+    paths::chmod(from, 0o600).at(from)?;
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    fs::copy(from, to).at(to)?;
+    Ok(())
 }
 
 /// The cache holds decrypted histories: owner only, whichever command created it first.
@@ -392,7 +418,7 @@ pub fn decrypt_in(
         // the snapshot goes into the private cache, not into $TMPDIR (often a tmpfs: the whole database in memory)
         let tmp = tempfile::Builder::new().prefix(".snapshot-").tempdir_in(cache)?;
         let (snap, state) = snapshot(&account.db, tmp.path())?;
-        let scheme = export_with_key(&exe, viber_dir, &snap, &part, profile, account, explicit_key)?;
+        let scheme = plain_copy_with_key(&exe, viber_dir, &snap, &part, profile, account, explicit_key)?;
         add_indexes(&part)?;
         paths::chmod(&part, 0o600).at(&part)?;
         Ok((state, scheme))
@@ -661,12 +687,17 @@ mod tests {
                 .execute_batch("create table Events(EventID INT, ChatID INT, TimeStamp INT)")
                 .unwrap();
             let script = format!(
-                "#!/bin/sh\ncase \"$1\" in\n  check) exit 0 ;;\n  export) [ -e '{wrong}' ] && exit 3; echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
+                "#!/bin/sh\n[ -e '{wrong}' ] && exit 3\ncase \"$1\" in\n  check) exit 0 ;;\n  \
+                 decrypt) [ -e '{norekey}' ] && {{ echo 'viberdb-unsee: rekey: not supported' >&2; exit 4; }}\n    \
+                 echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$2\"\n    \
+                 if [ -e '{fail}' ]; then echo 'viberdb-unsee: rekey: disk full' >&2; exit 4; fi ;;\n  \
+                 export) echo x >> '{log}'; sleep 0.3; cp '{plain}' \"$3\"\n    \
                  if [ -e '{fail}' ]; then echo 'viberdb-unsee: commit: disk full' >&2; exit 4; fi ;;\nesac\n",
                 log = dir.path().join("exports.log").display(),
                 plain = plain.display(),
                 fail = dir.path().join("fail").display(),
-                wrong = dir.path().join("wrongkey").display()
+                wrong = dir.path().join("wrongkey").display(),
+                norekey = dir.path().join("norekey").display()
             );
             let exe = dir.path().join("viberdb-unsee");
             write(&exe, &script);
@@ -703,6 +734,17 @@ mod tests {
     #[cfg(unix)] // a shell script stands for unsee
     fn mode(p: &Path) -> u32 {
         fs::metadata(p).unwrap().permissions().mode() & 0o777
+    }
+
+    #[test]
+    #[cfg(unix)] // a shell script stands for unsee
+    fn tables_are_copied_when_the_driver_cannot_rekey() {
+        let f = Fake::new();
+        write(&f.dir.path().join("norekey"), "");
+        let d = f.run(None, false).unwrap();
+        assert_eq!(d.meta["cached"], json!(false));
+        assert_eq!(f.exports(), 1, "only the export ran to the end");
+        assert!(rusqlite::Connection::open(&d.path).unwrap().prepare("select * from Events").is_ok());
     }
 
     #[test]

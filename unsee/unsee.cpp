@@ -1,15 +1,17 @@
 // viberdb-unsee - opens a Viber Desktop database encrypted with SQLite SEE through the SQLite
-// driver shipped with Viber (<viber>/plugins/sqldrivers/libqsqlite.so) and either checks a
-// key or exports the whole database (tables with their definitions, data, indexes, views, triggers)
-// into a plain (unencrypted) SQLite file.
+// driver shipped with Viber (<viber>/plugins/sqldrivers/libqsqlite.so) and checks a key, removes
+// the encryption of the file in place (decrypt: SEE rewrites every page, the result is the same
+// database page by page), or exports the whole database (tables with their definitions, data, indexes,
+// views, triggers) into a plain SQLite file (export: for a driver that cannot decrypt in place).
 //
-//   VIBER_HEXKEY=<hex> viberdb-unsee check  <encrypted.db>
-//   VIBER_HEXKEY=<hex> viberdb-unsee export <encrypted.db> <plain.db>
+//   VIBER_HEXKEY=<hex> viberdb-unsee check   <encrypted.db>
+//   VIBER_HEXKEY=<hex> viberdb-unsee decrypt <encrypted.db>
+//   VIBER_HEXKEY=<hex> viberdb-unsee export  <encrypted.db> <plain.db>
 //
 // The key is taken from the environment so that it does not show up in the process list.
 // The encrypted file is opened as given: callers pass a snapshot copy, never the live
-// database of a running Viber.
-// Exit codes: 0 ok, 2 usage, 3 wrong key or unreadable database, 4 export failed.
+// database of a running Viber (decrypt changes the file it gets).
+// Exit codes: 0 ok, 2 usage, 3 wrong key or unreadable database, 4 decrypt or export failed.
 
 #include <QCoreApplication>
 #include <QSqlDatabase>
@@ -141,10 +143,30 @@ static int exportPlain(QSqlQuery& q, const QString& dst) {
     return 0;
 }
 
+// Removes the encryption of `db` in place: the WAL goes into the file first (a rekey works on the main
+// file only), then SEE writes every page again without encryption. The result is the same database, page
+// by page: schema, rowids, header values.
+// The snapshot is a file of our own, made again on any failure: no journal and no syncs while the pages
+// are rewritten (with a rollback journal every page is written twice and synced, many times slower).
+static int decryptInPlace(QSqlQuery& q) {
+    if (!q.exec(QStringLiteral("PRAGMA journal_mode=DELETE")) || !q.next())
+        return fail("journal_mode", q.lastError().text(), 4);
+    if (q.value(0).toString().compare(QStringLiteral("delete"), Qt::CaseInsensitive) != 0)
+        return fail("journal_mode", QStringLiteral("still ") + q.value(0).toString(), 4);
+    if (!q.exec(QStringLiteral("PRAGMA journal_mode=OFF")) || !q.exec(QStringLiteral("PRAGMA synchronous=OFF")))
+        return fail("journal_mode", q.lastError().text(), 4);
+    if (!q.exec(QStringLiteral("PRAGMA rekey=''")))
+        return fail("rekey", q.lastError().text(), 4);
+    std::printf("decrypted\n");
+    return 0;
+}
+
 int main(int argc, char* argv[]) {
-    if (argc < 3 || (std::strcmp(argv[1], "check") && std::strcmp(argv[1], "export")) ||
-        (!std::strcmp(argv[1], "export") && argc < 4)) {
-        std::fprintf(stderr, "usage: VIBER_HEXKEY=<hex> %s check|export <encrypted.db> [<plain.db>]\n", argv[0]);
+    const bool known = argc >= 3 && (!std::strcmp(argv[1], "check") || !std::strcmp(argv[1], "decrypt") ||
+                                     (!std::strcmp(argv[1], "export") && argc >= 4));
+    if (!known) {
+        std::fprintf(stderr, "usage: VIBER_HEXKEY=<hex> %s check|decrypt|export <encrypted.db> [<plain.db>]\n",
+                     argv[0]);
         return 2;
     }
     const char* key = std::getenv("VIBER_HEXKEY");
@@ -153,6 +175,7 @@ int main(int argc, char* argv[]) {
         return 2;
     }
     const bool doExport = !std::strcmp(argv[1], "export");
+    const bool doDecrypt = !std::strcmp(argv[1], "decrypt");
 
     QCoreApplication app(argc, argv);
     // the arguments as Unicode (on Windows argv is in the ANSI code page: a Cyrillic path would break)
@@ -170,7 +193,11 @@ int main(int argc, char* argv[]) {
             return fail("key check", q.lastError().text().isEmpty() ? QStringLiteral("file is not a database")
                                                                      : q.lastError().text(), 3);
         const int objects = q.value(0).toInt();
-        if (!doExport) {
+        if (doDecrypt) {
+            const int rc = decryptInPlace(q);
+            if (rc)
+                return rc;
+        } else if (!doExport) {
             std::printf("ok %d\n", objects);
         } else {
             const QString dst = args.value(3);

@@ -136,7 +136,7 @@ Rust, `src/`:
   machine-id, owner, downloads folders.
 * `keys.rs` - key candidates, see `docs/en/keys.md`.
 * `decrypt.rs` - viberdb-unsee (see the order above), snapshot, key search,
-  export, cache. The binary carries `unsee/unsee.cpp`, `unsee/build.sh`
+  plain copy (decrypt in place, else export), cache. The binary carries `unsee/unsee.cpp`, `unsee/build.sh`
   and `unsee/build.ps1`, so a local build needs no checkout.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
   `Cursor` (last EventID and, 29.x, last ReactionID - both AUTOINCREMENT),
@@ -157,10 +157,10 @@ Rust, `src/`:
 
 Helper and releases:
 
-* `unsee/unsee.cpp` - Qt program: `check` a key or `export` the whole
-  database to a plain file (tables with their original definitions and
-  data, `sqlite_sequence`, indexes, views, triggers); the key comes in
-  `VIBER_HEXKEY`.
+* `unsee/unsee.cpp` - Qt program: `check` a key, `decrypt` a snapshot in
+  place (`PRAGMA rekey=''`), or `export` the whole database to a plain file
+  (tables with their original definitions and data, `sqlite_sequence`,
+  indexes, views, triggers); the key comes in `VIBER_HEXKEY`.
 * `unsee/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
   (`VIBERSEE_RPATH=` - without, as in the release); macOS: against a Qt SDK
   (`QT_DIR`, Qt 6.10 - the oldest among Viber 27 and 29, Qt is backward
@@ -186,9 +186,14 @@ Helper and releases:
 
 Why viberdb-unsee works this way:
 
-* The plain copy is made with `ATTACH DATABASE ... AS plain KEY ''` and
-  copying the tables, not with `PRAGMA hexrekey=''`: that one re-encrypts the
-  file in place, slowly, and would change the database.
+* The plain copy is the snapshot itself, decrypted in place: the WAL goes into
+  the file (`journal_mode=DELETE`), then with no journal and no syncs
+  (`journal_mode=OFF`, `synchronous=OFF` - the snapshot is ours and made
+  again on any failure) `PRAGMA rekey=''` writes every page without
+  encryption. 4 times faster than copying the tables (0.8 s against 3.6 s for
+  70 MB), and the copy is the same database page by page. Only when that
+  fails (code 4) the tables are copied with `ATTACH DATABASE ... AS plain
+  KEY ''`.
 * Each table is created from its `sqlite_master.sql` in the `plain` schema
   and filled with `INSERT ... SELECT *`; a definition that does not work
   there falls back to `CREATE TABLE AS SELECT` (data kept, keys lost, a note

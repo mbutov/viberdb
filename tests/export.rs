@@ -104,6 +104,35 @@ fn export_keeps_the_schema_and_the_data() {
 }
 
 #[test]
+fn decrypt_in_place_keeps_the_data() {
+    // plain SQLite has no encryption: rekey does nothing, but the WAL must be in the file afterwards
+    let Some((unsee, viber)) = setup() else { return };
+    let d = tempfile::tempdir().unwrap();
+    let src = d.path().join("viber.db");
+    let con = Connection::open(&src).unwrap();
+    con.execute_batch(
+        "pragma journal_mode=wal; create table Events(EventID integer primary key, Body text);
+         insert into Events(Body) values ('one'), ('two');",
+    )
+    .unwrap();
+    // a snapshot: the file and its WAL copied while the writer is open (the rows are only in the WAL)
+    let snap = d.path().join("snap.db");
+    std::fs::copy(&src, &snap).unwrap();
+    std::fs::copy(d.path().join("viber.db-wal"), d.path().join("snap.db-wal")).unwrap();
+    drop(con);
+    let (rc, err) = run(&unsee, &viber, &[Path::new("decrypt"), &snap]);
+    assert_eq!(rc, 0, "decrypt: {err}");
+    assert!(!d.path().join("snap.db-wal").exists(), "the WAL went into the file");
+    let b = Connection::open(&snap).unwrap();
+    assert_eq!(pragma_text(&b, "journal_mode"), "delete");
+    assert_eq!(b.query_row("select count(*) from Events", [], |r| r.get::<_, i64>(0)).unwrap(), 2);
+}
+
+fn pragma_text(con: &Connection, name: &str) -> String {
+    con.query_row(&format!("pragma {name}"), [], |r| r.get(0)).unwrap()
+}
+
+#[test]
 fn not_a_database_is_exit_code_3() {
     let Some((unsee, viber)) = setup() else { return };
     let d = tempfile::tempdir().unwrap();
