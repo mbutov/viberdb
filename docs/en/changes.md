@@ -10,6 +10,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * A closed stderr no longer stops viberdb with a panic; the snapshot copies `viber.db` and its WAL,
   not `-shm` (#54).
 * Helpers of other versions are removed from the cache (#54).
+* A chat is a group by `ChatInfo.Flags` too, so a group with one other member is no longer shown as
+  a direct chat (#50).
+* Messages with the same time keep one order: by time, then by event id (#52).
+* The decrypted copy in the cache is made again when the helper or the copy format changes (#53).
 
 ## 0.6.0 (2026-12-22)
 
