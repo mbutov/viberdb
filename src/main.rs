@@ -1,6 +1,10 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
 mod bundle;
+// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
+// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
+#[allow(dead_code)]
+mod cache;
 mod data;
 mod db;
 mod decrypt;
@@ -8,8 +12,6 @@ mod error;
 #[cfg(unix)]
 mod fetch;
 mod keys;
-// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
-// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
 #[allow(dead_code)]
 mod live;
 mod net;
