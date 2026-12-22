@@ -13,6 +13,10 @@ mod out;
 mod paths;
 mod platform;
 mod profile;
+// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
+// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
+#[allow(dead_code)]
+mod see;
 mod setup;
 mod viber;
 mod watch;
