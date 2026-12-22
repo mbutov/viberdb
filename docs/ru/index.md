@@ -187,6 +187,14 @@ rsync -a host:.ViberPC/<телефон>/Thumbnails/ copy/<телефон>/Thumbn
   Linux нужны `g++` и заголовки Qt 6 (Arch `qt6-base`, Debian/Ubuntu `qt6-base-dev`), на macOS - clang и
   Qt 6 SDK, на Windows - MSVC и Qt 6 SDK для MSVC. `viberdb build-helper` собирает её принудительно.
 
+## Как сделано
+
+Код viberdb пишут преимущественно ИИ-агенты (Claude Code с моделью Opus) под моим руководством:
+я ставлю задачи, готовлю контекст, задаю проверки и принимаю результат. Проверки входят в
+репозиторий: тесты, clippy с предупреждениями как ошибками, CI на Linux, macOS и Windows; правила
+для агентов - в `AGENTS.md`. Как я так работаю:
+[Разработка с ИИ-агентами](https://mbutov.github.io/ru/agents/).
+
 ## Разработка
 
 * `cargo build --release`, `cargo test` (smoke-тест работает на локальном профиле, а где его нет -

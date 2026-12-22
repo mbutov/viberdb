@@ -190,6 +190,14 @@ viberdb talks to the network only to download its own releases, its helper and (
   Linux `g++` and the Qt 6 headers (Arch `qt6-base`, Debian/Ubuntu `qt6-base-dev`); macOS clang and a
   Qt 6 SDK; Windows MSVC and a Qt 6 SDK for MSVC. `viberdb build-helper` builds it on purpose.
 
+## How it is built
+
+viberdb is written mostly by coding agents (Claude Code with Claude Opus) under my direction: I set
+the tasks, prepare the context, define the checks, and review the result. The checks are part of
+the repository: tests, clippy with warnings as errors, and CI on Linux, macOS and Windows;
+`AGENTS.md` holds the rules the agents work by. How I work this way:
+[Building with coding agents](https://mbutov.github.io/agents/).
+
 ## Development
 
 * `cargo build --release`, `cargo test` (the smoke test runs on the local profile and does nothing
