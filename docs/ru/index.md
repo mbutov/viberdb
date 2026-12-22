@@ -107,7 +107,8 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 
 Общие параметры: `--format text|tsv|json` (json = JSON Lines), `--profile КАТАЛОГ`, `--account ТЕЛЕФОН`,
 `--machine-id ID|ФАЙЛ`, `--user ИМЯ`, `--key HEX`, `--downloads КАТАЛОГ`, `--viber-dir КАТАЛОГ`,
-`--plain ФАЙЛ` (уже расшифрованная копия), `--refresh` (расшифровать заново).
+`--plain ФАЙЛ` (уже расшифрованная копия), `--refresh` (расшифровать заново), `--max-age СЕКУНДЫ` или
+`VIBERDB_MAX_AGE` (брать расшифрованную копию не старше этого, даже если Viber с тех пор менял базу).
 Данные идут в stdout, сообщения - в stderr; при ошибке код выхода 1.
 
 ### Записи сообщений

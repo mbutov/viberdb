@@ -17,6 +17,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `upgrade` finds the newest release through `releases/latest`, without the GitHub API (#57).
 * CI tests the export of the helper on a plain database, checks the oldest Rust (1.89) and builds
   with `--locked` (#57).
+* `--max-age SECONDS` (`VIBERDB_MAX_AGE`) reuses a young decrypted copy while Viber is running;
+  `chats --grep` and `contacts --grep` find phones typed with spaces or dashes; the key is found and
+  the copy made in one helper run (#58).
 
 ## 0.6.0 (2026-12-22)
 

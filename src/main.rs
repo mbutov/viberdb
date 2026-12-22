@@ -83,6 +83,10 @@ struct Source {
     /// decrypt again even if the cache is current
     #[arg(long, global = true)]
     refresh: bool,
+    /// reuse a cached copy up to this many seconds old even when Viber changed the database since
+    /// (a series of queries against a running Viber); default 0: only a current copy
+    #[arg(long, value_name = "SECONDS", global = true, env = "VIBERDB_MAX_AGE")]
+    max_age: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -276,7 +280,7 @@ impl Source {
         }
         let prof = self.profile()?;
         let acc = prof.account(self.account.as_deref())?;
-        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh)?;
+        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh, self.max_age.unwrap_or(0))?;
         let data = Data::open(&d.path, Some(&acc.id))?;
         Ok(Opened { data, profile: Some(prof), account: Some(acc), path: d.path, meta: d.meta })
     }
@@ -401,7 +405,7 @@ fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> 
     if let Some(t) = &target {
         decrypt::check_output(&prof, t, force)?;
     }
-    let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true)?;
+    let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true, 0)?;
     out.line(&show(&d.path))?;
     out.flush()?;
     crate::note!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
@@ -428,8 +432,8 @@ fn grep_hit<'a>(grep: &str, name: &str, phones: impl IntoIterator<Item = &'a str
         return true;
     }
     let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-    let phone_like = grep.chars().any(|c| c.is_ascii_digit())
-        && grep.chars().all(|c| c.is_ascii_digit() || " +-().".contains(c));
+    let phone_like =
+        grep.chars().any(|c| c.is_ascii_digit()) && grep.chars().all(|c| c.is_ascii_digit() || " +-().".contains(c));
     let want = digits(grep);
     phones.into_iter().any(|p| p.contains(grep) || (phone_like && digits(p).contains(&want)))
 }

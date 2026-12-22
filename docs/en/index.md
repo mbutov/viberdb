@@ -109,7 +109,8 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
 `--machine-id ID|FILE`, `--user NAME`, `--key HEX`, `--downloads DIR`, `--viber-dir DIR`,
-`--plain FILE` (an already decrypted copy), `--refresh` (decrypt again).
+`--plain FILE` (an already decrypted copy), `--refresh` (decrypt again), `--max-age SECONDS` or
+`VIBERDB_MAX_AGE` (reuse a decrypted copy up to that age although Viber changed the database since).
 Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors.
 
 ### Message records
