@@ -91,15 +91,28 @@ fn splitmix(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Encrypts a plain page of `pgno` in place with `nonce` (into the reserve).
+/// The AES-128 key of a hexkey as the SEE driver takes it (no prefix: the first 16 bytes; `aes128:`
+/// prefix: the bytes after it, repeated), e.g. of the machine-id or username scheme.
+pub fn key_of_hexkey(hexkey: &str) -> [u8; 16] {
+    let bytes: Vec<u8> =
+        (0..hexkey.len()).step_by(2).map(|i| u8::from_str_radix(&hexkey[i..i + 2], 16).unwrap()).collect();
+    let s = bytes.strip_prefix(b"aes128:").unwrap_or(&bytes);
+    std::array::from_fn(|i| s[i % s.len()])
+}
+
+/// Encrypts a plain page of `pgno` in place with `nonce` (into the reserve), with the sample key.
 pub fn encrypt_page(pgno: u32, page: &mut [u8], nonce: [u8; 12]) {
+    encrypt_page_with(&aes_key(), pgno, page, nonce)
+}
+
+pub fn encrypt_page_with(key: &[u8; 16], pgno: u32, page: &mut [u8], nonce: [u8; 12]) {
     let usable = page.len() - RESERVE;
     page[usable..usable + 12].copy_from_slice(&nonce);
     let mut iv = [0u8; 16];
     iv[..4].copy_from_slice(&pgno.to_le_bytes());
     iv[4..].copy_from_slice(&nonce);
     let open: Vec<u8> = page[16..28].to_vec();
-    Ofb::<Aes128>::new(&aes_key().into(), &iv.into()).apply_keystream(&mut page[..usable]);
+    Ofb::<Aes128>::new(key.into(), &iv.into()).apply_keystream(&mut page[..usable]);
     if pgno == 1 {
         page[16..28].copy_from_slice(&open);
     }
@@ -114,10 +127,14 @@ pub fn page_size_of(db: &[u8]) -> usize {
 
 /// A plain database file encrypted page by page, each page with a fresh nonce.
 pub fn encrypt_db(plain: &[u8]) -> Vec<u8> {
+    encrypt_db_with(&aes_key(), plain)
+}
+
+pub fn encrypt_db_with(key: &[u8; 16], plain: &[u8]) -> Vec<u8> {
     let ps = page_size_of(plain);
     let mut out = plain.to_vec();
     for (i, page) in out.chunks_mut(ps).enumerate() {
-        encrypt_page(i as u32 + 1, page, fresh_nonce());
+        encrypt_page_with(key, i as u32 + 1, page, fresh_nonce());
     }
     out
 }
@@ -129,6 +146,8 @@ pub struct WalWriter {
     salt: (u32, u32),
     big_endian: bool,
     sum: (u32, u32),
+    /// the key of encrypted_frame()
+    pub key: [u8; 16],
     /// (page number, page, size after commit or 0) of every frame
     pub frames: Vec<(u32, Vec<u8>, u32)>,
 }
@@ -143,7 +162,7 @@ impl WalWriter {
         let sum = checksum(&data, (0, 0), big_endian);
         data.extend_from_slice(&sum.0.to_be_bytes());
         data.extend_from_slice(&sum.1.to_be_bytes());
-        WalWriter { data, page_size, salt, big_endian, sum, frames: Vec::new() }
+        WalWriter { data, page_size, salt, big_endian, sum, key: aes_key(), frames: Vec::new() }
     }
 
     /// Appends a frame with `page` as it is (already encrypted, or a test pattern).
@@ -165,7 +184,7 @@ impl WalWriter {
     /// Appends a frame of a plain page, encrypted with a fresh nonce.
     pub fn encrypted_frame(&mut self, pgno: u32, plain: &[u8], commit: u32) {
         let mut page = plain.to_vec();
-        encrypt_page(pgno, &mut page, fresh_nonce());
+        encrypt_page_with(&self.key, pgno, &mut page, fresh_nonce());
         self.frame(pgno, &page, commit);
     }
 
@@ -194,11 +213,16 @@ impl WalWriter {
 /// The frames of a plain WAL written by SQLite, encrypted: same salt, page numbers and commits, fresh
 /// nonces, checksums over the ciphertext. Frames after the first invalid one are not taken.
 pub fn encrypt_wal(plain: &[u8]) -> WalWriter {
+    encrypt_wal_with(&aes_key(), plain)
+}
+
+pub fn encrypt_wal_with(key: &[u8; 16], plain: &[u8]) -> WalWriter {
     let be32 = |off: usize| u32::from_be_bytes([plain[off], plain[off + 1], plain[off + 2], plain[off + 3]]);
     let big_endian = be32(0) == 0x377f_0683;
     let ps = be32(8) as usize;
     let salt = (be32(16), be32(20));
     let mut w = WalWriter::new(ps, salt, big_endian);
+    w.key = *key;
     let mut sum = (be32(24), be32(28));
     let mut off = 32;
     while off + 24 + ps <= plain.len() && (be32(off + 8), be32(off + 12)) == salt {

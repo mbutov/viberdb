@@ -1,7 +1,5 @@
-//! Prepares the files the binary carries (see src/bundle.rs):
-//! * unsee viberdb-unsee, when VIBERDB_BUNDLE_UNSEE names a file (the release workflow builds it from
-//!   the same source just before); otherwise nothing;
-//! * llms-full.txt: the English pages of the documentation site in one file.
+//! Prepares the files the binary carries (see src/bundle.rs): llms-full.txt, the English pages of the
+//! documentation site in one file.
 
 use std::env;
 use std::fs;
@@ -12,16 +10,6 @@ const PAGES: [&str; 4] = ["index", "changes", "keys", "schema"];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
-
-    println!("cargo:rerun-if-env-changed=VIBERDB_BUNDLE_UNSEE");
-    let unsee = out.join("bundled_unsee");
-    match env::var_os("VIBERDB_BUNDLE_UNSEE").filter(|p| !p.is_empty()) {
-        Some(p) => {
-            println!("cargo:rerun-if-changed={}", PathBuf::from(&p).display());
-            fs::copy(&p, &unsee).expect("VIBERDB_BUNDLE_UNSEE: cannot read unsee");
-        }
-        None => fs::write(&unsee, []).expect("OUT_DIR"),
-    }
 
     let mut full = String::new();
     for page in PAGES {

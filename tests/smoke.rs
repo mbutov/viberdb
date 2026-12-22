@@ -1,44 +1,50 @@
 //! End-to-end check on the local Viber profile; does nothing where there is none (CI).
+//! The history stays private: the test checks the shape of the output and never prints it (assertion
+//! messages carry only the exit status and stderr, which has no data); the decrypted copy goes into a
+//! temporary cache that is deleted afterwards, not into the cache of the user.
 
-use std::path::Path;
-use std::process::Command;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
 
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 
-/// The Viber profile and installation of this machine, as the program looks for them.
-fn have_viber() -> bool {
-    let var = |n: &str| std::path::PathBuf::from(std::env::var(n).unwrap_or_default());
-    let home = var("HOME");
-    let (profile, viber) = if cfg!(windows) {
-        (var("APPDATA").join("ViberPC"), var("LOCALAPPDATA").join("Viber"))
+/// The Viber profile of this machine, as the program looks for it.
+fn have_profile() -> bool {
+    let var = |n: &str| PathBuf::from(std::env::var(n).unwrap_or_default());
+    let profile = if cfg!(windows) {
+        var("APPDATA").join("ViberPC")
     } else if cfg!(target_os = "macos") {
-        (home.join("Library/Application Support/ViberPC"), Path::new("/Applications/Viber.app").to_path_buf())
+        var("HOME").join("Library/Application Support/ViberPC")
     } else {
-        (home.join(".ViberPC"), Path::new("/opt/viber").to_path_buf())
+        var("HOME").join(".ViberPC")
     };
-    profile.join("config.db").is_file() && viber.is_dir()
+    profile.join("config.db").is_file()
 }
 
-fn json_lines(args: &[&str]) -> Vec<serde_json::Value> {
-    let r = Command::new(BIN).arg("--format").arg("json").args(args).output().unwrap();
-    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
-    let out = String::from_utf8(r.stdout).unwrap();
+fn run(cache: &Path, args: &[&str]) -> Output {
+    let r = Command::new(BIN).arg("--format").arg("json").args(args).env("XDG_CACHE_HOME", cache).output().unwrap();
+    assert!(r.status.success(), "viberdb {}: {:?}: {}", args[0], r.status, String::from_utf8_lossy(&r.stderr));
+    r
+}
+
+fn json_lines(cache: &Path, args: &[&str]) -> Vec<serde_json::Value> {
+    let out = String::from_utf8(run(cache, args).stdout).unwrap();
     out.lines().map(|l| serde_json::from_str(l).unwrap()).collect()
 }
 
 #[test]
 fn info_chats_messages() {
-    if !have_viber() {
+    if !have_profile() {
         eprintln!("no local Viber profile, skipped");
         return;
     }
-    let r = Command::new(BIN).args(["--format", "json", "info"]).output().unwrap();
-    assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
-    let info: serde_json::Value = serde_json::from_slice(&r.stdout).unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let info: serde_json::Value = serde_json::from_slice(&run(cache.path(), &["info"]).stdout).unwrap();
     assert!(["machine-id", "username", "explicit"].contains(&info["key_scheme"].as_str().unwrap_or("")));
-    let chats = json_lines(&["chats", "--limit", "3"]);
+    assert_eq!(info["sync"].as_str(), Some("fresh"));
+    let chats = json_lines(cache.path(), &["chats", "--limit", "3"]);
     assert!(!chats.is_empty());
     let id = chats[0]["id"].to_string();
-    let msgs = json_lines(&["messages", &id, "--last", "2"]);
+    let msgs = json_lines(cache.path(), &["messages", &id, "--last", "2"]);
     assert!(msgs.iter().all(|m| m.get("sender").is_some()));
 }

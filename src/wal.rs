@@ -100,6 +100,7 @@ impl Wal {
         self.frames
     }
 
+    #[cfg(test)]
     pub fn commits(&self) -> usize {
         self.commits
     }

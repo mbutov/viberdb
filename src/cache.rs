@@ -216,7 +216,7 @@ fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &mut Hooks<'
     if State::of(src.db) == meta.state {
         return Ok(SyncReport::new(Sync::Current, cache_pages(cache, &meta)?, now().0));
     }
-    let planned = live::read_consistent_with(src.db, &mut *hooks.pause, |snap| {
+    let planned = live::read_consistent(src.db, &mut *hooks.pause, |snap| {
         let plan = plan(cache, &meta, snap, src.key);
         (hooks.read)();
         plan
@@ -378,7 +378,7 @@ fn write_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
 fn rebuild(cache: &Cache, src: &Source<'_>, old: Option<&Meta>, hooks: &mut Hooks<'_>) -> Result<SyncReport> {
     remove_leftovers(cache);
     let counter = File::open(&cache.db).and_then(|f| read_counter(&f)).map_or(1, |c| c.wrapping_add(1));
-    let built = live::read_consistent_with(src.db, &mut *hooks.pause, |snap| {
+    let built = live::read_consistent(src.db, &mut *hooks.pause, |snap| {
         let part = build(cache, snap, src.key, counter);
         (hooks.read)();
         part
@@ -471,6 +471,19 @@ fn finish(cache: &Cache, mut meta: Meta, src: &Source<'_>, state: State) -> Resu
     meta.syncing = false;
     meta.save(cache)?;
     Ok(meta.synced)
+}
+
+/// `decrypt -o`: the cache copied into `out` through a new file next to it (0600 from the first byte),
+/// renamed over `out` when complete. Under the lock of the account, so no sync changes the cache meanwhile.
+pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
+    let _lock = lock_account(cache)?;
+    let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
+    paths::chmod(part.path(), 0o600).at(part.path())?;
+    let mut from = File::open(&cache.db).at(&cache.db)?;
+    io::copy(&mut from, part.as_file_mut()).at(part.path())?;
+    part.as_file().sync_all().at(part.path())?;
+    persist(part.into_temp_path(), out)
 }
 
 /// An exclusive lock on `<cache>/<phone>.lock`, held while the returned file is open.

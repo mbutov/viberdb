@@ -1,18 +1,12 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
 mod bundle;
-// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
-// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
-#[allow(dead_code)]
 mod cache;
 mod data;
 mod db;
 mod decrypt;
 mod error;
-#[cfg(unix)]
-mod fetch;
 mod keys;
-#[allow(dead_code)]
 mod live;
 mod net;
 mod out;
@@ -23,11 +17,8 @@ mod profile;
 #[cfg(test)]
 #[path = "../tests/support/sample.rs"]
 mod sample;
-#[allow(dead_code)]
 mod see;
 mod setup;
-mod viber;
-#[allow(dead_code)]
 mod wal;
 mod watch;
 
@@ -40,7 +31,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
-use crate::decrypt::{decrypt, unsee};
+use crate::decrypt::{Decrypted, decrypt};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
 use crate::paths::{abspath, show};
@@ -82,26 +73,18 @@ struct Source {
     /// OS user of the profile owner (older key scheme)
     #[arg(long, value_name = "NAME", global = true)]
     user: Option<String>,
-    /// raw hexkey (hex digits), skips the key search
+    /// raw hexkey (hex digits), tried before the key schemes
     #[arg(long, value_name = "HEX", global = true)]
     key: Option<String>,
     /// folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
     #[arg(long, value_name = "DIR", global = true)]
     downloads: Option<String>,
-    /// Viber installation with Qt and the SEE SQLite driver (default /opt/viber or /Applications/Viber.app,
-    /// on Linux else the one from get-viber)
-    #[arg(long, value_name = "DIR", global = true)]
-    viber_dir: Option<String>,
     /// use an already decrypted copy, no profile needed
     #[arg(long, value_name = "FILE", global = true)]
     plain: Option<String>,
-    /// decrypt again even if the cache is current
+    /// build the cache of the account anew instead of syncing it page by page
     #[arg(long, global = true)]
     refresh: bool,
-    /// reuse a cached copy up to this many seconds old even when Viber changed the database since
-    /// (a series of queries against a running Viber); default 0: only a current copy
-    #[arg(long, value_name = "SECONDS", global = true, env = "VIBERDB_MAX_AGE")]
-    max_age: Option<u64>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -114,9 +97,9 @@ enum Kind {
 enum Cmd {
     /// profile, accounts, key scheme, counts
     Info,
-    /// write a plain SQLite copy of viber.db
+    /// sync the decrypted copy in the cache and print its path, or write it into a file
     Decrypt {
-        /// output file (default: cache in ~/.cache/viberdb); never inside the Viber profile
+        /// output file (default: only the cache in ~/.cache/viberdb); never inside the Viber profile
         #[arg(short, long, value_name = "FILE")]
         output: Option<String>,
         /// replace an existing output file that is not an SQLite database
@@ -221,8 +204,6 @@ enum Cmd {
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
     },
-    /// (re)build unsee for --viber-dir
-    BuildHelper,
     /// print the documentation for agents (llms.txt) from the binary
     Docs {
         /// the whole documentation (llms-full.txt)
@@ -244,7 +225,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// remove the installed command, its files and the cache with decrypted copies, unsee and Viber libraries
+    /// remove the installed command, its files and the cache with the decrypted copies
     Uninstall {
         /// directory of the command (default $XDG_BIN_HOME or ~/.local/bin)
         #[arg(long, value_name = "DIR")]
@@ -253,22 +234,15 @@ enum Cmd {
         #[arg(long)]
         keep_cache: bool,
     },
-    /// download the latest Viber .deb and unpack the libraries viberdb needs into ~/.cache/viberdb/viber
-    /// (when Viber is not installed)
-    GetViber {
-        /// download again even if the latest one is here
-        #[arg(long)]
-        force: bool,
-    },
 }
 
-/// The opened data with what it came from; profile and account are None for --plain.
+/// The opened data with what it came from; profile, account and decrypted are None for --plain.
 struct Opened {
     data: Data,
     profile: Option<Profile>,
     account: Option<Account>,
     path: PathBuf,
-    meta: Map<String, Value>,
+    decrypted: Option<Decrypted>,
 }
 
 impl Source {
@@ -281,58 +255,31 @@ impl Source {
         )
     }
 
-    /// --viber-dir / VIBER_DIR as given, else installed Viber, else the one from `viberdb get-viber`.
-    fn given_viber_dir(&self) -> Option<String> {
-        self.viber_dir.clone().or_else(|| env::var("VIBER_DIR").ok()).filter(|d| !d.is_empty())
-    }
-
-    fn viber_dir_or_default(&self) -> PathBuf {
-        self.given_viber_dir().map(PathBuf::from).unwrap_or_else(viber::default_dir)
-    }
-
-    fn viber_dir(&self) -> Result<PathBuf> {
-        let d = self.viber_dir_or_default();
-        if !viber::has_driver(&d) {
-            let hint = if d == viber::installed() && self.given_viber_dir().is_none() {
-                "install Viber Desktop or run `viberdb get-viber`"
-            } else {
-                "it is not a Viber installation"
-            };
-            return fail(format!("no Viber SQLite driver in {}: {hint}", d.display()));
-        }
-        Ok(d)
-    }
-
     /// --key as given, checked: hex digits only, an even number of them.
     fn key(&self) -> Result<Option<&str>> {
         match self.key.as_deref().filter(|k| !k.is_empty()) {
             None => Ok(None),
-            Some(k) if k.len() % 2 == 0 && k.chars().all(|c| c.is_ascii_hexdigit()) => Ok(Some(k)),
+            Some(k) if k.len().is_multiple_of(2) && k.chars().all(|c| c.is_ascii_hexdigit()) => Ok(Some(k)),
             Some(_) => fail("--key must be a hex string with an even number of digits"),
         }
     }
 
+    /// The history: the --plain copy, or the cache of the account synced first (the connection to the cache
+    /// is opened only after the sync).
     fn open(&self) -> Result<Opened> {
-        self.open_with(self.max_age.unwrap_or(0))
-    }
-
-    /// open() with a cached copy up to `max_age` seconds old.
-    fn open_with(&self, max_age: u64) -> Result<Opened> {
         let key = self.key()?;
         if let Some(plain) = &self.plain {
-            let mut meta = Map::new();
-            meta.insert("source".into(), Value::from(plain.clone()));
-            meta.insert("cached".into(), Value::Bool(true));
             // the owner of a plain copy is the contact with the --account phone (default: contact 1)
             let owner = self.account.as_deref().map(|a| a.trim_start_matches('+'));
             let data = Data::open(Path::new(plain), owner)?;
-            return Ok(Opened { data, profile: None, account: None, path: PathBuf::from(plain), meta });
+            return Ok(Opened { data, profile: None, account: None, path: PathBuf::from(plain), decrypted: None });
         }
         let prof = self.profile()?;
         let acc = prof.account(self.account.as_deref())?;
-        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh, max_age)?;
-        let data = Data::open(&d.path, Some(&acc.id))?;
-        Ok(Opened { data, profile: Some(prof), account: Some(acc), path: d.path, meta: d.meta })
+        let d = decrypt(&prof, &acc, key, self.refresh)?;
+        let data = Data::open(d.path(), Some(&acc.id))?;
+        let path = d.path().to_path_buf();
+        Ok(Opened { data, profile: Some(prof), account: Some(acc), path, decrypted: Some(d) })
     }
 }
 
@@ -399,7 +346,6 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         info.insert("plain".into(), Value::from(show(&abspath(plain))));
     } else {
         let prof = s.profile()?;
-        let vdir = s.viber_dir_or_default();
         let source = if prof.machine_id_given() {
             "given"
         } else if prof.is_copy() {
@@ -413,10 +359,6 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         info.insert("owner".into(), Value::from(prof.owner()));
         info.insert("machine_id_source".into(), Value::from(source));
         info.insert("downloads".into(), prof.downloads_dirs().iter().map(|d| Value::from(show(d))).collect());
-        info.insert("viber_dir".into(), Value::from(show(&vdir)));
-        info.insert("viber_found".into(), Value::Bool(viber::has_driver(&vdir)));
-        info.insert("viber_downloaded".into(), viber::downloaded_version(&vdir).unwrap_or(Value::Null));
-        info.insert("unsee".into(), Value::from(decrypt::unsee_source(&vdir)));
         info.insert("accounts".into(), Value::Array(accounts));
     }
     match info_counts(s) {
@@ -450,6 +392,9 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
     Ok(if info.contains_key("error") { 1 } else { 0 })
 }
 
+/// Schemas of the account database described in docs/en/schema.md.
+const DESCRIBED_SCHEMAS: [i64; 3] = [69, 83, 85];
+
 fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     let o = s.open()?;
     let c = &o.data.con;
@@ -459,8 +404,29 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
         m.insert("account".into(), Value::from(acc.id.clone()));
     }
     m.insert("decrypted".into(), Value::from(show(&o.path)));
-    m.insert("key_scheme".into(), o.meta.get("key_scheme").cloned().unwrap_or(Value::Null));
-    m.insert("cached".into(), o.meta.get("cached").cloned().unwrap_or(Value::Null));
+    if let Some(d) = &o.decrypted {
+        let r = &d.report;
+        m.insert("key_scheme".into(), Value::from(d.key_scheme));
+        m.insert("cache".into(), Value::from(show(d.path())));
+        m.insert("cached".into(), Value::Bool(r.sync != cache::Sync::Fresh));
+        m.insert("synced".into(), Value::from(r.synced.clone()));
+        m.insert("sync".into(), Value::from(r.sync.as_str()));
+        let report = serde_json::json!({
+            "rebuilt": r.rebuilt, "pages": r.pages, "rewritten": r.rewritten, "added": r.added, "cut": r.cut,
+            "wal_frames": r.wal_frames, "attempts": r.attempts,
+        });
+        m.insert("sync_report".into(), report);
+    }
+    // spec 014 FR-008: the schema (the last row of Versions, e.g. 69.0.0.0 -> 69) and the Viber that wrote last
+    let schema = c
+        .query_row("select VersionNumber from Versions order by rowid desc limit 1", [], |r| r.get_ref(0).map(db::text))
+        .ok()
+        .and_then(|v| v.split('.').next().and_then(|n| n.trim().parse::<i64>().ok()));
+    m.insert("schema_version".into(), schema.map_or(Value::Null, Value::from));
+    m.insert("schema_described".into(), Value::Bool(schema.is_some_and(|v| DESCRIBED_SCHEMAS.contains(&v))));
+    let viber_version =
+        c.query_row("select Value from Settings where Title = 'ViberVersion'", [], |r| r.get_ref(0).map(db::text));
+    m.insert("viber_version".into(), viber_version.ok().map_or(Value::Null, Value::from));
     m.insert("events".into(), one("select count(*) from Events")?);
     m.insert("chats".into(), one("select count(*) from ChatInfo")?);
     m.insert("contacts".into(), one("select count(*) from Contact")?);
@@ -477,10 +443,17 @@ fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> 
     if let Some(t) = &target {
         decrypt::check_output(&prof, t, force)?;
     }
-    let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true, 0)?;
-    out.line(&show(&d.path))?;
+    let d = decrypt(&prof, &acc, key, s.refresh)?;
+    let path = match &target {
+        Some(t) => {
+            cache::copy_to(&d.cache, t)?;
+            t.clone()
+        }
+        None => d.path().to_path_buf(),
+    };
+    out.line(&show(&path))?;
     out.flush()?;
-    crate::note!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
+    crate::note!("key scheme: {}", d.key_scheme);
     Ok(0)
 }
 
@@ -678,9 +651,10 @@ fn cmd_watch(
     }
     let prof = a.src.profile()?;
     let acc = prof.account(a.src.account.as_deref())?;
-    // always a current copy: --max-age would only delay the events
-    let open = || a.src.open_with(0).map(|o| o.data);
-    let state = || decrypt::source_state(&acc.db);
+    // each look syncs the cache first and only then opens it; no connection to the cache stays open
+    // across a sync (a rebuilt cache is a new file, and a sync must not close the locks of a reader)
+    let open = || a.src.open().map(|o| o.data);
+    let state = || live::State::of(&acc.db);
     let mut seen = state();
     let data = open()?;
     let ids = chat_ids(&data, chats)?;
@@ -1005,27 +979,25 @@ fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     let bin = setup::bin_dir(dir);
     let got = setup::install(&setup::current_exe()?, &bin)?;
     let data = bundle::data_dir();
-    bundle::write_data(&data, &crate::decrypt::source_sha())?;
+    bundle::write_data(&data)?;
     if got.already {
         out.line(&format!("viberdb {} is installed as {}", setup::VERSION, show(&got.path)))?;
     } else {
         out.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
     }
-    out.line(&format!("its files (viberdb-unsee, documentation) in {}", show(&data)))?;
+    out.line(&format!("its files (documentation) in {}", show(&data)))?;
     out.flush()?;
     if !setup::in_path(&bin) {
         crate::note!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
-    }
-    if !viber::has_driver(&viber::default_dir()) {
-        crate::note!("note: Viber is not installed: run viberdb get-viber");
     }
     Ok(0)
 }
 
 fn run(a: &Cli, out: &mut Out) -> Result<u8> {
     let Some(cmd) = &a.cmd else {
-        let mut c = Cli::command();
-        c.error(clap::error::ErrorKind::MissingSubcommand, "a command is required").exit();
+        let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
+        let _ = e.print();
+        return Ok(1);
     };
     match cmd {
         Cmd::Info => cmd_info(a, out),
@@ -1044,10 +1016,6 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Sql { query } => cmd_sql(a, out, query),
         Cmd::Watch { chat, reactions, since, interval } => cmd_watch(a, out, chat, *reactions, since, *interval),
         Cmd::Events { after, chat, reactions, limit } => cmd_events(a, out, after, chat, *reactions, *limit),
-        Cmd::BuildHelper => {
-            out.line(&show(&unsee(&a.src.viber_dir()?, true)?))?;
-            Ok(0)
-        }
         Cmd::Docs { full } => {
             out.line(if *full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end())?;
             Ok(0)
@@ -1055,7 +1023,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Install { dir } => cmd_install(out, dir.as_deref()),
         Cmd::Upgrade { version, force } => {
             let u = setup::upgrade(&setup::current_exe()?, version.as_deref(), *force)?;
-            // an installed viberdb: the new binary writes its own files (unsee, documentation)
+            // an installed viberdb: the new binary writes its own files (documentation)
             if u.changed && bundle::data_dir().join("VERSION").exists() {
                 let dir = u.path.parent().map(show).unwrap_or_default();
                 let _ = std::process::Command::new(&u.path).args(["install", "--dir", &dir]).output();
@@ -1088,30 +1056,18 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             }
             Ok(0)
         }
-        #[cfg(not(unix))]
-        Cmd::GetViber { .. } => {
-            fail("get-viber downloads the Linux package of Viber; install Viber Desktop from viber.com here")
-        }
-        #[cfg(unix)]
-        Cmd::GetViber { force } => {
-            let got = fetch::get_viber(*force)?;
-            let state = if got.downloaded { "downloaded" } else { "up to date" };
-            out.line(&format!("{}\t{}\t{state}", show(&got.dir), got.version))?;
-            if viber::has_driver(&viber::installed()) {
-                out.flush()?;
-                crate::note!(
-                    "note: {} is installed and is used by default; pass --viber-dir {} to use this one",
-                    show(&viber::installed()),
-                    show(&got.dir)
-                );
-            }
-            Ok(0)
-        }
     }
 }
 
 fn main() -> ExitCode {
-    let a = Cli::parse();
+    let a = match Cli::try_parse() {
+        Ok(a) => a,
+        // --help prints to stdout with 0; a wrong or removed argument exits with 1, as every error
+        Err(e) => {
+            let _ = e.print();
+            return ExitCode::from(if e.use_stderr() { 1 } else { 0 });
+        }
+    };
     setup::remove_stale_old();
     if a.version {
         println!("{}", env!("CARGO_PKG_VERSION"));

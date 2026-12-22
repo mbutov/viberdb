@@ -1,17 +1,83 @@
-//! SQLite helpers shared by the profile (config.db) and the queries (plain viber.db).
+//! SQLite helpers shared by the profile (config.db) and the queries (the decrypted copy).
 
+use std::fs;
+use std::io;
 use std::path::Path;
+use std::thread::sleep;
+use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, MAIN_DB, OpenFlags};
 use serde_json::Value;
 
-use crate::error::Result;
+use crate::error::{IoContext, Result, fail};
+use crate::live::{self, State};
+use crate::wal::Wal;
 
 /// Read-only connection; the path is passed as is, not as a URI.
 pub fn open_ro(path: &Path) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     Ok(Connection::open_with_flags(path, flags)?)
+}
+
+/// An unencrypted SQLite file of the Viber profile (config.db) for reading, the way the live database is
+/// read (spec 001 FR-018): the file and its WAL are read as bytes while their size and mtime stay, the
+/// committed WAL frames go over the pages in memory, and SQLite opens that image in memory, read-only.
+/// No SQLite lock on the profile, no journal or -shm next to it.
+pub fn open_profile_file(path: &Path) -> Result<Connection> {
+    for attempt in 1..=live::TRIES {
+        let before = State::of(path);
+        let read = read_files(path);
+        if State::of(path) == before {
+            let (db, wal) = read?;
+            let image = image(path, db, wal)?;
+            let mut con = Connection::open_in_memory()?;
+            con.deserialize_read_exact(MAIN_DB, image.as_slice(), image.len(), true)?;
+            return Ok(con);
+        }
+        sleep(Duration::from_millis(100 * u64::from(attempt)));
+    }
+    fail(format!("{} kept changing while it was read; try again", path.display()))
+}
+
+fn read_files(path: &Path) -> Result<(Vec<u8>, Vec<u8>)> {
+    let db = fs::read(path).at(path)?;
+    let wal_path = live::wal_path(path);
+    let wal = match fs::read(&wal_path) {
+        Ok(w) => w,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(e).at(&wal_path),
+    };
+    Ok((db, wal))
+}
+
+/// The database file with the committed WAL applied, as a rollback journal database (bytes 18-19 = 1).
+fn image(path: &Path, mut db: Vec<u8>, wal: Vec<u8>) -> Result<Vec<u8>> {
+    if db.len() < 100 {
+        return if db.is_empty() { Ok(db) } else { fail(format!("{}: not an SQLite database", path.display())) };
+    }
+    let page_size = match u16::from_be_bytes([db[16], db[17]]) {
+        1 => 65536,
+        n => usize::from(n),
+    };
+    if !(512..=65536).contains(&page_size) || !page_size.is_power_of_two() {
+        return fail(format!("{}: not an SQLite database", path.display()));
+    }
+    let wal = Wal::parse(wal, page_size).map_err(|e| crate::error::Error::Msg(format!("{}: {e}", path.display())))?;
+    if let Some(pages) = wal.db_pages() {
+        db.resize(pages as usize * page_size, 0);
+        for pgno in 1..=pages {
+            if let Some(p) = wal.page(pgno) {
+                let at = (pgno as usize - 1) * page_size;
+                db[at..at + page_size].copy_from_slice(p);
+            }
+        }
+    }
+    if db.len() >= 100 {
+        db[18] = 1; // the WAL is applied: the image is an ordinary database
+        db[19] = 1;
+    }
+    Ok(db)
 }
 
 /// A column value as JSON: integers stay integers, blobs become hex strings.
@@ -46,6 +112,48 @@ pub fn clean(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn names(con: &Connection) -> Vec<String> {
+        let mut st = con.prepare("select name from t order by rowid").unwrap();
+        st.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+    }
+
+    #[test]
+    fn profile_file_with_its_wal_is_read_without_touching_it() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("config.db");
+        let writer = Connection::open(&path).unwrap();
+        writer.execute_batch("pragma journal_mode=wal; pragma wal_autocheckpoint=0; create table t(name);").unwrap();
+        writer.execute_batch("insert into t values ('a'); insert into t values ('b');").unwrap();
+        let files = |dir: &Path| {
+            let mut v: Vec<_> = fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+            v.sort();
+            v
+        };
+        let before = (files(d.path()), State::of(&path), fs::read(live::wal_path(&path)).unwrap());
+        let con = open_profile_file(&path).unwrap();
+        assert_eq!(names(&con), ["a", "b"], "the committed rows of the WAL");
+        assert!(con.execute_batch("insert into t values ('c')").is_err(), "read-only");
+        // the writer is not blocked by the reader
+        writer.execute_batch("insert into t values ('d')").unwrap();
+        assert_eq!(names(&con), ["a", "b"]);
+        drop(con);
+        assert_eq!(before.0, files(d.path()));
+        drop(writer); // checkpoints, the WAL goes
+        assert_eq!(names(&open_profile_file(&path).unwrap()), ["a", "b", "d"]);
+    }
+
+    #[test]
+    fn profile_file_in_rollback_mode() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("config.db");
+        Connection::open(&path).unwrap().execute_batch("create table t(name); insert into t values ('x');").unwrap();
+        assert_eq!(names(&open_profile_file(&path).unwrap()), ["x"]);
+        fs::write(&path, b"not a database at all, but long enough to have a header of one hundred bytes ......")
+            .unwrap();
+        assert!(open_profile_file(&path).is_err());
+        assert!(open_profile_file(&d.path().join("none.db")).is_err());
+    }
 
     #[test]
     fn clean_drops_bidi_marks() {
