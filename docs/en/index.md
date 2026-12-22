@@ -206,8 +206,10 @@ viberdb talks to the network only to download its own releases (`upgrade`).
 
 * `viberdb info` shows the profile, the accounts, the key scheme, the cache and the error.
 * "no key opened": a profile from another machine needs its machine id (`--machine-id`).
-* "Viber kept writing; the data may lag behind": Viber changed the database during five reads in a
-  row; the answer comes from the previous decrypted copy. Run the command again.
+* "...; the data may lag behind": the answer comes from the previous decrypted copy - Viber changed
+  the database during five reads in a row ("Viber kept writing"), another viberdb kept reading the
+  copy for over 10 seconds, or on Windows a rebuilt copy could not replace the one open in another
+  viberdb. Run the command again.
 * "unsupported encryption": the database is not encrypted the way viberdb knows (SEE with a 12-byte
   nonce per page).
 * `--refresh` builds the decrypted copy anew.

@@ -38,8 +38,9 @@ Ask the user before downloading or installing anything.
   asked to be told, and stop it when the task is over. Several agents may follow at once: each keeps
   its own cursor, the decrypted copy is shared.
 - With a running Viber each command first syncs the decrypted copy: only the pages that changed are
-  decrypted. "Viber kept writing; the data may lag behind" on stderr means the answer came from the
-  previous copy; run the command again for the newest data.
+  decrypted. "...; the data may lag behind" on stderr (Viber kept writing, or another viberdb kept
+  reading the copy) means the answer came from the previous copy; run the command again for the
+  newest data.
 
 ## Commands
 
