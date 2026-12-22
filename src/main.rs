@@ -13,12 +13,18 @@ mod out;
 mod paths;
 mod platform;
 mod profile;
+/// Synthetic SEE databases and WAL journals for the tests, shared with the tests in tests/.
+#[cfg(test)]
+#[path = "../tests/support/sample.rs"]
+mod sample;
 // The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
 // and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
 #[allow(dead_code)]
 mod see;
 mod setup;
 mod viber;
+#[allow(dead_code)]
+mod wal;
 mod watch;
 
 use std::env;
