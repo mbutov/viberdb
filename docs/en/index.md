@@ -192,11 +192,8 @@ viberdb talks to the network only to download its own releases, its helper and (
 
 ## How it is built
 
-viberdb is written mostly by coding agents (Claude Code with Claude Opus) under my direction: I set
-the tasks, prepare the context, define the checks, and review the result. The checks are part of
-the repository: tests, clippy with warnings as errors, and CI on Linux, macOS and Windows;
-`AGENTS.md` holds the rules the agents work by. How I work this way:
-[Building with coding agents](https://mbutov.github.io/agents/).
+viberdb is written mostly by coding agents (Claude Code with Claude Opus) under my direction.
+[How I work](https://mbutov.github.io/agents/).
 
 ## Development
 
