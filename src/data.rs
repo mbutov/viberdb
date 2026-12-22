@@ -1,7 +1,7 @@
 //! Queries over a decrypted (plain) copy of viber.db.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -173,6 +173,39 @@ pub struct Query<'a> {
     pub newest_first: bool,
     /// search the whole JSON metadata, not only the INFO_TEXT fields
     pub meta: bool,
+}
+
+/// A position in the history of an account: the last event seen and (29.x, where reactions have a table
+/// of their own) the last reaction. Both ids only grow (AUTOINCREMENT), so a cursor stays valid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Cursor {
+    pub event: i64,
+    pub reaction: i64,
+}
+
+impl Cursor {
+    /// "EVENT" or "EVENT.REACTION".
+    pub fn parse(s: &str) -> Option<Cursor> {
+        let (e, r) = s.split_once('.').unwrap_or((s, "0"));
+        let num = |x: &str| (!x.is_empty() && x.chars().all(|c| c.is_ascii_digit())).then(|| x.parse().ok()).flatten();
+        Some(Cursor { event: num(e)?, reaction: num(r)? })
+    }
+}
+
+impl std::fmt::Display for Cursor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.event, self.reaction)
+    }
+}
+
+/// What is kept of a recent message to notice its deletion.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recent {
+    /// message type code (72: deleted for everyone)
+    pub code: i64,
+    pub chat_id: i64,
+    pub token: Value,
+    pub ts: i64,
 }
 
 pub struct Data {
@@ -431,27 +464,130 @@ impl Data {
 
     /// Subquery with one row per message (and reaction) in the same columns for both schemas.
     fn events_source(&self, reactions: bool) -> String {
-        if !self.merged {
-            return format!(
+        match (self.merged, reactions) {
+            (true, true) => format!("({} union all {})", self.merged_messages(), self.merged_reactions()),
+            (true, false) => format!("({})", self.merged_messages()),
+            (false, _) => format!(
                 "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
                  m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
                  from Events e left join Messages m on m.EventID = e.EventID \
                  where e.Type in ({}))",
                 if reactions { "0, 3" } else { "0" }
-            );
+            ),
         }
-        let mut src = format!(
+    }
+
+    /// 29.x: the messages in the columns of events_source.
+    fn merged_messages(&self) -> String {
+        format!(
             "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
              MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
+        )
+    }
+
+    /// 29.x: the reactions in the columns of events_source (EventID is the ReactionID).
+    fn merged_reactions(&self) -> String {
+        format!(
+            "select ReactionID EventID, TimeStamp, ContactID = {} Direction, {EVENT_REACTION} etype, ChatID, \
+             ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath \
+             from Reactions",
+            self.self_id
+        )
+    }
+
+    // --- following the history (watch, events) -------------------------------------------
+    /// The current end of the history: the last event and (29.x) the last reaction.
+    pub fn cursor(&self) -> Result<Cursor> {
+        let max = |sql: &str| -> Result<i64> {
+            Ok(self.con.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
+        };
+        let reaction = if self.merged { max("select max(ReactionID) from Reactions")? } else { 0 };
+        Ok(Cursor { event: max("select max(EventID) from Events")?, reaction })
+    }
+
+    /// What was recorded after `after`, in the order it was recorded, each with the cursor after it:
+    /// messages, edits (with `edit_of`) and, with `reactions`, reactions.
+    pub fn after(&self, after: Cursor, chat_ids: Option<&[i64]>, reactions: bool) -> Result<Vec<(Cursor, Message)>> {
+        let chats = match chat_ids.filter(|ids| !ids.is_empty()) {
+            Some(ids) => format!(" and e.ChatID in ({})", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+            None => String::new(),
+        };
+        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let rows = |src: String, from: i64| -> Result<Vec<(i64, Message)>> {
+            let sql = format!("select * from {src} e where e.EventID > ?{chats} order by e.EventID");
+            let mut st = self.con.prepare(&sql)?;
+            let mut rows = st.query([from])?;
+            let mut out = Vec::new();
+            while let Some(r) = rows.next()? {
+                let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+                let mut m = self.message(&cols, &names);
+                // new: changed later only by an edit of its own; an edit carries the new text
+                let is_edit = m.contains_key("edit_of");
+                m.insert("edited".into(), Value::Bool(is_edit));
+                out.push((cols[0].as_i64().unwrap_or(0), m));
+            }
+            Ok(out)
+        };
+        let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
+        if !self.merged {
+            // 27.x: reactions are events too, one sequence
+            let all = rows(self.events_source(reactions), after.event)?;
+            return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, reaction: 0 }, m)).collect());
+        }
+        let msgs = rows(format!("({})", self.merged_messages()), after.event)?;
+        let reacts =
+            if reactions { rows(format!("({})", self.merged_reactions()), after.reaction)? } else { Vec::new() };
+        // two sequences, each in the order of its ids, merged by time: the cursor of an item covers
+        // everything before it in both
+        let (mut i, mut j, mut at) = (0, 0, after);
+        let mut out = Vec::with_capacity(msgs.len() + reacts.len());
+        while i < msgs.len() || j < reacts.len() {
+            let take_msg = j >= reacts.len() || (i < msgs.len() && ts(&msgs[i].1) <= ts(&reacts[j].1));
+            if take_msg {
+                at.event = msgs[i].0;
+                out.push((at, msgs[i].1.clone()));
+                i += 1;
+            } else {
+                at.reaction = reacts[j].0;
+                out.push((at, reacts[j].1.clone()));
+                j += 1;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The messages with an EventID above `from` (not reactions): what is needed to notice that one
+    /// was deleted (its row is gone, or it became code 72).
+    pub fn recent(&self, from: i64, chat_ids: Option<&[i64]>) -> Result<BTreeMap<i64, Recent>> {
+        let chats = match chat_ids.filter(|ids| !ids.is_empty()) {
+            Some(ids) => format!(" and e.ChatID in ({})", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
+            None => String::new(),
+        };
+        let sql = format!(
+            "select e.EventID, e.mtype, e.ChatID, e.Token, e.TimeStamp from {} e where e.EventID > ?{chats}",
+            self.events_source(false)
         );
-        if reactions {
-            src += &format!(
-                " union all select ReactionID, TimeStamp, ContactID = {}, {EVENT_REACTION}, \
-                 ChatID, ContactID, Token, null, MessageToken, null, null, null from Reactions",
-                self.self_id
+        let mut st = self.con.prepare(&sql)?;
+        let mut rows = st.query([from])?;
+        let mut out = BTreeMap::new();
+        while let Some(r) = rows.next()? {
+            let id: i64 = r.get(0)?;
+            out.insert(
+                id,
+                Recent {
+                    code: db::json(r.get_ref(1)?).as_i64().unwrap_or(0),
+                    chat_id: db::json(r.get_ref(2)?).as_i64().unwrap_or(0),
+                    token: db::json(r.get_ref(3)?),
+                    ts: db::json(r.get_ref(4)?).as_i64().unwrap_or(0),
+                },
             );
         }
-        format!("({src})")
+        Ok(out)
+    }
+
+    /// The name of a chat (as `chats` shows it).
+    pub fn chat_name(&self, id: i64) -> Result<String> {
+        Ok(self.chats()?.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default())
     }
 
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
@@ -520,6 +656,10 @@ impl Data {
         m.insert("file_md5".into(), Value::from(md5_hex(fi.get("FileHash"))));
         m.insert("payload_path".into(), path_or_empty(payload));
         m.insert("thumbnail_path".into(), path_or_empty(thumb));
+        // an edit (shown when its original is not in the history, and by watch): the token it changes
+        if let Some(t) = info.get("edit").and_then(|e| e.get("token")) {
+            m.insert("edit_of".into(), t.clone());
+        }
         m
     }
 }
@@ -1064,6 +1204,59 @@ mod schema_tests {
             assert_eq!(m[0]["reply_to"], Value::Null, "{layout}");
             assert_eq!(field(&messages(data, 20, false)[0], "sender"), "Bobby", "{layout}: ClientName");
         });
+    }
+
+    #[test]
+    fn following_the_history() {
+        both(|data, layout| {
+            let after = |c: Cursor, chats: Option<&[i64]>| data.after(c, chats, true).unwrap();
+            let all = after(Cursor::default(), None);
+            assert_eq!(all.len(), 13, "{layout}: 11 events (with the edits) and 2 reactions");
+            assert_eq!(all.last().unwrap().0, data.cursor().unwrap(), "{layout}: the last cursor is the end");
+            // from the cursor of any item: exactly the items after it
+            for (k, (c, _)) in all.iter().enumerate() {
+                assert_eq!(after(*c, None).len(), all.len() - k - 1, "{layout}: after item {k}");
+            }
+            let edit = all.iter().find(|(_, m)| m.contains_key("edit_of")).unwrap();
+            assert_eq!((field(&edit.1, "text"), edit.1["edit_of"].clone()), ("hello!", json!(102)), "{layout}");
+            let kinds: Vec<&str> = all.iter().map(|(_, m)| field(m, "type")).collect();
+            assert_eq!(kinds.iter().filter(|k| **k == "reaction").count(), 2, "{layout}");
+            let family = after(Cursor::default(), Some(&[20]));
+            assert!(family.iter().all(|(_, m)| m["chat_id"] == json!(20)), "{layout}");
+            assert_eq!(family.len(), 2, "{layout}: a message and a reaction");
+            assert!(
+                data.after(Cursor::default(), None, false).unwrap().iter().all(|(_, m)| field(m, "type") != "reaction")
+            );
+        });
+    }
+
+    #[test]
+    fn deletions_are_noticed() {
+        use crate::watch::{Deletions, Follow};
+        for (name, make) in [("27.x", layout_27 as fn(&Path)), ("29.x", layout_29)] {
+            let d = tempfile::tempdir().unwrap();
+            let db = d.path().join("plain.db");
+            make(&db);
+            let f = Follow { chat_ids: None, reactions: false };
+            let mut del = Deletions::default();
+            let data = Data::open(&db, Some("375000000001")).unwrap();
+            let end = data.cursor().unwrap();
+            assert!(del.update(&data, &f, end).unwrap().is_empty(), "{name}");
+            drop(data);
+            let con = Connection::open(&db).unwrap();
+            let table = if name == "27.x" { "Messages" } else { "Events" };
+            let code = if name == "27.x" { "Type" } else { "MessageType" };
+            con.execute(&format!("update {table} set {code} = 72, Body = null where EventID = 8"), []).unwrap();
+            con.execute(&format!("delete from {table} where EventID = 7"), []).unwrap();
+            con.execute("delete from Events where EventID = 7", []).unwrap();
+            drop(con);
+            let data = Data::open(&db, Some("375000000001")).unwrap();
+            let gone = del.update(&data, &f, end).unwrap();
+            let got: Vec<(&str, &str, Value)> =
+                gone.iter().map(|m| (field(m, "chat"), field(m, "deleted_for"), m["token"].clone())).collect();
+            assert_eq!(got, [("Family", "me", json!(107)), ("+375000000004", "everyone", json!(108))], "{name}");
+            assert!(del.update(&data, &f, end).unwrap().is_empty(), "{name}: reported once");
+        }
     }
 
     #[test]

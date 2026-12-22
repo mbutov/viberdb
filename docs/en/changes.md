@@ -25,6 +25,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * An edited message is shown once, with the new text and `edited: true`; the edit itself is no
   longer listed as another message. A message deleted for everyone (code 72) is `deleted`, not
   `service` (#61).
+* `watch` follows a running Viber (new messages, edits, reactions, deletions) and `events --after
+  CURSOR` gives what came since a cursor; several agents at once share one decrypted copy (#61).
 
 ## 0.6.0 (2026-12-22)
 

@@ -52,6 +52,11 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - any read-only SQL on the decrypted copy.
+* `watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME]` - follow a
+  running Viber, one event record per line (`event`: message, edited,
+  reaction, deleted; `cursor`) until stopped; `events --after CURSOR` - one
+  batch after a cursor, the last line is the new cursor. Run them only when
+  the user asked to follow Viber, and stop `watch` when the task is over.
 * `decrypt [-o FILE] [--force]` - write a plain SQLite copy for other tools
   (never inside the Viber profile; an existing file is replaced only when it
   is an SQLite database, or with `--force`); later
@@ -133,7 +138,15 @@ Rust, `src/`:
 * `decrypt.rs` - the helper (see the order above), snapshot, key search,
   export, cache. The binary carries `helper/viber_see.cpp`, `helper/build.sh`
   and `helper/build.ps1`, so a local build needs no checkout.
-* `data.rs` - queries and message decoding for both schemas; `Attachments`.
+* `data.rs` - queries and message decoding for both schemas; `Attachments`;
+  `Cursor` (last EventID and, 29.x, last ReactionID - both AUTOINCREMENT),
+  `after()` and `recent()` for following the history.
+* `watch.rs` - `watch` and `events`: event records, deletions noticed by
+  comparing the last messages of two copies. A watcher looks at the size and
+  mtime of viber.db and its WAL every `--interval` seconds and takes a new
+  copy only after a change; several watchers share the cached copy (one
+  decryption per change). How Viber records edits and deletions:
+  `docs/en/schema.md`.
 * `fetch.rs` - `get-viber`: the `.deb` (ar, control and data tars) is read as
   a stream, only the driver and the Qt libraries are written, `ldd` checks
   that nothing is missing.

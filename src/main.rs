@@ -15,6 +15,7 @@ mod platform;
 mod profile;
 mod setup;
 mod viber;
+mod watch;
 
 use std::env;
 use std::fs;
@@ -24,7 +25,7 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
-use crate::data::{Attachments, Chat, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
+use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
 use crate::decrypt::{decrypt, helper};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
@@ -176,6 +177,36 @@ enum Cmd {
     },
     /// run SQL on the decrypted copy (read-only)
     Sql { query: String },
+    /// follow a running Viber: print new messages, edits, reactions and deletions until stopped
+    Watch {
+        /// only this chat (id, name, part of the name or phone of a direct chat); repeat for several
+        #[arg(long, value_name = "CHAT")]
+        chat: Vec<String>,
+        /// include reactions (likes)
+        #[arg(long)]
+        reactions: bool,
+        /// first print what came after a cursor, or since an age (30s, 10m, 2h, 1d) or a local time
+        #[arg(long, value_name = "CURSOR|AGE|TIME")]
+        since: Option<String>,
+        /// seconds between two looks at viber.db (a look is a stat of two files)
+        #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
+        interval: f64,
+    },
+    /// print what Viber recorded after a cursor, then the new cursor (for agents that look from time to time)
+    Events {
+        /// a cursor of an earlier `events` or `watch`; without it only the current cursor is printed
+        #[arg(long, value_name = "CURSOR")]
+        after: Option<String>,
+        /// only this chat; repeat for several
+        #[arg(long, value_name = "CHAT")]
+        chat: Vec<String>,
+        /// include reactions (likes)
+        #[arg(long)]
+        reactions: bool,
+        /// at most N events; the cursor then points after the last one printed
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+    },
     /// (re)build the helper for --viber-dir
     BuildHelper,
     /// print the documentation for agents (llms.txt) from the binary
@@ -268,6 +299,11 @@ impl Source {
     }
 
     fn open(&self) -> Result<Opened> {
+        self.open_with(self.max_age.unwrap_or(0))
+    }
+
+    /// open() with a cached copy up to `max_age` seconds old.
+    fn open_with(&self, max_age: u64) -> Result<Opened> {
         let key = self.key()?;
         if let Some(plain) = &self.plain {
             let mut meta = Map::new();
@@ -280,7 +316,7 @@ impl Source {
         }
         let prof = self.profile()?;
         let acc = prof.account(self.account.as_deref())?;
-        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh, self.max_age.unwrap_or(0))?;
+        let d = decrypt(&prof, &acc, None, &self.viber_dir()?, key, self.refresh, max_age)?;
         let data = Data::open(&d.path, Some(&acc.id))?;
         Ok(Opened { data, profile: Some(prof), account: Some(acc), path: d.path, meta: d.meta })
     }
@@ -317,6 +353,28 @@ fn fmt_message(m: &Message, with_chat: bool, path: Option<&str>) -> String {
         body = format!("(reply to: {}) {body}", chars(&plain(&m["reply_text"]), 60));
     }
     format!("{head}: {}", body.replace('\n', "\n    "))
+}
+
+/// An event record of watch/events as text.
+fn fmt_event(r: &Message) -> String {
+    match field(r, "event") {
+        "deleted" => format!(
+            "{} [{}] a message was deleted (for {})",
+            field(r, "time"),
+            field(r, "chat"),
+            field(r, "deleted_for")
+        ),
+        "edited" => format!("{} (edited)", fmt_message(r, true, None)),
+        _ => fmt_message(r, true, None),
+    }
+}
+
+/// --chat of watch/events: chat ids, or None for all chats.
+fn chat_ids(data: &Data, chats: &[String]) -> Result<Option<Vec<i64>>> {
+    if chats.is_empty() {
+        return Ok(None);
+    }
+    chats.iter().map(|c| data.resolve_chat(c).map(|c| c.id)).collect::<Result<Vec<_>>>().map(Some)
 }
 
 // --- commands -----------------------------------------------------------------------------
@@ -555,6 +613,119 @@ fn cmd_messages(
     Ok(0)
 }
 
+fn cmd_events(
+    a: &Cli,
+    out: &mut Out,
+    after: &Option<String>,
+    chats: &[String],
+    reactions: bool,
+    limit: Option<usize>,
+) -> Result<u8> {
+    let o = a.src.open()?;
+    let ids = chat_ids(&o.data, chats)?;
+    let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+    let (mut records, mut cursor) = match after.as_deref().filter(|s| !s.is_empty()) {
+        None => (Vec::new(), o.data.cursor()?),
+        Some(s) => match Cursor::parse(s) {
+            Some(c) => watch::after(&o.data, c, &f)?,
+            None => return fail(format!("bad cursor '{s}': use the `cursor` of an earlier events or watch")),
+        },
+    };
+    if let Some(n) = limit.filter(|&n| n > 0 && n < records.len()) {
+        records.truncate(n);
+        cursor = Cursor::parse(field(&records[n - 1], "cursor")).unwrap_or(cursor);
+    }
+    for r in &records {
+        out.row(r, &fmt_event(r))?;
+    }
+    // the cursor to pass next time: the last line (in tsv, where rows have the columns of the header,
+    // on stderr)
+    if a.format == Format::Tsv {
+        crate::note!("cursor {cursor}");
+    } else {
+        let mut c = Map::new();
+        c.insert("event".into(), Value::from("cursor"));
+        c.insert("cursor".into(), Value::from(cursor.to_string()));
+        out.row(&c, &format!("cursor {cursor}"))?;
+    }
+    Ok(0)
+}
+
+fn cmd_watch(
+    a: &Cli,
+    out: &mut Out,
+    chats: &[String],
+    reactions: bool,
+    since: &Option<String>,
+    interval: f64,
+) -> Result<u8> {
+    if a.src.plain.is_some() {
+        return fail("watch follows a Viber profile; a plain copy does not change (events --after reads it)");
+    }
+    let prof = a.src.profile()?;
+    let acc = prof.account(a.src.account.as_deref())?;
+    // always a current copy: --max-age would only delay the events
+    let open = || a.src.open_with(0).map(|o| o.data);
+    let state = || decrypt::source_state(&acc.db);
+    let mut seen = state();
+    let data = open()?;
+    let ids = chat_ids(&data, chats)?;
+    let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+    let mut cursor = data.cursor()?;
+    match since
+        .as_deref()
+        .filter(|s| !s.is_empty())
+        .map(|s| watch::parse_since(s, chrono::Utc::now().timestamp_millis()))
+    {
+        None => {}
+        Some(Err(e)) => return Err(e),
+        Some(Ok(watch::Since::Cursor(c))) => {
+            let (records, c) = watch::after(&data, c, &f)?;
+            for r in &records {
+                out.row(r, &fmt_event(r))?;
+            }
+            cursor = c;
+        }
+        Some(Ok(watch::Since::Time(t))) => {
+            let q = Query { chat_ids: f.chat_ids, since: Some(t), reactions, ..Default::default() };
+            data.messages(&q, |m| {
+                let r = watch::record(watch::kind(&m), cursor, m);
+                out.row(&r, &fmt_event(&r))?;
+                Ok(())
+            })?;
+        }
+    }
+    let mut deletions = watch::Deletions::default();
+    deletions.update(&data, &f, cursor)?;
+    drop(data); // the cached copy may be replaced meanwhile (on Windows not while it is open)
+    out.flush()?;
+    crate::note!("viberdb: watching from cursor {cursor}; Ctrl+C stops");
+    let pause = watch::interval(interval);
+    loop {
+        std::thread::sleep(pause);
+        let now = state();
+        if now == seen {
+            continue;
+        }
+        let data = match open() {
+            Ok(d) => d,
+            Err(e) => {
+                crate::note!("viberdb: {e} (trying again)");
+                continue;
+            }
+        };
+        seen = now;
+        let (records, c) = watch::after(&data, cursor, &f)?;
+        cursor = c;
+        let gone = deletions.update(&data, &f, cursor)?;
+        drop(data);
+        for r in records.iter().chain(&gone) {
+            out.row(r, &fmt_event(r))?;
+        }
+        out.flush()?;
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn cmd_search(
     a: &Cli,
@@ -789,6 +960,8 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             cmd_attachments(a, out, chat, since, until, copy_to, *missing)
         }
         Cmd::Sql { query } => cmd_sql(a, out, query),
+        Cmd::Watch { chat, reactions, since, interval } => cmd_watch(a, out, chat, *reactions, since, *interval),
+        Cmd::Events { after, chat, reactions, limit } => cmd_events(a, out, after, chat, *reactions, *limit),
         Cmd::BuildHelper => {
             out.line(&show(&helper(&a.src.viber_dir()?, true)?))?;
             Ok(0)
