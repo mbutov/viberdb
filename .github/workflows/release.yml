@@ -1,9 +1,8 @@
 # One tag X.Y.Z releases everything: for every platform (static x86_64 Linux, Apple Silicon macOS, x86_64
-# Windows) the job builds the helper viber_see first and then viberdb with it inside, and the release
-# carries both files, SHA256SUMS (with a line for helper/viber_see.cpp, the source of the helpers) and
-# build provenance attestations. viberdb is run as downloaded or installed with `viberdb install`;
-# `viberdb upgrade` finds the file of its platform; a viberdb built from the sources takes the helper of
-# the release of its version when the source line matches.
+# Windows) the job builds the helper viber_see first and then viberdb with it inside; the release carries
+# the viberdb files, SHA256SUMS and build provenance attestations (the helper is published only inside
+# viberdb). viberdb is run as downloaded or installed with `viberdb install`; `viberdb upgrade` finds the
+# file of its platform; a viberdb built from the sources builds its helper itself.
 # The helper: Linux against the Qt of the Viber package (downloaded from the Viber CDN only to link
 # against, not published), macOS and Windows against the Qt SDK of the oldest Qt among the supported
 # Viber versions (Viber 27 ships Qt 6.10, Viber 29 Qt 6.11; Qt is backward compatible).
@@ -60,7 +59,6 @@ jobs:
           cargo build --locked --release --target x86_64-unknown-linux-musl
           mkdir dist
           cp target/x86_64-unknown-linux-musl/release/viberdb dist/viberdb-linux-x86_64
-          cp "$RUNNER_TEMP/viber_see" dist/viber_see-linux-x86_64
           file dist/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -102,7 +100,6 @@ jobs:
           cargo build --locked --release
           mkdir dist
           cp target/release/viberdb dist/viberdb-macos-arm64
-          cp "$RUNNER_TEMP/viber_see" dist/viber_see-macos-arm64
           file dist/*
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -147,7 +144,6 @@ jobs:
           cargo build --locked --release
           New-Item -ItemType Directory dist | Out-Null
           Copy-Item target\release\viberdb.exe dist\viberdb-windows-x86_64.exe
-          Copy-Item "$env:RUNNER_TEMP\viber_see.exe" dist\viber_see-windows-x86_64.exe
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -173,22 +169,17 @@ jobs:
 
       - name: Checksums
         run: |
-          (cd dist && sha256sum viberdb-* viber_see-* > SHA256SUMS)
-          # the source the helpers were built from: a viberdb built from the sources takes the helper of
-          # this release only when its own helper source has this sha256
-          sha256sum helper/viber_see.cpp >> dist/SHA256SUMS
+          (cd dist && sha256sum viberdb-* > SHA256SUMS)
           cat dist/SHA256SUMS
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
-          subject-path: |
-            dist/viberdb-*
-            dist/viber_see-*
+          subject-path: dist/viberdb-*
 
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/viber_see-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "viberdb $GITHUB_REF_NAME" \
-            --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows with its helper viber_see inside, built from $GITHUB_SHA by the release workflow; the viber_see files are the same helpers. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"
+            --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows with its helper viber_see inside, built from $GITHUB_SHA by the release workflow. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"

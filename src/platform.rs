@@ -8,7 +8,7 @@ use std::process::Command;
 
 use crate::paths::home;
 
-/// The platform part of release file names: viberdb-<target>, viber_see-<target>.
+/// The platform part of release file names: viberdb-<target>.
 pub const TARGET: Option<&str> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     Some("linux-x86_64")
 } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {

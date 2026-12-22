@@ -69,40 +69,6 @@ fn built_from_this_source(exe: &Path) -> bool {
     exe.is_file() && fs::read_to_string(source_mark(exe)).is_ok_and(|s| s.trim() == source_sha())
 }
 
-/// The helper of this program's own release (tag = its version), downloaded once into the cache: used
-/// when SHA256SUMS of the release lists the same helper source; None when there is no such release, it
-/// was built from another source, or the download fails.
-fn release_helper(cache: &Path) -> Option<PathBuf> {
-    let target = platform::TARGET?;
-    let base = format!("https://github.com/{}/releases/download/{}", crate::setup::REPO, env!("CARGO_PKG_VERSION"));
-    let sums = crate::net::text(&format!("{base}/SHA256SUMS")).ok()?;
-    if crate::setup::sum_of(&sums, "helper/viber_see.cpp")? != source_sha() {
-        return None;
-    }
-    let name = format!("viber_see-{target}{}", platform::EXE);
-    let sha = crate::setup::sum_of(&sums, &name)?;
-    let exe =
-        cache.join("bin").join("release").join(&sha[..16.min(sha.len())]).join(format!("viber_see{}", platform::EXE));
-    if built_from_this_source(&exe) && sha256_file(&exe).ok().as_deref() == Some(sha.as_str()) {
-        return Some(exe);
-    }
-    let part = exe.with_extension("part");
-    if let Err(e) = crate::net::download(&format!("{base}/{name}"), &part) {
-        crate::note!("viberdb: cannot download the released helper ({e})");
-        let _ = fs::remove_file(&part);
-        return None;
-    }
-    if sha256_file(&part).ok().as_deref() != Some(sha.as_str()) {
-        let _ = fs::remove_file(&part);
-        crate::note!("viberdb: the released helper has a wrong sha256");
-        return None;
-    }
-    paths::chmod(&part, 0o755).ok()?;
-    fs::rename(&part, &exe).ok()?;
-    fs::write(source_mark(&exe), source_sha()).ok()?;
-    Some(exe)
-}
-
 /// viber_see built here from the embedded helper/ sources (needs g++ and Qt 6 headers).
 pub fn build(viber_dir: &Path) -> Result<PathBuf> {
     let exe = local_helper(viber_dir);
@@ -133,7 +99,6 @@ fn source_mark(exe: &Path) -> PathBuf {
     exe.with_extension("source-sha256")
 }
 
-/// Path of viber_see: one built here by build-helper from this source, else the released one, else build it now.
 /// Where a helper built here for this Viber goes.
 fn local_helper(viber_dir: &Path) -> PathBuf {
     paths::cache().join("bin").join(bin_tag(viber_dir)).join(format!("viber_see{}", platform::EXE))
@@ -156,26 +121,23 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if let Some(exe) = bundle::extract_helper(&cache, &source_sha())? {
         return Ok(exe);
     }
-    if let Some(exe) = release_helper(&cache) {
-        return Ok(exe);
-    }
     crate::note!("viberdb: no helper of this source for this platform: building it here");
     build(viber_dir)
 }
 
-/// Removes the bundled and released helpers of other sources from the cache (left by other versions of
-/// viberdb; one that still runs extracts or downloads its own again) and the `prebuilt/` directory of
-/// versions before 0.6.0. Helpers built here are kept: they are rebuilt in place.
+/// Removes from the cache the bundled helpers of other sources (left by other versions of viberdb; one
+/// that still runs extracts its own again) and the downloaded helpers of earlier versions (`prebuilt/`
+/// before 0.6.0, `release/` in 0.6.0). Helpers built here are kept: they are rebuilt in place.
 fn prune_helpers(cache: &Path) {
     let bin = cache.join("bin");
-    let _ = fs::remove_dir_all(bin.join("prebuilt"));
-    for kind in ["bundled", "release"] {
-        let Ok(dirs) = fs::read_dir(bin.join(kind)) else { continue };
-        for dir in dirs.flatten().map(|e| e.path()) {
-            let exe = dir.join(format!("viber_see{}", platform::EXE));
-            if dir.is_dir() && !built_from_this_source(&exe) {
-                let _ = fs::remove_dir_all(&dir);
-            }
+    for old in ["prebuilt", "release"] {
+        let _ = fs::remove_dir_all(bin.join(old));
+    }
+    let Ok(dirs) = fs::read_dir(bin.join("bundled")) else { return };
+    for dir in dirs.flatten().map(|e| e.path()) {
+        let exe = dir.join(format!("viber_see{}", platform::EXE));
+        if dir.is_dir() && !built_from_this_source(&exe) {
+            let _ = fs::remove_dir_all(&dir);
         }
     }
 }
@@ -189,7 +151,7 @@ pub fn helper_source(viber_dir: &Path) -> &'static str {
     } else if !bundle::HELPER.is_empty() {
         "bundled"
     } else {
-        "the release of this version, else a local build"
+        "a local build (none bundled in this binary)"
     }
 }
 
@@ -539,13 +501,13 @@ mod tests {
         };
         put(&bin.join("bundled").join("new"), &source_sha());
         put(&bin.join("bundled").join("old"), "0000");
-        put(&bin.join("release").join("old"), "0000");
+        put(&bin.join("release").join("old"), &source_sha());
         put(&bin.join("prebuilt").join("old"), "0000");
         put(&bin.join("opt_viber"), "0000");
         prune_helpers(d.path());
         assert!(bin.join("bundled").join("new").is_dir());
         assert!(!bin.join("bundled").join("old").exists());
-        assert!(!bin.join("release").join("old").exists());
+        assert!(!bin.join("release").exists());
         assert!(!bin.join("prebuilt").exists());
         assert!(bin.join("opt_viber").is_dir(), "a local build stays");
     }
