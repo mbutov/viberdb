@@ -17,6 +17,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * The helper fails clearly when it cannot list the database objects and keeps the reason of a failed
   table copy (#51).
 * `llms.txt` for agents (#60) and this site in English and Russian (#62).
+* The binary carries its files: the helper and the documentation (`viberdb docs`); `install` puts them
+  next to the command, `info` shows where the helper comes from (#66, #56).
 * The directory `native/` is now `helper/` (#43).
 
 ## 0.5.0 (2026-12-21)

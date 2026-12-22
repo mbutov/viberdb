@@ -88,8 +88,10 @@ fn delete_after_exit(p: &Path) {
     use std::os::windows::process::CommandExt;
     const DETACHED_PROCESS: u32 = 0x0000_0008;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    // ping waits about two seconds, long enough for this process to end
-    let script = format!("/c ping -n 3 127.0.0.1 >nul & del /f /q \"{}\"", p.display());
+    // ping waits about two seconds, long enough for this process to end; then the directory goes too
+    // when nothing else is left in it (rmdir removes only an empty one)
+    let dir = p.parent().map(|d| d.display().to_string()).unwrap_or_default();
+    let script = format!("/c ping -n 3 127.0.0.1 >nul & del /f /q \"{}\" & rmdir \"{dir}\" 2>nul", p.display());
     let _ =
         std::process::Command::new("cmd").raw_arg(script).creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW).spawn();
 }

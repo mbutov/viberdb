@@ -20,8 +20,9 @@ Ask the user before downloading or installing anything.
   `viberdb upgrade` replaces it with the newest release (sha256-checked).
 - Viber Desktop must be installed on the machine (`/opt/viber`, `/Applications/Viber.app`,
   `%LOCALAPPDATA%\Viber`); on Linux `viberdb get-viber` downloads its libraries instead.
-- On first use viberdb downloads its small Qt helper `viber_see` from the same releases
-  (sha256 in `helper/prebuilt.json`) and keeps a decrypted copy in its cache
+- The release binary carries its files: the small Qt helper `viber_see` and this documentation
+  (`viberdb docs`, `viberdb docs --full`), so it works offline; it keeps them and a decrypted copy in
+  its cache
   (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).
 - Other architectures: `cargo install --git https://github.com/mbutov/viberdb`.
 
@@ -57,6 +58,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `decrypt [-o FILE] [--force]` - a plain SQLite copy for other tools.
 - `build-helper` - build the helper locally.
 - `get-viber [--force]` - Linux: download the Viber libraries when Viber is not installed.
+- `docs [--full]` - this text (or the whole documentation) from the binary, without network.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
 
 `CHAT` is an id from `chats`, an exact name, a unique part of a name, or the phone number of the other

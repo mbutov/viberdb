@@ -28,6 +28,13 @@ jobs:
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           [ "$version" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml has $version, tag is $GITHUB_REF_NAME"; exit 1; }
 
+      - name: Helper to bundle (checked against helper/prebuilt.json)
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" helper/fetch-prebuilt.py linux-x86_64 "$RUNNER_TEMP/viber_see"
+          echo "VIBERDB_BUNDLE_HELPER=$RUNNER_TEMP/viber_see" >> "$GITHUB_ENV"
+
       - name: Test
         run: cargo test --locked
 
@@ -52,6 +59,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Helper to bundle (checked against helper/prebuilt.json)
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" helper/fetch-prebuilt.py macos-arm64 "$RUNNER_TEMP/viber_see"
+          echo "VIBERDB_BUNDLE_HELPER=$RUNNER_TEMP/viber_see" >> "$GITHUB_ENV"
+
       - name: Test
         run: cargo test --locked
 
@@ -75,6 +89,13 @@ jobs:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Helper to bundle (checked against helper/prebuilt.json)
+        shell: bash
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" helper/fetch-prebuilt.py windows-x86_64 "$RUNNER_TEMP/viber_see"
+          echo "VIBERDB_BUNDLE_HELPER=$RUNNER_TEMP/viber_see" >> "$GITHUB_ENV"
 
       - name: Test
         run: cargo test --locked

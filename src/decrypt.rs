@@ -13,6 +13,7 @@ use std::time::Duration;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
+use crate::bundle;
 use crate::error::{Error, IoContext, Result, fail};
 use crate::keys;
 use crate::out::json_line;
@@ -133,14 +134,60 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if rebuild {
         return build(viber_dir);
     }
-    let local = local_helper(viber_dir);
-    let built_from = fs::read_to_string(source_mark(&local)).unwrap_or_default();
-    if local.is_file() && built_from.trim() == sha256_hex(SRC) {
+    if let Some(local) = matching_local_build(viber_dir) {
         return Ok(local);
+    }
+    if let Some(sha) = expected_helper_sha() {
+        if let Some(inst) = matching_installed(&sha) {
+            return Ok(inst);
+        }
+        if let Some(exe) = bundle::extract_helper(&paths::cache(), &sha)? {
+            return Ok(exe);
+        }
     }
     match prebuilt() {
         Some(exe) => Ok(exe),
-        None => build(viber_dir),
+        None => {
+            eprintln!("viberdb: no released helper fits this source and platform: building it here");
+            build(viber_dir)
+        }
+    }
+}
+
+/// A helper built here (build-helper) from the current source.
+fn matching_local_build(viber_dir: &Path) -> Option<PathBuf> {
+    let local = local_helper(viber_dir);
+    let built_from = fs::read_to_string(source_mark(&local)).unwrap_or_default();
+    (local.is_file() && built_from.trim() == sha256_hex(SRC)).then_some(local)
+}
+
+/// The sha256 of the released helper of this source for this platform (helper/prebuilt.json).
+fn expected_helper_sha() -> Option<String> {
+    prebuilt_asset(PREBUILT, platform::TARGET?, &sha256_hex(SRC)).map(|(_, sha)| sha)
+}
+
+/// Whether the bundled helper is the released one of this source for this platform.
+#[cfg(test)]
+pub fn bundled_helper_fits() -> bool {
+    expected_helper_sha().is_some_and(|sha| bundle::helper_if(&sha).is_some())
+}
+
+/// The helper `install` wrote, when it is the expected file.
+fn matching_installed(sha: &str) -> Option<PathBuf> {
+    let p = bundle::installed_helper();
+    fs::read(&p).ok().filter(|d| bundle::sha256(d) == sha).map(|_| p)
+}
+
+/// Where the helper would come from, without downloading or building anything (for `info`).
+pub fn helper_source(viber_dir: &Path) -> &'static str {
+    if matching_local_build(viber_dir).is_some() {
+        return "local build";
+    }
+    match expected_helper_sha() {
+        Some(sha) if matching_installed(&sha).is_some() => "installed",
+        Some(sha) if bundle::helper_if(&sha).is_some() => "bundled",
+        Some(_) => "release download",
+        None => "local build needed",
     }
 }
 

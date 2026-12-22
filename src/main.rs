@@ -1,5 +1,6 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
+mod bundle;
 mod data;
 mod db;
 mod decrypt;
@@ -170,7 +171,13 @@ enum Cmd {
     Sql { query: String },
     /// (re)build the helper for --viber-dir
     BuildHelper,
-    /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`
+    /// print the documentation for agents (llms.txt) from the binary
+    Docs {
+        /// the whole documentation (llms-full.txt)
+        #[arg(long)]
+        full: bool,
+    },
+    /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
     Install {
         /// directory for the command (default $XDG_BIN_HOME or ~/.local/bin)
         #[arg(long, value_name = "DIR")]
@@ -185,7 +192,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// remove the installed command and the cache with decrypted copies, the helper and Viber libraries
+    /// remove the installed command, its files and the cache with decrypted copies, the helper and Viber libraries
     Uninstall {
         /// directory of the command (default $XDG_BIN_HOME or ~/.local/bin)
         #[arg(long, value_name = "DIR")]
@@ -330,6 +337,7 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         info.insert("viber_dir".into(), Value::from(show(&vdir)));
         info.insert("viber_found".into(), Value::Bool(viber::has_driver(&vdir)));
         info.insert("viber_downloaded".into(), viber::downloaded_version(&vdir).unwrap_or(Value::Null));
+        info.insert("helper".into(), Value::from(decrypt::helper_source(&vdir)));
         info.insert("accounts".into(), Value::Array(accounts));
     }
     match info_counts(s) {
@@ -719,11 +727,14 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
 fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     let bin = setup::bin_dir(dir);
     let got = setup::install(&setup::current_exe()?, &bin)?;
+    let data = bundle::data_dir();
+    bundle::write_data(&data)?;
     if got.already {
         out.line(&format!("viberdb {} is installed as {}", setup::VERSION, show(&got.path)))?;
     } else {
         out.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
     }
+    out.line(&format!("its files (helper, documentation) in {}", show(&data)))?;
     out.flush()?;
     if !setup::in_path(&bin) {
         eprintln!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
@@ -758,9 +769,18 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             out.line(&show(&helper(&a.src.viber_dir()?, true)?))?;
             Ok(0)
         }
+        Cmd::Docs { full } => {
+            out.line(if *full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end())?;
+            Ok(0)
+        }
         Cmd::Install { dir } => cmd_install(out, dir.as_deref()),
         Cmd::Upgrade { version, force } => {
             let u = setup::upgrade(&setup::current_exe()?, version.as_deref(), *force)?;
+            // an installed viberdb: the new binary writes its own files (helper, documentation)
+            if u.changed && bundle::data_dir().join("VERSION").exists() {
+                let dir = u.path.parent().map(show).unwrap_or_default();
+                let _ = std::process::Command::new(&u.path).args(["install", "--dir", &dir]).output();
+            }
             if u.changed && u.from == u.to {
                 out.line(&format!("reinstalled viberdb {} ({})", u.to, show(&u.path)))?;
             } else if u.changed {
@@ -774,7 +794,8 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         }
         Cmd::Uninstall { dir, keep_cache } => {
             let bin = setup::bin_dir(dir.as_deref());
-            let removed = setup::uninstall(&bin, &setup::cache(), *keep_cache)?;
+            let mut removed = setup::uninstall(&bin, &setup::cache(), *keep_cache)?;
+            removed.extend(bundle::remove_data(&bundle::data_dir())?);
             for p in &removed {
                 out.line(&format!("removed {}", show(p)))?;
             }

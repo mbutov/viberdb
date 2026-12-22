@@ -61,9 +61,12 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
     * macOS: `/Applications/Viber.app`.
     * Windows: `%LOCALAPPDATA%\Viber`.
     * Another location: `--viber-dir DIR` or the `VIBER_DIR` environment variable.
-* Nothing else on x86_64 Linux, Apple Silicon macOS and x86_64 Windows: the small helper `viber_see`
-  (a Qt program that loads the Viber driver) is downloaded on first use from the releases and checked
-  against the sha256 in `helper/prebuilt.json`.
+* Nothing else on x86_64 Linux, Apple Silicon macOS and x86_64 Windows: the release binary carries
+  its files - the small helper `viber_see` (a Qt program that loads the Viber driver) and the
+  documentation - so it works offline. Without installation they go into the cache, `install` puts
+  them into `~/.local/share/viberdb` (Windows: next to `viberdb.exe`). A binary built from the sources
+  downloads the helper from the releases (checked against the sha256 in `helper/prebuilt.json`) or
+  builds it.
 
 Checked with Viber 27.3 and 29.7 on Linux, 29.9.2 on macOS, 29.9.2 (and the driver and Qt of 27.3.0) on
 Windows.
@@ -100,6 +103,7 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 | `decrypt` | a plain SQLite copy (`-o FILE`; never inside the profile; `--force` replaces a non-SQLite file) |
 | `build-helper` | build the helper locally |
 | `get-viber` | Linux: download the Viber libraries when Viber is not installed (`--force`) |
+| `docs` | the documentation for agents (`llms.txt`, `--full` the whole site) from the binary, without network |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
