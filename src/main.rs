@@ -32,7 +32,10 @@ use crate::paths::{abspath, show};
 use crate::profile::{Account, Profile};
 
 #[derive(Parser)]
-#[command(name = "viberdb", about = "Read-only access to the Viber Desktop (Linux) database.")]
+#[command(
+    name = "viberdb",
+    about = "Read-only access to the local history of Viber Desktop on Linux, macOS and Windows."
+)]
 #[command(disable_version_flag = true, subcommand_required = false)]
 struct Cli {
     /// show program's version number and exit
@@ -401,7 +404,7 @@ fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> 
     let d = decrypt(&prof, &acc, target, &s.viber_dir()?, key, true)?;
     out.line(&show(&d.path))?;
     out.flush()?;
-    eprintln!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
+    crate::note!("key scheme: {}", plain(d.meta.get("key_scheme").unwrap_or(&Value::Null)));
     Ok(0)
 }
 
@@ -499,6 +502,9 @@ fn cmd_messages(
         (Some(p), Some(acc)) if files => Some(Attachments::new(p, acc)),
         _ => None,
     };
+    if files && att.is_none() {
+        crate::note!("viberdb: --files needs a profile (not --plain): no local paths");
+    }
     let last = last.filter(|&n| n != 0);
     let q = Query {
         chat_ids: Some(&[chat.id]),
@@ -518,7 +524,7 @@ fn cmd_messages(
         rows.reverse();
     }
     if a.format == Format::Text {
-        eprintln!("# {} (chat {}, {})", chat.name, chat.id, chat.kind);
+        crate::note!("# {} (chat {}, {})", chat.name, chat.id, chat.kind);
     }
     for mut m in rows {
         let path = match &att {
@@ -598,8 +604,7 @@ fn cmd_attachments(
 ) -> Result<u8> {
     let o = a.src.open()?;
     let (Some(prof), Some(acc)) = (&o.profile, &o.account) else {
-        eprintln!("attachments need a profile (not --plain)");
-        return Ok(2);
+        return fail("attachments need a profile: the files are found next to it (not with --plain)");
     };
     let chat = o.data.resolve_chat(chat)?;
     let att = Attachments::new(prof, acc);
@@ -694,14 +699,18 @@ fn attachments(
     })?;
     out.flush()?;
     let copies = if copy_to.is_some() { format!("; copied {fresh}, already there {already}") } else { String::new() };
-    eprintln!("files {files}, thumbnails only {thumbs}, missing {absent}{copies}");
+    crate::note!("files {files}, thumbnails only {thumbs}, missing {absent}{copies}");
     Ok(0)
 }
 
 /// Whether two files have the same size and contents (md5).
 fn same_file(a: &Path, b: &Path) -> bool {
     let size = |p: &Path| fs::metadata(p).map(|m| m.len()).ok();
-    size(a).is_some() && size(a) == size(b) && md5_file(a).is_some() && md5_file(a) == md5_file(b)
+    if size(a).is_none() || size(a) != size(b) {
+        return false;
+    }
+    let md5 = md5_file(a);
+    md5.is_some() && md5 == md5_file(b)
 }
 
 fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
@@ -737,10 +746,10 @@ fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     out.line(&format!("its files (helper, documentation) in {}", show(&data)))?;
     out.flush()?;
     if !setup::in_path(&bin) {
-        eprintln!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
+        crate::note!("note: {} is not in PATH: add it to the shell settings or run {}", show(&bin), show(&got.path));
     }
     if !viber::has_driver(&viber::default_dir()) {
-        eprintln!("note: Viber is not installed: run viberdb get-viber");
+        crate::note!("note: Viber is not installed: run viberdb get-viber");
     }
     Ok(0)
 }
@@ -805,7 +814,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             let exe = setup::current_exe()?;
             if exe.exists() {
                 out.flush()?;
-                eprintln!("this binary stays: {}", show(&exe));
+                crate::note!("this binary stays: {}", show(&exe));
             }
             Ok(0)
         }
@@ -820,7 +829,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
             out.line(&format!("{}\t{}\t{state}", show(&got.dir), got.version))?;
             if viber::has_driver(&viber::installed()) {
                 out.flush()?;
-                eprintln!(
+                crate::note!(
                     "note: {} is installed and is used by default; pass --viber-dir {} to use this one",
                     show(&viber::installed()),
                     show(&got.dir)
@@ -848,7 +857,7 @@ fn main() -> ExitCode {
         // the reader (head, less) has gone: stop quietly
         Err(e) if e.is_broken_pipe() => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("viberdb: {e}");
+            crate::note!("viberdb: {e}");
             ExitCode::from(1)
         }
     }
