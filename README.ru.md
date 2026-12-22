@@ -10,8 +10,8 @@
 
 Доступ из командной строки, только на чтение, к локальной истории Viber Desktop на Linux, macOS
 (Apple Silicon) и Windows: чаты, сообщения, контакты и полученные файлы - текстом, TSV или JSON Lines,
-для людей, скриптов и ИИ-агентов. Программа открывает снимок зашифрованной `viber.db` драйвером SQLite
-из самого Viber; отправлять сообщения она не умеет и ничего не пишет в профиль Viber.
+для людей, скриптов и ИИ-агентов. Программа сама расшифровывает `viber.db`, без Viber и его библиотек;
+отправлять сообщения она не умеет и ничего не пишет в профиль Viber.
 
 ```bash
 curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
@@ -29,9 +29,6 @@ chmod +x viberdb
 [база](https://mbutov.github.io/viberdb/ru/schema/), [версии](https://mbutov.github.io/viberdb/ru/changes/).
 Для агентов: [llms.txt](https://mbutov.github.io/viberdb/llms.txt); для агентов, которые меняют код:
 [AGENTS.md](AGENTS.md).
-
-Библиотеки Viber скачиваются с CDN Viber на машине пользователя; они не входят в проект и не
-распространяются.
 
 ## Как сделано
 

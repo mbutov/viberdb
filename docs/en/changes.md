@@ -3,32 +3,46 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.6.1 (not released yet)
+## 0.7.0 (not released yet)
 
+viberdb decrypts the database of Viber itself: Viber, its libraries and `viberdb-unsee` are no longer
+needed (spec 001).
+
+Incompatible changes:
+
+* Removed: `get-viber`, `build-helper`, `--viber-dir` and `VIBER_DIR`, `--max-age` and
+  `VIBERDB_MAX_AGE`, `viberdb-unsee`. A removed or wrong option exits with code 1, as every error
+  (before: 2).
+* `info` no longer has `viber_dir`, `viber_found`, `viber_downloaded` and `unsee`; it has `cache`,
+  `synced`, `sync` (`fresh`, `current`, `stale`), `sync_report`, `schema_version`,
+  `schema_described` and `viber_version`.
+* The decrypted copy in the cache is a page-for-page copy of `viber.db` (the same page size, 12
+  reserved bytes per page) without the indexes viberdb used to add; copies of earlier versions are
+  made again. `decrypt -o` writes the same copy.
+* `--refresh` builds the copy anew; without it the copy is synced page by page. `decrypt` without
+  `-o` syncs the copy and prints its path instead of decrypting again.
+
+Other changes:
+
+* viberdb reads `viber.db`, its WAL and `config.db` as bytes, without SQLite locks; only the committed
+  transactions of the current WAL generation count, with their checksums checked.
+* Before every command the copy is brought up to the live database: only pages with another nonce and
+  pages of the WAL are decrypted and written; when nothing changed nothing is written. When Viber keeps
+  writing during five reads, the previous copy answers with a warning on stderr.
 * `attachments` with `--plain` fails clearly (the files are found next to a profile); `--files`
   with `--plain` warns that there are no local paths (#54).
-* A closed stderr no longer stops viberdb with a panic; the snapshot copies `viber.db` and its WAL,
-  not `-shm` (#54).
-* Helpers of other versions are removed from the cache (#54).
+* A closed stderr no longer stops viberdb with a panic (#54).
 * A chat is a group by `ChatInfo.Flags` too, so a group with one other member is no longer shown as
   a direct chat (#50).
 * Messages with the same time keep one order: by time, then by event id (#52).
-* The decrypted copy in the cache is made again when the helper or the copy format changes (#53).
 * `upgrade` finds the newest release through `releases/latest`, without the GitHub API (#57).
-* CI tests the export of the helper on a plain database, checks the oldest Rust (1.89) and builds
-  with `--locked` (#57).
-* `--max-age SECONDS` (`VIBERDB_MAX_AGE`) reuses a young decrypted copy while Viber is running;
-  `chats --grep` and `contacts --grep` find phones typed with spaces or dashes; the key is found and
-  the copy made in one helper run (#58).
-* The release has only the viberdb files: the helper is inside them; a viberdb built from the sources
-  builds its helper and no longer downloads one; `sha256sum -c SHA256SUMS` checks the release as is.
+* CI checks the oldest Rust (1.89) and builds with `--locked` (#57).
+* `chats --grep` and `contacts --grep` find phones typed with spaces or dashes (#58).
 * An edited message is shown once, with the new text and `edited: true`; the edit itself is no
   longer listed as another message. A message deleted for everyone (code 72) is `deleted`, not
   `service` (#61).
 * `watch` follows a running Viber (new messages, edits, reactions, deletions) and `events --after
   CURSOR` gives what came since a cursor; several agents at once share one decrypted copy (#61).
-* The helper `viber_see` is now `viberdb-unsee` (it removes the SEE encryption), its sources are in
-  `unsee/`; old copies under the old name are removed from the cache.
 * `sql` only reads: `VACUUM INTO` could write a decrypted copy to any path, and `ATTACH`, temporary
   tables and setting pragmas passed; such statements are refused now (#81).
 

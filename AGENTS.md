@@ -5,7 +5,7 @@
 `viberdb` gives read-only access to the history of Viber Desktop for Linux,
 macOS (Apple Silicon) and Windows: chats, messages, contacts, attachments.
 Use it instead of opening `viber.db` directly: the file is encrypted with
-SQLite SEE and only the driver shipped with Viber can open it.
+SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
 
 ## Running
 
@@ -16,28 +16,22 @@ SQLite SEE and only the driver shipped with Viber can open it.
 * Profile: `~/.ViberPC` (Linux), `~/Library/Application Support/ViberPC`
   (macOS), `%APPDATA%\ViberPC` (Windows). Cache: `~/.cache/viberdb`, on macOS
   `~/Library/Caches/viberdb`, on Windows `%LOCALAPPDATA%\viberdb`.
-* Viber's SQLite driver is taken from `/opt/viber`, `/Applications/Viber.app`
-  or `%LOCALAPPDATA%\Viber`;
-  on Linux without an installed Viber run `viberdb get-viber` once: it downloads the latest `.deb` and
-  unpacks the driver and Qt into `~/.cache/viberdb/viber/<version>/`
-  (`current` points to it, older versions are removed; `--force` downloads
-  again; without network the existing copy is used).
-  Do not download it when `/opt/viber` exists.
-* The release binary carries `viberdb-unsee`; a binary built from the
-  sources builds `unsee/unsee.cpp` on first use (needs `g++` and Qt 6
-  headers; on macOS clang and a Qt 6 SDK; on Windows MSVC and a Qt 6 SDK,
-  `unsee\build.ps1`). First run decrypts `viber.db` into
-  `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
-  or its WAL changes (`--refresh` forces a new copy; `--max-age SECONDS` or
-  `VIBERDB_MAX_AGE` reuses a younger copy even after a change).
+* viberdb needs only the profile: not Viber, its libraries or the network.
+  Each command finds the key, then brings the decrypted copy of the account
+  in the cache, `~/.cache/viberdb/<phone>.db`, to the state of `viber.db` and
+  its WAL page by page (only changed pages are decrypted and written; nothing
+  when nothing changed), then reads the copy. `--refresh` builds it anew.
+  When Viber keeps changing the database during five reads, the previous copy
+  answers with "Viber kept writing; the data may lag behind" on stderr.
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
   Text output is for people; multi-line messages are indented.
 * Diagnostics go to stderr, data to stdout; exit code 1 on errors.
 
 ## Commands
 
-* `info` - profile path, accounts, which key scheme opened the database,
-  counts, time of the last event.
+* `info` - profile path, accounts, which key scheme opened the database, the
+  cache and its sync (`sync`: fresh, current, stale; `sync_report`), schema
+  and Viber version, counts, time of the last event.
   Start here when something fails.
 * `chats [--grep T] [--kind group|direct] [--limit N]` - ids, names,
   message counts, last activity.
@@ -59,20 +53,17 @@ SQLite SEE and only the driver shipped with Viber can open it.
   reaction, deleted; `cursor`) until stopped; `events --after CURSOR` - one
   batch after a cursor, the last line is the new cursor. Run them only when
   the user asked to follow Viber, and stop `watch` when the task is over.
-* `decrypt [-o FILE] [--force]` - write a plain SQLite copy for other tools
-  (never inside the Viber profile; an existing file is replaced only when it
+* `decrypt [-o FILE] [--force]` - sync the copy in the cache and print its
+  path, or write it into FILE, a plain SQLite file for other tools (never
+  inside the Viber profile; an existing file is replaced only when it
   is an SQLite database, or with `--force`); later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
-* `build-helper` - build viberdb-unsee locally; a local build is used
-  instead of the released one.
-* `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
-  installed; prints the directory, the version and whether it downloaded.
 * `docs [--full]` - `llms.txt` (or `llms-full.txt`) from the binary.
 * `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
   `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run
-  `uninstall` without being asked: it deletes the cache with decrypted
-  copies and the downloaded Viber libraries.
+  `uninstall` without being asked: it deletes the cache with the decrypted
+  copies.
 
 `CHAT` is an id (from `chats`), an exact name, a unique part of a name, or the
 phone number of the other person in a direct chat.
@@ -105,9 +96,10 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 
 ## Rules
 
-* Never write to the original profile: the code copies `viber.db` with its
-  `-wal`/`-shm` to a temporary directory and opens only the copy.
-  Keep it that way.
+* Never write to the original profile: `viber.db`, its WAL and `config.db`
+  are read as bytes (`live.rs`, `db::open_profile_file`), never opened with
+  SQLite, never locked; nothing is created next to them. Keep it that way.
+* The key is never printed or stored (`see::Key` shows only its algorithm).
 * The history is private: do not print whole chats into shared places, do not
   commit decrypted copies (`*.db` is ignored by git).
 * The tool cannot send messages and must not try.
@@ -117,87 +109,80 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, `src/`:
 
 * `main.rs` - clap commands, text/tsv/json output of each command.
-* `bundle.rs`, `build.rs` - the files the binary carries: viberdb-unsee built
-  from the same source in the same release job (when the build gets
-  `VIBERDB_BUNDLE_UNSEE`) and the documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
-  installation viberdb-unsee goes into `<cache>/bin/bundled/<sha>/`; `install`
-  writes the files into the data directory (`~/.local/share/viberdb`,
-  Windows the installation directory), `uninstall` removes it. Order of
-  viberdb-unsee: a local build, the installed one, the bundled one, else a new local
-  build (announced on stderr). A viberdb-unsee file
-  is used only when its mark (`viberdb-unsee.source-sha256`) names the unsee
-  source this binary carries.
-* `platform.rs` - what differs between the platforms: profile, cache and Viber
-  locations, the driver, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
-  `MachineGuid` without dashes), the environment of viberdb-unsee
-  (`LD_LIBRARY_PATH`, `DYLD_FRAMEWORK_PATH`, `PATH`), release file names
-  (`linux-x86_64`, `macos-arm64`, `windows-x86_64`).
-  Unix-only code (file modes, umask, the passwd owner, `get-viber`) is under
-  `cfg(unix)`; on Windows the files of the user are private by their ACL.
-* `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
-  machine-id, owner, downloads folders.
+* `bundle.rs`, `build.rs` - the files the binary carries: the documentation
+  (`llms.txt`, `llms-full.txt` from `docs/en`); `install` writes it into the
+  data directory (`~/.local/share/viberdb`, Windows the installation
+  directory) and removes the viberdb-unsee of earlier versions, `uninstall`
+  removes it.
+* `platform.rs` - what differs between the platforms: profile and cache
+  locations, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
+  `MachineGuid` without dashes), release file names (`linux-x86_64`,
+  `macos-arm64`, `windows-x86_64`).
+  Unix-only code (file modes, the passwd owner) is under `cfg(unix)`; on
+  Windows the files of the user are private by their ACL.
+* `profile.rs` - profile directory, accounts in `config.db` (unencrypted,
+  read by `db::open_profile_file`: the bytes with the committed WAL applied,
+  opened by SQLite in memory), machine-id, owner, downloads folders.
 * `keys.rs` - key candidates, see `docs/en/keys.md`.
-* `decrypt.rs` - viberdb-unsee (see the order above), snapshot, key search,
-  export, cache. The binary carries `unsee/unsee.cpp`, `unsee/build.sh`
-  and `unsee/build.ps1`, so a local build needs no checkout.
+* The decryption (spec `specs/001-native-decryption`, the format in
+  `docs/en/keys.md`):
+  * `see.rs` - the SEE page format: the AES key from the key bytes
+    (`aes128:`/`aes256:` prefix, repeated to the length), AES-OFB with
+    IV = page number LE32 + the 12-byte nonce at the start of the reserve;
+    bytes 16-27 of page 1 stay open; a key fits when page 1 starts with
+    `SQLite format 3`.
+  * `wal.rs` - the WAL as SQLite recovers it: salt, checksums over the
+    encrypted frames (both byte orders), frames up to the last commit.
+  * `live.rs` - `viber.db` and its WAL read as bytes; a read is repeated (up to
+    5 times) when the size or mtime of either file changed meanwhile.
+  * `cache.rs` - `<cache>/<phone>.db`: a plain SQLite file with the page size
+    and reserve of the source; each page keeps the reserve (nonce) of the
+    source page it came from, so a sync rewrites only pages whose nonce
+    differs (in place, under `BEGIN EXCLUSIVE` of another connection, so
+    readers wait) and grows or cuts the file; the header says rollback
+    journal (bytes 18-19 = 1) and gets a new change counter. Metadata in
+    `<phone>.db.json` (written only when the cache changed; `syncing` while
+    pages are written: an interrupted sync makes the next one build anew),
+    one sync per account under `<phone>.lock`.
+  * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
+    the command opens the copy; never sync while this process has the cache
+    open: closing a descriptor drops the POSIX locks of the process),
+    the checks of `decrypt -o`.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
   `Cursor` (last EventID and, 29.x, last ReactionID - both AUTOINCREMENT),
   `after()` and `recent()` for following the history.
 * `watch.rs` - `watch` and `events`: event records, deletions noticed by
   comparing the last messages of two copies. A watcher looks at the size and
-  mtime of viber.db and its WAL every `--interval` seconds and takes a new
-  copy only after a change; several watchers share the cached copy (one
-  decryption per change). How Viber records edits and deletions:
+  mtime of viber.db and its WAL every `--interval` seconds and syncs the
+  cache only after a change, then opens it anew; several watchers share the
+  cached copy. How Viber records edits and deletions:
   `docs/en/schema.md`.
-* `fetch.rs` - `get-viber`: the `.deb` (ar, control and data tars) is read as
-  a stream, only the driver and the Qt libraries are written, `ldd` checks
-  that nothing is missing.
 * `setup.rs` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS.
 * `out.rs` - output formats: JSON Lines, TSV quoted like a CSV writer,
   text.
 * `db.rs`, `paths.rs`, `error.rs` - SQLite values, paths, the error type.
 
-Helper and releases:
+Releases:
 
-* `unsee/unsee.cpp` - Qt program: `check` a key or `export` the whole
-  database to a plain file (tables with their original definitions and
-  data, `sqlite_sequence`, indexes, views, triggers); the key comes in
-  `VIBER_HEXKEY`.
-* `unsee/build.sh` - Linux: builds it against `<viber>/lib` Qt with an rpath
-  (`VIBERSEE_RPATH=` - without, as in the release); macOS: against a Qt SDK
-  (`QT_DIR`, Qt 6.10 - the oldest among Viber 27 and 29, Qt is backward
-  compatible) with an rpath to the frameworks of `Viber.app`.
-* `unsee/build.ps1` - Windows: MSVC (found with vswhere) against a Qt SDK
-  (`QT_DIR`, Qt 6.10 for MSVC); at run time the Qt DLLs of Viber via `PATH`.
-* `viberdb-unsee` loads the Qt of Viber through `LD_LIBRARY_PATH` and
-  `QT_PLUGIN_PATH` set in `decrypt::run_unsee`.
 * `.github/workflows/release.yml` - one tag `X.Y.Z` without a prefix (the
-  version in `Cargo.toml`) releases everything: per platform it builds
-  viberdb-unsee (Linux on the oldest supported Ubuntu against the Qt of the Viber
-  package, macOS on `macos-latest` and Windows on `windows-latest` against the
-  Qt 6.10 SDK from aqt), then viberdb with it inside (Linux static musl,
-  Windows with the C runtime inside); the release has `viberdb-*`,
-  `SHA256SUMS` and attestations, viberdb-unsee only inside viberdb. On a pull request that changes viberdb-unsee, the platform code
-  or the workflow it only builds (the files stay as artifacts).
+  version in `Cargo.toml`) releases everything: viberdb per platform (Linux
+  static musl, macOS on `macos-latest`, Windows with the C runtime inside);
+  the release has `viberdb-*`, `SHA256SUMS` and attestations. On a pull
+  request that changes the platform code or the workflow it only builds (the
+  files stay as artifacts).
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`). There are no `helper-N` releases any more
   (`helper-4` was the last).
-* `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
+* `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR;
+  the oldest Rust (`rust-version`) builds too.
 * Actions are pinned to commit SHAs with the version in a comment;
   `.github/dependabot.yml` updates them and the crates monthly.
 
-Why viberdb-unsee works this way:
-
-* The plain copy is made with `ATTACH DATABASE ... AS plain KEY ''` and
-  copying the tables, not with `PRAGMA hexrekey=''`: that one re-encrypts the
-  file in place, slowly, and would change the database.
-* Each table is created from its `sqlite_master.sql` in the `plain` schema
-  and filled with `INSERT ... SELECT *`; a definition that does not work
-  there falls back to `CREATE TABLE AS SELECT` (data kept, keys lost, a note
-  on stderr). Triggers come last, so they do not fire while copying.
-* `-DQT_NO_VERSION_TAGGING`: the Qt headers of the distribution are newer than
-  the Qt libraries inside Viber; without it viberdb-unsee needs a Qt version tag
-  that those libraries do not have.
+Tests: synthetic databases only. `tests/support/sample.rs` makes them: a
+plain SQLite database with 12 reserved bytes, encrypted page by page in the
+SEE format, and WAL journals of real SQLite transactions with encrypted
+frames; the unit tests include it from `src/main.rs`, `tests/cli.rs` builds a
+whole profile with it (the key from `src/keys.rs`).
 
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,

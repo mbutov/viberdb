@@ -10,8 +10,8 @@
 
 Read-only command line access to the local history of Viber Desktop on Linux, macOS (Apple Silicon)
 and Windows: chats, messages, contacts and received files, as text, TSV or JSON Lines - for people,
-scripts and AI agents. It opens a snapshot of the encrypted `viber.db` with the SQLite driver of
-Viber itself; it cannot send messages and never writes into the Viber profile.
+scripts and AI agents. It decrypts the encrypted `viber.db` itself, without Viber or its libraries;
+it cannot send messages and never writes into the Viber profile.
 
 ```bash
 curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
@@ -29,9 +29,6 @@ agent, profiles from other machines, privacy, [the key](https://mbutov.github.io
 [the database](https://mbutov.github.io/viberdb/schema/), [versions](https://mbutov.github.io/viberdb/changes/).
 For agents: [llms.txt](https://mbutov.github.io/viberdb/llms.txt); for agents that change the code:
 [AGENTS.md](AGENTS.md).
-
-The Viber libraries are downloaded from the Viber CDN on the user's machine; they are not part of
-this project and are not redistributed.
 
 ## How it is built
 

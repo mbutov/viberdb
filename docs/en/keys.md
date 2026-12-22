@@ -1,17 +1,16 @@
 # Keys of viber.db
 
-`viber.db` is encrypted with SQLite SEE (codec `see`, AES).
-The Qt SQLite driver shipped with Viber
-(`/opt/viber/plugins/sqldrivers/libqsqlite.so`) contains SEE and accepts the
-key as `PRAGMA hexkey='<hex>'`.
+`viber.db` is encrypted with SQLite SEE (AES-OFB, see below); Viber sets the
+key as `PRAGMA hexkey='<hex>'`, and viberdb decrypts the pages with its own
+code.
 `config.db` next to the account directories is not encrypted.
 Its `Accounts.DeviceKey` is not a database key: it is the credential of the
 device for the Viber servers, never print or share it.
 `<phone>/data.db` (cache and settings) is plain SQLite in Viber 27.3; in a
 profile created by a 2025 build it was encrypted with the username key.
 
-Two schemes are known; `viberdb` tries them in this order and checks each
-with `SELECT count(*) FROM sqlite_master`.
+Two schemes are known; `viberdb` tries `--key`, then them in this order, and
+takes the first key under which page 1 starts with `SQLite format 3`.
 
 ## machine-id (Viber 27.x and 29.x)
 
@@ -51,15 +50,27 @@ key = hex( "aes128:" + reversed(login name) )     # "alice" -> "aes128:ecila"
 The login name is the owner of the profile directory, `--user` or `$USER`.
 It opened a profile created by a 2025 build of Viber.
 
+## Encryption of the pages
+
+* The AES key is the hexkey as bytes: without a prefix AES-128 with its first
+  16 bytes (the machine-id scheme); after `aes128:` or `aes256:` the bytes
+  that follow, repeated up to 16 or 32 (the username scheme).
+* Each page is encrypted with AES-OFB over `page_size - reserve` bytes; the
+  reserve (byte 20 of the header, 12 in Viber) holds the nonce of the page,
+  in the clear and new on every write. IV = page number (4 bytes,
+  little-endian) + the 12 bytes of the nonce. There is no MAC.
+* On page 1 the bytes 16-27 (page size, versions, reserve, change counter)
+  stay in the clear; `SQLite format 3` in bytes 0-15 is encrypted.
+* The WAL keeps its headers and checksums in the clear; its pages are
+  encrypted like those of the file, and the checksums cover the encrypted
+  bytes.
+* The nonce tells viberdb which pages changed: the decrypted copy keeps the
+  nonce of every page, and a page with the same nonce is the same page.
+
 ## When nothing fits
 
-* `PRAGMA hexkey` accepts any key: a wrong key shows up only on the first
-  read, as "file is not a database".
-* The same error comes when Qt loads the SQLite driver of the system instead
-  of the one shipped with Viber: the system driver has no SEE and ignores
-  `hexkey`.
-  `viberdb` sets `QT_PLUGIN_PATH` to the plugins of Viber for `viberdb-unsee`; own
-  code must do the same.
+* A wrong key is not an error of SQLite here: viberdb tries every scheme and
+  reports "no key opened" with the schemes it tried.
 * Run `viberdb info` to see the account, the machine-id source and the
   schemes tried.
 * A copy made while the machine had another machine-id (OS reinstalled)
