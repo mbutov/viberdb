@@ -137,6 +137,8 @@ impl Key {
     }
 
     /// Encrypts page `pgno` in place with `nonce`, which goes into the reserve (the rest of the reserve stays).
+    /// viberdb never writes encrypted pages; the tests check the format with it.
+    #[cfg(test)]
     pub fn encrypt_page(&self, pgno: u32, page: &mut [u8], layout: Layout, nonce: &Nonce) -> Result<()> {
         check_len(pgno, page, layout)?;
         let usable = layout.usable();

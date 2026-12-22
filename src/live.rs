@@ -5,7 +5,6 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::thread::sleep;
 use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
@@ -135,6 +134,7 @@ impl Snapshot {
     }
 
     /// The page is the WAL's version (else the file's).
+    #[cfg(test)]
     pub fn in_wal(&self, pgno: u32) -> bool {
         self.wal.page(pgno).is_some()
     }
@@ -210,11 +210,7 @@ pub struct Consistent<T> {
 /// Runs `read` on a snapshot of the live database until the files did not change while it ran, up to
 /// TRIES times with growing pauses; None when they kept changing. An error of a read during which the
 /// files changed counts as a failed attempt (it may come from a half-written page).
-pub fn read_consistent<T>(db: &Path, read: impl FnMut(&Snapshot) -> Result<T>) -> Result<Option<Consistent<T>>> {
-    read_consistent_with(db, &mut sleep, read)
-}
-
-pub fn read_consistent_with<T>(
+pub fn read_consistent<T>(
     db: &Path,
     pause: &mut dyn FnMut(Duration),
     mut read: impl FnMut(&Snapshot) -> Result<T>,
@@ -359,7 +355,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = sample::write_live(dir.path(), &encrypted(2), None);
         let mut calls = 0;
-        let got = read_consistent_with(&path, &mut no_pause(), |snap| {
+        let got = read_consistent(&path, &mut no_pause(), |snap| {
             calls += 1;
             if calls == 1 {
                 // Viber appends to its WAL while we read
@@ -379,7 +375,7 @@ mod tests {
         let path = sample::write_live(dir.path(), &encrypted(2), None);
         let mut pauses = Vec::new();
         let mut calls = 0u64;
-        let got = read_consistent_with(&path, &mut |d| pauses.push(d), |_| {
+        let got = read_consistent(&path, &mut |d| pauses.push(d), |_| {
             calls += 1;
             let f = File::options().write(true).open(&path).unwrap();
             f.set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(calls)).unwrap();
@@ -395,7 +391,7 @@ mod tests {
     fn an_error_without_a_change_is_returned() {
         let dir = tempfile::tempdir().unwrap();
         let path = sample::write_live(dir.path(), &encrypted(2), None);
-        let err = read_consistent_with(&path, &mut no_pause(), |_| fail::<()>("broken")).unwrap_err();
+        let err = read_consistent(&path, &mut no_pause(), |_| fail::<()>("broken")).unwrap_err();
         assert_eq!(err.to_string(), "broken");
     }
 
@@ -405,7 +401,7 @@ mod tests {
         let path = sample::write_live(dir.path(), &encrypted(3), Some(&WalWriter::new(512, (1, 2), false).bytes()));
         let before: Vec<_> = [path.clone(), wal_path(&path)].iter().map(|p| fs::read(p).unwrap()).collect();
         let state = State::of(&path);
-        read_consistent(&path, |s| s.nonces()).unwrap().unwrap();
+        read_consistent(&path, &mut no_pause(), |s| s.nonces()).unwrap().unwrap();
         let after: Vec<_> = [path.clone(), wal_path(&path)].iter().map(|p| fs::read(p).unwrap()).collect();
         assert_eq!(before, after);
         assert_eq!(state, State::of(&path));

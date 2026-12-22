@@ -76,7 +76,7 @@ impl Profile {
 
     // --- accounts ---------------------------------------------------------------------
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        let con = db::open_ro(&self.config_db)?;
+        let con = db::open_profile_file(&self.config_db)?;
         let mut st = con.prepare("select ID, NickName, TimeStamp, IsDefault from Accounts")?;
         let mut rows = st.query([])?;
         let mut out = Vec::new();

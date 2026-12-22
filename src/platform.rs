@@ -1,9 +1,10 @@
-//! What differs between the platforms: where Viber and its profile are, where the machine id
-//! comes from, how unsee finds the Qt of Viber, the names of release files.
+//! What differs between the platforms: where the Viber profile and the cache are, where the machine
+//! id comes from, the names of release files.
 
+#[cfg(windows)]
 use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 use crate::paths::home;
@@ -27,18 +28,12 @@ mod os {
     /// Under the home directory.
     pub const PROFILE: &str = "Library/Application Support/ViberPC";
     pub const CACHE: &str = "Library/Caches";
-    pub const INSTALLED: &str = "/Applications/Viber.app";
-    /// Inside the Viber installation.
-    pub const DRIVER: &str = "Contents/PlugIns/sqldrivers/libqsqlite.dylib";
-    pub const PLUGINS: &str = "Contents/PlugIns";
     pub const MACHINE_ID_SOURCE: &str = "IOPlatformUUID";
 }
 
 #[cfg(windows)]
 mod os {
-    // the profile, the cache and Viber are under %APPDATA% and %LOCALAPPDATA%, see below
-    pub const DRIVER: &str = "plugins/sqldrivers/qsqlite.dll";
-    pub const PLUGINS: &str = "plugins";
+    // the profile and the cache are under %APPDATA% and %LOCALAPPDATA%, see below
     pub const MACHINE_ID_SOURCE: &str = "MachineGuid";
 }
 
@@ -46,9 +41,6 @@ mod os {
 mod os {
     pub const PROFILE: &str = ".ViberPC";
     pub const CACHE: &str = ".cache";
-    pub const INSTALLED: &str = "/opt/viber";
-    pub const DRIVER: &str = "plugins/sqldrivers/libqsqlite.so";
-    pub const PLUGINS: &str = "plugins";
     pub const MACHINE_ID_SOURCE: &str = "/etc/machine-id";
 }
 
@@ -74,19 +66,6 @@ pub fn cache_base() -> PathBuf {
     return env_dir("LOCALAPPDATA", "AppData/Local");
     #[cfg(not(windows))]
     return home().join(os::CACHE);
-}
-
-/// Where an installed Viber is.
-pub fn installed() -> PathBuf {
-    #[cfg(windows)]
-    return env_dir("LOCALAPPDATA", "AppData/Local").join("Viber");
-    #[cfg(not(windows))]
-    return PathBuf::from(os::INSTALLED);
-}
-
-/// The SQLite (SEE) driver of a Viber installation.
-pub fn driver(viber_dir: &Path) -> PathBuf {
-    viber_dir.join(os::DRIVER)
 }
 
 /// The machine id of this machine as Viber uses it in the key.
@@ -117,29 +96,6 @@ pub fn machine_guid(text: &str) -> Option<String> {
     let value = line.split_whitespace().last()?;
     let id: String = value.chars().filter(|c| *c != '-').collect::<String>().to_lowercase();
     (!id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
-}
-
-/// Environment for unsee: where it finds the Qt libraries and plugins of Viber.
-pub fn helper_env(cmd: &mut Command, viber_dir: &Path) {
-    cmd.env("QT_PLUGIN_PATH", viber_dir.join(os::PLUGINS)).env("QT_QPA_PLATFORM", "offscreen");
-    if cfg!(windows) {
-        // Qt6Core.dll and Qt6Sql.dll of Viber are next to Viber.exe
-        let mut dirs = vec![viber_dir.to_path_buf()];
-        dirs.extend(env::var_os("PATH").map(|p| env::split_paths(&p).collect::<Vec<_>>()).unwrap_or_default());
-        if let Ok(path) = env::join_paths(dirs) {
-            cmd.env("PATH", path);
-        }
-    } else if cfg!(target_os = "macos") {
-        // the same frameworks the driver loads, so that one QtCore is in the process
-        cmd.env("DYLD_FRAMEWORK_PATH", viber_dir.join("Contents/Frameworks"));
-    } else {
-        let lib = viber_dir.join("lib").to_string_lossy().into_owned(); // the released unsee has no rpath
-        let ld = match env::var("LD_LIBRARY_PATH") {
-            Ok(old) if !old.is_empty() => format!("{lib}:{old}"),
-            _ => lib,
-        };
-        cmd.env("LD_LIBRARY_PATH", ld);
-    }
 }
 
 #[cfg(test)]
