@@ -223,7 +223,7 @@ mod tests {
         assert!(Key::from_secret(b"").is_none());
         assert!(Key::from_secret(b"aes128:").is_none());
         assert_eq!(key_bytes(&Key::from_hex("6165733132383a6162").unwrap()), b"abababababababab");
-        for bad in ["", "abc", "zz", "é0"] {
+        for bad in ["", "abc", "zz", "0\u{e9}0"] {
             assert!(Key::from_hex(bad).is_none(), "{bad}");
         }
     }
