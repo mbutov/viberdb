@@ -718,7 +718,6 @@ mod tests {
         fs::metadata(p).unwrap().permissions().mode() & 0o777
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     #[cfg(unix)] // a shell script stands for the helper
     fn a_wrong_key_is_reported_and_leaves_nothing() {
@@ -730,6 +729,7 @@ mod tests {
         assert!(left.iter().all(|n| !n.to_string_lossy().ends_with(".part")), "{left:?}");
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn failed_export_leaves_no_plain_data() {
         let f = Fake::new();
@@ -752,7 +752,6 @@ mod tests {
         assert_eq!(d.meta["key_scheme"], json!("explicit"));
     }
 
-    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     #[cfg(unix)] // a shell script stands for the helper
     fn a_young_copy_is_reused_with_max_age() {
@@ -776,6 +775,7 @@ mod tests {
         assert_eq!(f.exports(), 4);
     }
 
+    #[cfg(unix)] // a shell script stands for the helper
     #[test]
     fn cache_is_reused_and_a_damaged_meta_is_redone() {
         let f = Fake::new();
