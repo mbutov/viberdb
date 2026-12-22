@@ -33,6 +33,11 @@ For agents: [llms.txt](https://mbutov.github.io/viberdb/llms.txt); for agents th
 The Viber libraries are downloaded from the Viber CDN on the user's machine; they are not part of
 this project and are not redistributed.
 
+## How it is built
+
+viberdb is written mostly by coding agents (Claude Code with Claude Opus) under my direction.
+[How I work](https://mbutov.github.io/agents/).
+
 ## License
 
 [MIT](LICENSE)
