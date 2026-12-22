@@ -24,8 +24,7 @@ SQLite SEE and only the driver shipped with Viber can open it.
   again; without network the existing copy is used).
   Do not download it when `/opt/viber` exists.
 * The release binary carries its helper `viber_see`; a binary built from the
-  sources takes the helper of the release of its version (when its helper
-  source matches) or builds `helper/viber_see.cpp` (needs `g++` and Qt 6
+  sources builds `helper/viber_see.cpp` on first use (needs `g++` and Qt 6
   headers; on macOS clang and a Qt 6 SDK; on Windows MSVC and a Qt 6 SDK,
   `helper\build.ps1`). First run decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
@@ -115,8 +114,8 @@ Rust, `src/`:
   installation the helper goes into `<cache>/bin/bundled/<sha>/`; `install`
   writes the files into the data directory (`~/.local/share/viberdb`,
   Windows the installation directory), `uninstall` removes it. Order of the
-  helper: a local build, the installed one, the bundled one, the helper of the
-  release of this version, a local build (announced on stderr). A helper file
+  helper: a local build, the installed one, the bundled one, else a new local
+  build (announced on stderr). A helper file
   is used only when its mark (`viber_see.source-sha256`) names the helper
   source this binary carries.
 * `platform.rs` - what differs between the platforms: profile, cache and Viber
@@ -161,8 +160,7 @@ Helper and releases:
   package, macOS on `macos-latest` and Windows on `windows-latest` against the
   Qt 6.10 SDK from aqt), then viberdb with it inside (Linux static musl,
   Windows with the C runtime inside); the release has `viberdb-*`,
-  `viber_see-*`, `SHA256SUMS` with a line for `helper/viber_see.cpp`, and
-  attestations. On a pull request that changes the helper, the platform code
+  `SHA256SUMS` and attestations, the helper only inside viberdb. On a pull request that changes the helper, the platform code
   or the workflow it only builds (the files stay as artifacts).
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`). There are no `helper-N` releases any more

@@ -20,6 +20,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `--max-age SECONDS` (`VIBERDB_MAX_AGE`) reuses a young decrypted copy while Viber is running;
   `chats --grep` and `contacts --grep` find phones typed with spaces or dashes; the key is found and
   the copy made in one helper run (#58).
+* The release has only the viberdb files: the helper is inside them; a viberdb built from the sources
+  builds its helper and no longer downloads one; `sha256sum -c SHA256SUMS` checks the release as is.
 
 ## 0.6.0 (2026-12-22)
 
