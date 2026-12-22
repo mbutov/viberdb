@@ -19,6 +19,11 @@
 - `--key HEX`, `--machine-id ID|FILE`, `--user NAME`, `--profile DIR`, `--account PHONE`,
   `--plain FILE` - как раньше.
 - `decrypt -o FILE [--force]` - проверки цели как раньше; содержимое - сверенный кэш.
+- `sql QUERY` - один читающий запрос к кэшу (FR-016, FR-017): разрешены чтение, `SELECT`,
+  рекурсивные CTE, функции кроме `load_extension`, читающие прагмы (`table_info(T)` и подобные с
+  именем таблицы, `user_version` и подобные без значения). Запись, `ATTACH`, `VACUUM` (в том числе
+  `VACUUM INTO`), временные таблицы, прагмы с присваиванием - код 1 и
+  `sql only reads: this statement would write or change the connection`. Уже сделано в PR #82.
 
 ## `info`
 
