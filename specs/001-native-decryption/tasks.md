@@ -33,10 +33,10 @@
 **Independent Test**: `cargo test` на синтетическом профиле (config.db + зашифрованная viber.db + WAL); на рабочем
 компьютере без `/opt/viber` в пути поиска: `viberdb chats`, `messages`, сравнение с эталоном драйвера Viber.
 
-- [ ] T008 [US1] Подбор ключа в `src/decrypt.rs`: кандидаты `--key`, `machine-id`, `username` проверяются по странице 1 через `see` (research R2); сообщение "no key opened" с перечнем схем и подсказкой (contracts/cli.md)
-- [ ] T009 [US1] Переделать `decrypt()` в `src/decrypt.rs` на `cache.rs`: открытие кэша перед запросом, `--refresh` пересоздаёт кэш (FR-015), ответ по прежнему кэшу с предупреждением после 5 неудачных чтений (Clarifications), ошибки формата и повреждения (contracts/cli.md)
-- [ ] T010 [US1] Поля `info` в `src/main.rs`: убрать `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`; добавить `cache`, `synced`, `sync` (contracts/cli.md)
-- [ ] T011 [P] [US1] Тесты команд на синтетическом профиле в `tests/cli.rs`: `chats`, `messages`, `search`, `info` без Viber; изменение базы между запусками (видно новое сообщение, сверка переписала мало страниц); предупреждение о прежнем кэше
+- [x] T008 [US1] Подбор ключа в `src/decrypt.rs`: кандидаты `--key`, `machine-id`, `username` проверяются по странице 1 через `see` (research R2); сообщение "no key opened" с перечнем схем и подсказкой (contracts/cli.md)
+- [x] T009 [US1] Переделать `decrypt()` в `src/decrypt.rs` на `cache.rs`: открытие кэша перед запросом, `--refresh` пересоздаёт кэш (FR-015), ответ по прежнему кэшу с предупреждением после 5 неудачных чтений (Clarifications), ошибки формата и повреждения (contracts/cli.md)
+- [x] T010 [US1] Поля `info` в `src/main.rs`: убрать `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`; добавить `cache`, `synced`, `sync` (contracts/cli.md)
+- [x] T011 [P] [US1] Тесты команд на синтетическом профиле в `tests/cli.rs`: `chats`, `messages`, `search`, `info` без Viber; изменение базы между запусками (видно новое сообщение, сверка переписала мало страниц); предупреждение о прежнем кэше
 - [ ] T012 [US1] Проверка на живых профилях Linux (рабочий компьютер 27.3, лаптоп 29.7) по quickstart.md: совпадение с эталоном драйвера Viber по таблицам и числу строк
 
 **Checkpoint**: MVP - история читается без Viber на Linux.
@@ -47,7 +47,7 @@
 
 **Independent Test**: копия профиля на другой машине, `--profile <копия> --machine-id <id>`; файл `machine-id` в копии.
 
-- [ ] T013 [P] [US2] Тесты в `tests/cli.rs`: копия синтетического профиля с `--machine-id` и с файлом `machine-id` внутри; без идентификатора - ошибка с подсказкой
+- [x] T013 [P] [US2] Тесты в `tests/cli.rs`: копия синтетического профиля с `--machine-id` и с файлом `machine-id` внутри; без идентификатора - ошибка с подсказкой
 - [ ] T014 [US2] Проверка на Mac mini (профиль из бэкапа во временном каталоге) и в виртуалке Windows (живой профиль) по quickstart.md
 
 ## Phase 5: User Story 3 - Расшифрованная копия в файл (P3)
@@ -56,17 +56,17 @@
 
 **Independent Test**: `viberdb decrypt -o history.db`, затем `pragma integrity_check`.
 
-- [ ] T015 [US3] `decrypt -o` в `src/decrypt.rs`: сверка кэша и последовательное копирование во временный файл рядом с целью (0600), затем переименование; проверки цели: внутри профиля - отказ и с `--force`, каталог - отказ, существующий файл не SQLite - только с `--force` (contracts/cli.md, research R8)
-- [ ] T016 [P] [US3] Тесты в `tests/cli.rs`: файл внутри профиля - отказ; не-SQLite без `--force` - отказ; права 0600; `integrity_check` = ok
+- [x] T015 [US3] `decrypt -o` в `src/decrypt.rs`: сверка кэша и последовательное копирование во временный файл рядом с целью (0600), затем переименование; проверки цели: внутри профиля - отказ и с `--force`, каталог - отказ, существующий файл не SQLite - только с `--force` (contracts/cli.md, research R8)
+- [x] T016 [P] [US3] Тесты в `tests/cli.rs`: файл внутри профиля - отказ; не-SQLite без `--force` - отказ; права 0600; `integrity_check` = ok
 
 ## Phase 6: Удаление старого пути и завершение
 
-- [ ] T017 Удалить `unsee/`, вшитый помощник (`build.rs`, `src/bundle.rs` - оставить только документацию), `src/fetch.rs` и `get-viber`, `build-helper`, `src/viber.rs`, `--viber-dir`/`VIBER_DIR`, поиск Viber и драйвера в `src/platform.rs`, `--max-age`/`VIBERDB_MAX_AGE`; зависимости `tar`, `flate2`, `liblzma` (research R9, FR-010, FR-015)
-- [ ] T018 [P] CI: `.github/workflows/release.yml` без сборки Qt и помощника; `.github/workflows/test.yml` без шага помощника; удалить `tests/export.rs`
-- [ ] T019 [P] Документация: `docs/en`, `docs/ru` (установка без Viber, кэш, `info`), `llms.txt`, `AGENTS.md`, `context7.json`; `docs/{en,ru}/changes.md` - раздел 0.7.0 (несовместимые изменения: удалённые команды и параметры)
+- [x] T017 Удалить `unsee/`, вшитый помощник (`build.rs`, `src/bundle.rs` - оставить только документацию), `src/fetch.rs` и `get-viber`, `build-helper`, `src/viber.rs`, `--viber-dir`/`VIBER_DIR`, поиск Viber и драйвера в `src/platform.rs`, `--max-age`/`VIBERDB_MAX_AGE`; зависимости `tar`, `flate2`, `liblzma` (research R9, FR-010, FR-015)
+- [x] T018 [P] CI: `.github/workflows/release.yml` без сборки Qt и помощника; `.github/workflows/test.yml` без шага помощника; удалить `tests/export.rs`
+- [x] T019 [P] Документация: `docs/en`, `docs/ru` (установка без Viber, кэш, `info`), `llms.txt`, `AGENTS.md`, `context7.json`; `docs/{en,ru}/changes.md` - раздел 0.7.0 (несовместимые изменения: удалённые команды и параметры)
 - [ ] T020 Замеры по quickstart.md: `--refresh chats` до 1 с и повторный `chats` до 0,2 с на базе 100 МБ (SC-003, SC-006); одно сообщение - не больше 1% переписанных страниц (SC-004)
 - [ ] T021 100 запусков `messages --last 5` во время переписки из виртуалки (SC-005)
-- [ ] T022 Версия 0.7.0 в `Cargo.toml`, `uninstall` удаляет кэш (FR-011), проверка `cargo clippy`, `cargo fmt`, MSRV 1.89
+- [x] T022 Версия 0.7.0 в `Cargo.toml`, `uninstall` удаляет кэш (FR-011), проверка `cargo clippy`, `cargo fmt`, MSRV 1.89
 
 ## Done earlier
 

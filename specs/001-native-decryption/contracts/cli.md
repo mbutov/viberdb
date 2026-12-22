@@ -45,7 +45,14 @@
 
 - Убираются поля: `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`.
 - Добавляются поля: `cache` (путь копии), `synced` (время последней сверки),
-  `sync` (`fresh` - сверено сейчас, `current` - изменений не было, `stale` - ответ по прежнему кэшу).
+  `sync` (`fresh` - сверено сейчас, `current` - изменений не было, `stale` - ответ по прежнему кэшу),
+  `sync_report` (отчёт сверки этого запуска: `rebuilt`, `pages`, `rewritten`, `added`, `cut`,
+  `wal_frames`, `attempts`; data-model, SyncReport).
+- По 014 FR-008: `schema_version` (число из последней записи `Versions`, `69.0.0.0` -> 69),
+  `schema_described` (`false` - версия схемы не описана в документации) и `viber_version`
+  (`Settings.ViberVersion`).
+- Остаются `decrypted` (путь копии, с которой работает команда; с `--plain` - путь копии) и `cached`
+  (`true`, если сверка ничего не записала).
 
 ## Сообщения и коды выхода
 
