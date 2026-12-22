@@ -82,3 +82,16 @@ Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65, 67,
   message is changed in place (new `Body`, `Info.desktop_info.edit_token`); seen in 27.x and 29.x.
 * `messageReactions`: counts of reactions.
 * `pin`: pinned message.
+
+## viberdb marks
+
+Data that viberdb itself adds to the history database of a backup snapshot (`viberdb backup`, from the
+version that introduces it); the live Viber database and the cache never have it.
+
+* `ViberdbDeleted` - messages deleted in Viber after an earlier snapshot. The row of the message in the
+  Viber tables is the earlier one, with its text and file; this table marks it: `EventID` (the row in
+  the snapshot database), `Token`, `NoticedAt` (epoch ms, when viberdb noticed the deletion),
+  `DeletedFor` (`everyone` - deleted for everyone, `me` - gone from the profile: deleted for oneself or
+  the chat was cleared).
+* Records of marked messages carry `deleted_in_viber` (local time of `NoticedAt`) and `deleted_for`;
+  other records have neither field.

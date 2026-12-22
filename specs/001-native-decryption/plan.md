@@ -60,34 +60,34 @@ viberdb перестаёт зависеть от Viber, его Qt и `viberdb-un
 
 ```text
 specs/001-native-decryption/
-├── spec.md
-├── plan.md
-├── research.md
-├── data-model.md
-├── quickstart.md
-├── contracts/cli.md
-└── tasks.md             # /speckit-tasks
+|-- spec.md
+|-- plan.md
+|-- research.md
+|-- data-model.md
+|-- quickstart.md
+|-- contracts/cli.md
+`-- tasks.md             # /speckit-tasks
 ```
 
 ### Source Code (repository root)
 
 ```text
 src/
-├── see.rs          # новое: ключ AES, расшифровка и шифрование страницы (шифрование - для тестов)
-├── wal.rs          # новое: разбор журнала WAL, проверка сумм, кадры до последнего commit
-├── live.rs         # новое: согласованное чтение живых файлов (страницы, nonce, состояние)
-├── cache.rs        # новое: кэш аккаунта - создание, сверка по nonce, блокировки, метаданные
-├── decrypt.rs      # упрощается: подбор ключа, --refresh, decrypt -o поверх cache.rs
-├── platform.rs     # без поиска Viber и драйвера; профиль, кэш, идентификатор машины
-├── main.rs         # без get-viber, build-helper, --viber-dir, --max-age; поля info
-├── bundle.rs       # только документация
-├── setup.rs        # uninstall удаляет кэш
-└── (fetch.rs, viber.rs - удаляются)
+|-- see.rs          # новое: ключ AES, расшифровка и шифрование страницы (шифрование - для тестов)
+|-- wal.rs          # новое: разбор журнала WAL, проверка сумм, кадры до последнего commit
+|-- live.rs         # новое: согласованное чтение живых файлов (страницы, nonce, состояние)
+|-- cache.rs        # новое: кэш аккаунта - создание, сверка по nonce, блокировки, метаданные
+|-- decrypt.rs      # упрощается: подбор ключа, --refresh, decrypt -o поверх cache.rs
+|-- platform.rs     # без поиска Viber и драйвера; профиль, кэш, идентификатор машины
+|-- main.rs         # без get-viber, build-helper, --viber-dir, --max-age; поля info
+|-- bundle.rs       # только документация
+|-- setup.rs        # uninstall удаляет кэш
+`-- (fetch.rs, viber.rs - удаляются)
 
 unsee/              # удаляется
 tests/
-├── cli.rs, docs.rs # обновляются
-└── export.rs       # удаляется (тест помощника)
+|-- cli.rs, docs.rs # обновляются
+`-- export.rs       # удаляется (тест помощника)
 .github/workflows/  # release.yml без сборки Qt и помощника; test.yml без шага помощника
 ```
 
