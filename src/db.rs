@@ -14,10 +14,15 @@ use crate::error::{IoContext, Result, fail};
 use crate::live::{self, State};
 use crate::wal::Wal;
 
+/// How long a reader of the cache waits while a sync writes pages (longer than any sync takes).
+const READ_BUSY_TIMEOUT: Duration = Duration::from_secs(30);
+
 /// Read-only connection; the path is passed as is, not as a URI.
 pub fn open_ro(path: &Path) -> Result<Connection> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
-    Ok(Connection::open_with_flags(path, flags)?)
+    let con = Connection::open_with_flags(path, flags)?;
+    con.busy_timeout(READ_BUSY_TIMEOUT)?;
+    Ok(con)
 }
 
 /// An unencrypted SQLite file of the Viber profile (config.db) for reading, the way the live database is
@@ -65,6 +70,14 @@ fn image(path: &Path, mut db: Vec<u8>, wal: Vec<u8>) -> Result<Vec<u8>> {
     }
     let wal = Wal::parse(wal, page_size).map_err(|e| crate::error::Error::Msg(format!("{}: {e}", path.display())))?;
     if let Some(pages) = wal.db_pages() {
+        // as SQLite: a commit cannot make the database larger than the file and the frames together
+        let most = db.len() + 65536 + wal.frames() * page_size;
+        if pages as usize * page_size > most {
+            return fail(format!(
+                "{}: the WAL claims {pages} pages, more than the file and the journal hold",
+                path.display()
+            ));
+        }
         db.resize(pages as usize * page_size, 0);
         for pgno in 1..=pages {
             if let Some(p) = wal.page(pgno) {
@@ -141,6 +154,19 @@ mod tests {
         assert_eq!(before.0, files(d.path()));
         drop(writer); // checkpoints, the WAL goes
         assert_eq!(names(&open_profile_file(&path).unwrap()), ["a", "b", "d"]);
+    }
+
+    #[test]
+    fn a_wal_cannot_claim_a_huge_database() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("config.db");
+        Connection::open(&path).unwrap().execute_batch("create table t(name); insert into t values ('x');").unwrap();
+        let page1 = fs::read(&path).unwrap()[..4096].to_vec();
+        let mut w = crate::sample::WalWriter::new(4096, (1, 2), false);
+        w.frame(1, &page1, 1_000_000); // 4 GB after the commit
+        fs::write(live::wal_path(&path), w.bytes()).unwrap();
+        let err = open_profile_file(&path).err().unwrap().to_string();
+        assert!(err.contains("the WAL claims 1000000 pages"), "{err}");
     }
 
     #[test]

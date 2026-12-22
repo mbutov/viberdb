@@ -5,6 +5,8 @@
 //! database file; the checksums cover the encrypted bytes, so frames are checked before decryption.
 
 use std::collections::HashMap;
+use std::fs::File;
+use std::path::Path;
 
 use crate::error::{Result, fail};
 
@@ -25,13 +27,28 @@ pub struct Wal {
     db_pages: Option<u32>,
     frames: usize,
     commits: usize,
+    /// the first bytes of the file as read (up to the header length), valid or not
+    head: Vec<u8>,
+    /// where the valid frames end, for a journal with a valid header
+    chain: Option<Chain>,
+}
+
+/// The end of the valid frames: the next frame continues the checksum from here.
+#[derive(Debug, Clone, Copy)]
+struct Chain {
+    salt: (u32, u32),
+    big_endian: bool,
+    /// offset after the last valid frame
+    end: usize,
+    sum: (u32, u32),
 }
 
 impl Wal {
     /// Reads a journal for a database of `page_size`. A file too short for a header, with another magic,
     /// an invalid page size or a header checksum that does not match counts as empty, as for SQLite.
     pub fn parse(data: Vec<u8>, page_size: usize) -> Result<Wal> {
-        let empty = Wal { page_size, ..Wal::default() };
+        let head = data[..data.len().min(HEADER_LEN)].to_vec();
+        let empty = Wal { page_size, head, ..Wal::default() };
         if data.len() < HEADER_LEN {
             return Ok(empty);
         }
@@ -81,8 +98,33 @@ impl Wal {
             }
             off += frame_len;
         }
+        wal.chain = Some(Chain { salt, big_endian, end: off, sum });
         wal.data = data;
         Ok(wal)
+    }
+
+    /// The journal at `path` is still the one this was read from: the same header, and no valid frame
+    /// after the last one read. A writer can rewrite the header (a new generation) or add frames over old
+    /// ones without changing the size of the file, and within one tick of a coarse mtime.
+    pub fn still_on_disk(&self, path: &Path) -> bool {
+        let Ok(file) = File::open(path) else { return self.head.is_empty() };
+        let mut head = vec![0u8; HEADER_LEN];
+        let n = read_some(&file, &mut head, 0);
+        if head[..n] != self.head[..] {
+            return false;
+        }
+        let Some(c) = self.chain else { return true };
+        let frame_len = FRAME_HEADER_LEN + self.page_size;
+        let mut frame = vec![0u8; frame_len];
+        if read_some(&file, &mut frame, c.end as u64) < frame_len {
+            return true; // no whole frame after the last one: nothing was added
+        }
+        if be32(&frame, 0) == 0 || (be32(&frame, 8), be32(&frame, 12)) != c.salt {
+            return true;
+        }
+        let sum = checksum(&frame[..8], c.sum, c.big_endian);
+        let sum = checksum(&frame[FRAME_HEADER_LEN..], sum, c.big_endian);
+        sum != (be32(&frame, 16), be32(&frame, 20))
     }
 
     /// The last committed version of a page (encrypted), if the journal has one.
@@ -104,6 +146,18 @@ impl Wal {
     pub fn commits(&self) -> usize {
         self.commits
     }
+}
+
+/// Reads up to `buf.len()` bytes at `offset`; returns how many there were.
+fn read_some(file: &File, buf: &mut [u8], offset: u64) -> usize {
+    let mut done = 0;
+    while done < buf.len() {
+        match crate::live::read_at_most(file, &mut buf[done..], offset + done as u64) {
+            Ok(0) | Err(_) => break,
+            Ok(n) => done += n,
+        }
+    }
+    done
 }
 
 pub fn be32(data: &[u8], off: usize) -> u32 {
@@ -222,6 +276,41 @@ mod tests {
         data.truncate(data.len() - 100);
         let wal = Wal::parse(data, PS).unwrap();
         assert_eq!((wal.db_pages(), fill_of(&wal, 2)), (Some(1), None));
+    }
+
+    #[test]
+    fn a_frame_added_over_old_ones_is_noticed() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("db-wal");
+        // the journal of a new generation over a longer old one: two frames, then old frames
+        let old = journal(false, (1, 2), &[(&[(1, 1), (2, 2), (3, 3)], 3)]).bytes();
+        let mut w = journal(false, (2, 9), &[(&[(1, 8)], 3)]);
+        let mut data = old.clone();
+        let first = w.bytes();
+        data[..first.len()].copy_from_slice(&first);
+        std::fs::write(&path, &data).unwrap();
+        let wal = Wal::parse(data.clone(), PS).unwrap();
+        assert!(wal.still_on_disk(&path));
+
+        // the writer adds a commit over the old frames: the same size
+        w.frame(2, &page(7), 3);
+        let more = w.bytes();
+        data[..more.len()].copy_from_slice(&more);
+        std::fs::write(&path, &data).unwrap();
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), old.len() as u64);
+        assert!(!wal.still_on_disk(&path));
+
+        // a new generation: another header, the same size
+        let restarted = journal(false, (3, 1), &[(&[(1, 5)], 3)]).bytes();
+        let mut data2 = old.clone();
+        data2[..restarted.len()].copy_from_slice(&restarted);
+        std::fs::write(&path, &data2).unwrap();
+        assert!(!wal.still_on_disk(&path));
+
+        // no journal, then one
+        let none = Wal::parse(Vec::new(), PS).unwrap();
+        assert!(none.still_on_disk(&d.path().join("absent")));
+        assert!(!none.still_on_disk(&path));
     }
 
     #[test]

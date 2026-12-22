@@ -21,9 +21,13 @@ sha2 = "0.11.3"
 tempfile = "3.27.0"
 ureq = "3.6.0"
 
-# the owner of the profile (its passwd entry)
+# the owner of the profile (its passwd entry), signals
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.192"
+
+# Ctrl+C during decrypt -o (already in the tree through tempfile)
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Console"] }
 
 [profile.release]
 lto = true

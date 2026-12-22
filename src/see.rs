@@ -59,12 +59,37 @@ impl Layout {
         self.page_size - self.reserve
     }
 
+    /// The lock-byte page: the page with the byte at 1 GiB (SQLite's PENDING_BYTE). SQLite never writes
+    /// it, neither into the file nor into the WAL; on Windows its bytes are where SQLite takes its locks.
+    pub fn lock_page(&self) -> u32 {
+        (pending_byte() / self.page_size as u64) as u32 + 1
+    }
+
     /// The nonce of a whole page.
     pub fn nonce(&self, page: &[u8]) -> Nonce {
         let mut n = [0u8; NONCE_LEN];
         n.copy_from_slice(&page[self.usable()..self.usable() + NONCE_LEN]);
         n
     }
+}
+
+/// SQLite's PENDING_BYTE: the locks are taken on the bytes from here, the page with it holds no data.
+const PENDING_BYTE: u64 = 0x4000_0000;
+
+#[cfg(not(test))]
+fn pending_byte() -> u64 {
+    PENDING_BYTE
+}
+
+// A test moves the lock-byte page within reach of a small database (only in its own thread).
+#[cfg(test)]
+thread_local! {
+    pub static TEST_PENDING_BYTE: std::cell::Cell<u64> = const { std::cell::Cell::new(PENDING_BYTE) };
+}
+
+#[cfg(test)]
+fn pending_byte() -> u64 {
+    TEST_PENDING_BYTE.with(|c| c.get())
 }
 
 /// An AES key of a database. Debug does not show the key, nothing else prints it.
@@ -330,6 +355,13 @@ mod tests {
         assert!(err(&head(256, 12)).contains("page size 256"));
         assert!(err(&head(512, 40)).contains("reserve 40"));
         assert!(err(&[0; 20]).contains("too short"));
+    }
+
+    #[test]
+    fn lock_byte_page() {
+        assert_eq!(layout(4096).lock_page(), 262_145);
+        assert_eq!(layout(65536).lock_page(), 16_385);
+        assert_eq!(layout(512).lock_page(), 2_097_153);
     }
 
     #[test]
