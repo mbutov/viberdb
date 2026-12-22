@@ -8,6 +8,10 @@ mod error;
 #[cfg(unix)]
 mod fetch;
 mod keys;
+// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
+// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
+#[allow(dead_code)]
+mod live;
 mod net;
 mod out;
 mod paths;
@@ -17,8 +21,6 @@ mod profile;
 #[cfg(test)]
 #[path = "../tests/support/sample.rs"]
 mod sample;
-// The native decryption (specs/001-native-decryption): see, wal, live and cache are tested on their own
-// and not used by the commands yet; the commands move to them in Phase 3 (T008-T009).
 #[allow(dead_code)]
 mod see;
 mod setup;
