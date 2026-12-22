@@ -59,9 +59,12 @@ viberdb uninstall        # удаляет команду и кэш с расши
     * macOS: `/Applications/Viber.app`.
     * Windows: `%LOCALAPPDATA%\Viber`.
     * Другое место: `--viber-dir КАТАЛОГ` или переменная окружения `VIBER_DIR`.
-* На x86_64 Linux, Apple Silicon macOS и x86_64 Windows больше ничего: небольшая вспомогательная
-  программа `viber_see` (программа на Qt, которая загружает драйвер Viber) скачивается при первом
-  запуске из релизов и сверяется с sha256 из `helper/prebuilt.json`.
+* На x86_64 Linux, Apple Silicon macOS и x86_64 Windows больше ничего: бинарник из релиза несёт свои
+  файлы - небольшую вспомогательную программу `viber_see` (программа на Qt, которая загружает драйвер
+  Viber) и документацию, - поэтому работает без сети. Без установки они кладутся в кэш, `install`
+  раскладывает их в `~/.local/share/viberdb` (Windows: рядом с `viberdb.exe`). Бинарник, собранный из
+  исходников, скачивает вспомогательную программу из релизов (со сверкой sha256 из
+  `helper/prebuilt.json`) или собирает её.
 
 Проверено с Viber 27.3 и 29.7 на Linux, 29.9.2 на macOS, 29.9.2 (и драйвером и Qt из 27.3.0) на
 Windows.
@@ -98,6 +101,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 | `decrypt` | обычная копия SQLite (`-o ФАЙЛ`; никогда внутри профиля; `--force` - заменить файл, который не база SQLite) |
 | `build-helper` | собрать вспомогательную программу на месте |
 | `get-viber` | Linux: скачать библиотеки Viber, если он не установлен (`--force`) |
+| `docs` | документация для агентов (`llms.txt`, `--full` - весь сайт) из самого бинарника, без сети |
 | `install`, `upgrade`, `uninstall` | сама программа |
 
 Общие параметры: `--format text|tsv|json` (json = JSON Lines), `--profile КАТАЛОГ`, `--account ТЕЛЕФОН`,

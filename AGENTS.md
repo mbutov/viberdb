@@ -61,6 +61,7 @@ SQLite SEE and only the driver shipped with Viber can open it.
   instead of the released one.
 * `get-viber [--force]` - download the latest Viber `.deb` when Viber is not
   installed; prints the directory, the version and whether it downloaded.
+* `docs [--full]` - `llms.txt` (or `llms-full.txt`) from the binary.
 * `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
   `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run
   `uninstall` without being asked: it deletes the cache with decrypted
@@ -107,6 +108,15 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, `src/`:
 
 * `main.rs` - clap commands, text/tsv/json output of each command.
+* `bundle.rs`, `build.rs` - the files the binary carries: the helper of its
+  release (when the build gets `VIBERDB_BUNDLE_HELPER`, as the release
+  workflow does after checking it against `helper/prebuilt.json`) and the
+  documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
+  installation the helper goes into `<cache>/bin/bundled/<sha>/`; `install`
+  writes the files into the data directory (`~/.local/share/viberdb`,
+  Windows the installation directory), `uninstall` removes it. Order of the
+  helper: a local build of the current source, the installed one, the bundled
+  one, a download, a local build (announced on stderr).
 * `platform.rs` - what differs between the platforms: profile, cache and Viber
   locations, the driver, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
   `MachineGuid` without dashes), the environment of the helper
