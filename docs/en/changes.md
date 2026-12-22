@@ -14,6 +14,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   a direct chat (#50).
 * Messages with the same time keep one order: by time, then by event id (#52).
 * The decrypted copy in the cache is made again when the helper or the copy format changes (#53).
+* `upgrade` finds the newest release through `releases/latest`, without the GitHub API (#57).
+* CI tests the export of the helper on a plain database, checks the oldest Rust (1.89) and builds
+  with `--locked` (#57).
 
 ## 0.6.0 (2026-12-22)
 

@@ -5,6 +5,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
+use ureq::ResponseExt;
+
 use crate::error::{Error, IoContext, Result};
 
 pub fn agent() -> ureq::Agent {
@@ -35,4 +37,10 @@ pub fn text(url: &str) -> Result<String> {
     let mut s = String::new();
     resp.into_body().as_reader().read_to_string(&mut s)?;
     Ok(s)
+}
+
+/// Where `url` leads after its redirects (e.g. releases/latest to releases/tag/<tag>).
+pub fn final_url(url: &str) -> Result<String> {
+    let resp = agent().head(url).call().map_err(|e| Error::Msg(format!("{url}: {e}")))?;
+    Ok(resp.get_uri().to_string())
 }
