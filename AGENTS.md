@@ -23,11 +23,11 @@ SQLite SEE and only the driver shipped with Viber can open it.
   (`current` points to it, older versions are removed; `--force` downloads
   again; without network the existing copy is used).
   Do not download it when `/opt/viber` exists.
-* First run downloads the released `viber_see` (sha256 in
-  `helper/prebuilt.json`) into `~/.cache/viberdb/bin/prebuilt/`, or builds
-  `helper/viber_see.cpp` when that is not possible (needs `g++` and Qt 6
+* The release binary carries its helper `viber_see`; a binary built from the
+  sources takes the helper of the release of its version (when its helper
+  source matches) or builds `helper/viber_see.cpp` (needs `g++` and Qt 6
   headers; on macOS clang and a Qt 6 SDK; on Windows MSVC and a Qt 6 SDK,
-  `helper\build.ps1`), and decrypts `viber.db` into
+  `helper\build.ps1`). First run decrypts `viber.db` into
   `~/.cache/viberdb/<phone>.db`; later runs reuse the cache until `viber.db`
   or its WAL changes (`--refresh` forces a new copy).
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.
@@ -108,15 +108,16 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, `src/`:
 
 * `main.rs` - clap commands, text/tsv/json output of each command.
-* `bundle.rs`, `build.rs` - the files the binary carries: the helper of its
-  release (when the build gets `VIBERDB_BUNDLE_HELPER`, as the release
-  workflow does after checking it against `helper/prebuilt.json`) and the
-  documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
+* `bundle.rs`, `build.rs` - the files the binary carries: the helper built
+  from the same source in the same release job (when the build gets
+  `VIBERDB_BUNDLE_HELPER`) and the documentation (`llms.txt`, `llms-full.txt` from `docs/en`). Without
   installation the helper goes into `<cache>/bin/bundled/<sha>/`; `install`
   writes the files into the data directory (`~/.local/share/viberdb`,
   Windows the installation directory), `uninstall` removes it. Order of the
-  helper: a local build of the current source, the installed one, the bundled
-  one, a download, a local build (announced on stderr).
+  helper: a local build, the installed one, the bundled one, the helper of the
+  release of this version, a local build (announced on stderr). A helper file
+  is used only when its mark (`viber_see.source-sha256`) names the helper
+  source this binary carries.
 * `platform.rs` - what differs between the platforms: profile, cache and Viber
   locations, the driver, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
   `MachineGuid` without dashes), the environment of the helper
@@ -127,12 +128,9 @@ Rust, `src/`:
 * `profile.rs` - profile directory, accounts in `config.db` (unencrypted),
   machine-id, owner, downloads folders.
 * `keys.rs` - key candidates, see `docs/en/keys.md`.
-* `decrypt.rs` - the helper (local build, prebuilt download, build), snapshot,
-  key search, export, cache.
-  The binary carries `helper/viber_see.cpp`, `helper/build.sh` and
-  `helper/prebuilt.json`, so it needs no checkout; a local helper build is
-  marked with the sha256 of its source (`viber_see.source-sha256`) and used
-  only while it matches.
+* `decrypt.rs` - the helper (see the order above), snapshot, key search,
+  export, cache. The binary carries `helper/viber_see.cpp`, `helper/build.sh`
+  and `helper/build.ps1`, so a local build needs no checkout.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`.
 * `fetch.rs` - `get-viber`: the `.deb` (ar, control and data tars) is read as
   a stream, only the driver and the Qt libraries are written, `ldd` checks
@@ -154,24 +152,20 @@ Helper and releases:
   compatible) with an rpath to the frameworks of `Viber.app`.
 * `helper/build.ps1` - Windows: MSVC (found with vswhere) against a Qt SDK
   (`QT_DIR`, Qt 6.10 for MSVC); at run time the Qt DLLs of Viber via `PATH`.
-* `helper/prebuilt.json` - per platform the url and sha256 of the released
-  helper, and the sha256 of the source it was built from.
 * `viber_see` loads the Qt of Viber through `LD_LIBRARY_PATH` and
   `QT_PLUGIN_PATH` set in `decrypt::run_helper`.
-* `.github/workflows/helper.yml` - on a tag `helper-N` builds `viber_see`
-  for every platform (Linux on the oldest supported Ubuntu, macOS on
-  `macos-latest` (arm64) and Windows on `windows-latest` with the Qt SDK from
-  aqt), attests the files and publishes them
-  as one release. After changing `helper/viber_see.cpp`: push a new tag, then
-  put the urls, the sha256 and the sha256 of the source into
-  `helper/prebuilt.json`; until then a changed source is built locally.
-* `.github/workflows/release.yml` - on a tag `X.Y.Z` without a prefix (the version in
-  `Cargo.toml`) builds the static musl binary for Linux, the macOS binary and
-  the Windows binary (C runtime inside),
-  attests them and publishes them as one release;
+* `.github/workflows/release.yml` - one tag `X.Y.Z` without a prefix (the
+  version in `Cargo.toml`) releases everything: per platform it builds the
+  helper (Linux on the oldest supported Ubuntu against the Qt of the Viber
+  package, macOS on `macos-latest` and Windows on `windows-latest` against the
+  Qt 6.10 SDK from aqt), then viberdb with it inside (Linux static musl,
+  Windows with the C runtime inside); the release has `viberdb-*`,
+  `viber_see-*`, `SHA256SUMS` with a line for `helper/viber_see.cpp`, and
+  attestations. On a pull request that changes the helper, the platform code
+  or the workflow it only builds (the files stay as artifacts).
   `viberdb upgrade` finds the newest version tag (the first Rust release was
-  still tagged `v0.3.0`); `helper-N` releases are published with
-  `--latest=false`, so `releases/latest` is always a viberdb release.
+  still tagged `v0.3.0`). There are no `helper-N` releases any more
+  (`helper-4` was the last).
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR.
 * Actions are pinned to commit SHAs with the version in a comment;
   `.github/dependabot.yml` updates them and the crates monthly.

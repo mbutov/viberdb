@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.6.0 (not released yet)
+## 0.6.0 (2026-12-22)
 
 * macOS (Apple Silicon) and Windows (x86_64): the profile, the machine id (`IOPlatformUUID`,
   `MachineGuid`), the Viber installation and its Qt, release files for each platform (#41, #44).
@@ -19,6 +19,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `llms.txt` for agents (#60) and this site in English and Russian (#62).
 * The binary carries its files: the helper and the documentation (`viberdb docs`); `install` puts them
   next to the command, `info` shows where the helper comes from (#66, #56).
+* One release tag: the release workflow builds the helper and viberdb together; there are no separate
+  helper releases any more (`helper-4` was the last) (#69).
 * The directory `native/` is now `helper/` (#43).
 
 ## 0.5.0 (2026-12-21)

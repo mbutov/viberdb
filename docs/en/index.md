@@ -65,8 +65,8 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
   its files - the small helper `viber_see` (a Qt program that loads the Viber driver) and the
   documentation - so it works offline. Without installation they go into the cache, `install` puts
   them into `~/.local/share/viberdb` (Windows: next to `viberdb.exe`). A binary built from the sources
-  downloads the helper from the releases (checked against the sha256 in `helper/prebuilt.json`) or
-  builds it.
+  takes the helper of the release of its version (when built from the same helper source) or builds
+  it.
 
 Checked with Viber 27.3 and 29.7 on Linux, 29.9.2 on macOS, 29.9.2 (and the driver and Qt of 27.3.0) on
 Windows.
@@ -205,7 +205,7 @@ viberdb is written mostly by coding agents (Claude Code with Claude Opus) under 
   where there is none), `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
 * The helper: `helper/viber_see.cpp`, built by `helper/build.sh` (Linux, macOS) and
   `helper/build.ps1` (Windows) against Qt 6.10 - the oldest Qt among the supported Viber versions.
-* Releases: a tag `helper-N` builds the helper for every platform; a tag `X.Y.Z` builds viberdb.
+* Releases: one tag `X.Y.Z` builds the helper and viberdb for every platform and publishes both.
 * `AGENTS.md` in the repository describes the code for coding agents.
 
 The Viber libraries are downloaded from the Viber CDN on the user's machine; they are not part of

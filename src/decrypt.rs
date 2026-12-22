@@ -25,8 +25,6 @@ use crate::profile::{Account, Profile};
 const SRC: &[u8] = include_bytes!("../helper/viber_see.cpp");
 const BUILD_SH: &[u8] = include_bytes!("../helper/build.sh");
 const BUILD_PS1: &[u8] = include_bytes!("../helper/build.ps1");
-/// The viber_see built by .github/workflows/helper.yml from this very source and published as a release asset.
-const PREBUILT: &str = include_str!("../helper/prebuilt.json");
 
 const SNAPSHOT_TRIES: u32 = 5;
 
@@ -55,42 +53,47 @@ fn bin_tag(viber_dir: &Path) -> String {
     if tag.is_empty() { "root".into() } else { tag }
 }
 
-/// (url, sha256) of the released helper for `target` from prebuilt.json; None when there is none for this
-/// platform or the source was changed after the release (then it is built here).
-pub fn prebuilt_asset(json: &str, target: &str, source_sha256: &str) -> Option<(String, String)> {
-    let p: Value = serde_json::from_str(json).ok()?;
-    if p["source_sha256"].as_str()? != source_sha256 {
-        return None;
-    }
-    let a = &p["assets"][target];
-    Some((a["url"].as_str()?.to_string(), a["sha256"].as_str()?.to_string()))
+/// The sha256 of the helper source this program carries: a helper is used only when it was built from it.
+pub fn source_sha() -> String {
+    sha256_hex(SRC)
 }
 
-/// The released viber_see, downloaded once and checked by sha256; None when it does not fit or fails.
-fn prebuilt() -> Option<PathBuf> {
-    let (url, sha) = prebuilt_asset(PREBUILT, platform::TARGET?, &sha256_hex(SRC))?;
-    let (url, sha) = (url.as_str(), sha.as_str());
-    let exe = paths::cache()
-        .join("bin")
-        .join("prebuilt")
-        .join(&sha[..16.min(sha.len())])
-        .join(format!("viber_see{}", platform::EXE));
-    if exe.is_file() {
+/// Whether the file next to `exe` (`<exe>.source-sha256`) names the helper source of this program.
+fn built_from_this_source(exe: &Path) -> bool {
+    exe.is_file() && fs::read_to_string(source_mark(exe)).is_ok_and(|s| s.trim() == source_sha())
+}
+
+/// The helper of this program's own release (tag = its version), downloaded once into the cache: used
+/// when SHA256SUMS of the release lists the same helper source; None when there is no such release, it
+/// was built from another source, or the download fails.
+fn release_helper(cache: &Path) -> Option<PathBuf> {
+    let target = platform::TARGET?;
+    let base = format!("https://github.com/{}/releases/download/{}", crate::setup::REPO, env!("CARGO_PKG_VERSION"));
+    let sums = crate::net::text(&format!("{base}/SHA256SUMS")).ok()?;
+    if crate::setup::sum_of(&sums, "helper/viber_see.cpp")? != source_sha() {
+        return None;
+    }
+    let name = format!("viber_see-{target}{}", platform::EXE);
+    let sha = crate::setup::sum_of(&sums, &name)?;
+    let exe =
+        cache.join("bin").join("release").join(&sha[..16.min(sha.len())]).join(format!("viber_see{}", platform::EXE));
+    if built_from_this_source(&exe) && sha256_file(&exe).ok().as_deref() == Some(sha.as_str()) {
         return Some(exe);
     }
     let part = exe.with_extension("part");
-    if let Err(e) = crate::net::download(url, &part) {
-        eprintln!("viberdb: cannot download the prebuilt helper ({e}), building it here");
+    if let Err(e) = crate::net::download(&format!("{base}/{name}"), &part) {
+        eprintln!("viberdb: cannot download the released helper ({e})");
         let _ = fs::remove_file(&part);
         return None;
     }
-    if sha256_file(&part).ok().as_deref() != Some(sha) {
+    if sha256_file(&part).ok().as_deref() != Some(sha.as_str()) {
         let _ = fs::remove_file(&part);
-        eprintln!("viberdb: the prebuilt helper has a wrong sha256, building it here");
+        eprintln!("viberdb: the released helper has a wrong sha256");
         return None;
     }
     paths::chmod(&part, 0o755).ok()?;
     fs::rename(&part, &exe).ok()?;
+    fs::write(source_mark(&exe), source_sha()).ok()?;
     Some(exe)
 }
 
@@ -134,60 +137,34 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if rebuild {
         return build(viber_dir);
     }
-    if let Some(local) = matching_local_build(viber_dir) {
+    let local = local_helper(viber_dir);
+    if built_from_this_source(&local) {
         return Ok(local);
     }
-    if let Some(sha) = expected_helper_sha() {
-        if let Some(inst) = matching_installed(&sha) {
-            return Ok(inst);
-        }
-        if let Some(exe) = bundle::extract_helper(&paths::cache(), &sha)? {
-            return Ok(exe);
-        }
+    let installed = bundle::installed_helper();
+    if built_from_this_source(&installed) {
+        return Ok(installed);
     }
-    match prebuilt() {
-        Some(exe) => Ok(exe),
-        None => {
-            eprintln!("viberdb: no released helper fits this source and platform: building it here");
-            build(viber_dir)
-        }
+    if let Some(exe) = bundle::extract_helper(&paths::cache(), &source_sha())? {
+        return Ok(exe);
     }
-}
-
-/// A helper built here (build-helper) from the current source.
-fn matching_local_build(viber_dir: &Path) -> Option<PathBuf> {
-    let local = local_helper(viber_dir);
-    let built_from = fs::read_to_string(source_mark(&local)).unwrap_or_default();
-    (local.is_file() && built_from.trim() == sha256_hex(SRC)).then_some(local)
-}
-
-/// The sha256 of the released helper of this source for this platform (helper/prebuilt.json).
-fn expected_helper_sha() -> Option<String> {
-    prebuilt_asset(PREBUILT, platform::TARGET?, &sha256_hex(SRC)).map(|(_, sha)| sha)
-}
-
-/// Whether the bundled helper is the released one of this source for this platform.
-#[cfg(test)]
-pub fn bundled_helper_fits() -> bool {
-    expected_helper_sha().is_some_and(|sha| bundle::helper_if(&sha).is_some())
-}
-
-/// The helper `install` wrote, when it is the expected file.
-fn matching_installed(sha: &str) -> Option<PathBuf> {
-    let p = bundle::installed_helper();
-    fs::read(&p).ok().filter(|d| bundle::sha256(d) == sha).map(|_| p)
+    if let Some(exe) = release_helper(&paths::cache()) {
+        return Ok(exe);
+    }
+    eprintln!("viberdb: no helper of this source for this platform: building it here");
+    build(viber_dir)
 }
 
 /// Where the helper would come from, without downloading or building anything (for `info`).
 pub fn helper_source(viber_dir: &Path) -> &'static str {
-    if matching_local_build(viber_dir).is_some() {
-        return "local build";
-    }
-    match expected_helper_sha() {
-        Some(sha) if matching_installed(&sha).is_some() => "installed",
-        Some(sha) if bundle::helper_if(&sha).is_some() => "bundled",
-        Some(_) => "release download",
-        None => "local build needed",
+    if built_from_this_source(&local_helper(viber_dir)) {
+        "local build"
+    } else if built_from_this_source(&bundle::installed_helper()) {
+        "installed"
+    } else if !bundle::HELPER.is_empty() {
+        "bundled"
+    } else {
+        "the release of this version, else a local build"
     }
 }
 
@@ -538,16 +515,6 @@ mod tests {
         assert_eq!(bin_tag(Path::new("/opt/viber")), "opt_viber");
         assert_eq!(bin_tag(Path::new(r"C:\Users\u\AppData\Local\Viber")), "C__Users_u_AppData_Local_Viber");
         assert_eq!(bin_tag(Path::new("/")), "root");
-    }
-
-    #[test]
-    fn prebuilt_asset_for_the_platform() {
-        let json = r#"{"source_sha256": "src", "assets": {"linux-x86_64": {"url": "u", "sha256": "h"}}}"#;
-        assert_eq!(prebuilt_asset(json, "linux-x86_64", "src"), Some(("u".into(), "h".into())));
-        assert_eq!(prebuilt_asset(json, "macos-arm64", "src"), None); // no release for it: build here
-        assert_eq!(prebuilt_asset(json, "linux-x86_64", "changed"), None); // the source changed since
-        // the file in the repository parses (it matches the source only after a helper release)
-        assert!(serde_json::from_str::<Value>(PREBUILT).is_ok_and(|p| p["assets"].is_object()));
     }
 
     #[test]

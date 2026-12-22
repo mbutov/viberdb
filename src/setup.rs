@@ -262,6 +262,9 @@ mod tests {
         assert_eq!(sum_of(sums, "viberdb-linux-x86_64").as_deref(), Some("abc123"));
         assert_eq!(sum_of(sums, "other").as_deref(), Some("def456"));
         assert_eq!(sum_of(sums, "missing"), None);
+        // the release lists the helper source with its path
+        let release = "aa  viberdb-linux-x86_64\nbb  viber_see-linux-x86_64\ncc  helper/viber_see.cpp\n";
+        assert_eq!(sum_of(release, "helper/viber_see.cpp").as_deref(), Some("cc"));
     }
 
     #[test]
