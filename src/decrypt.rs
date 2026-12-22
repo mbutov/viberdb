@@ -82,13 +82,13 @@ fn release_helper(cache: &Path) -> Option<PathBuf> {
     }
     let part = exe.with_extension("part");
     if let Err(e) = crate::net::download(&format!("{base}/{name}"), &part) {
-        eprintln!("viberdb: cannot download the released helper ({e})");
+        crate::note!("viberdb: cannot download the released helper ({e})");
         let _ = fs::remove_file(&part);
         return None;
     }
     if sha256_file(&part).ok().as_deref() != Some(sha.as_str()) {
         let _ = fs::remove_file(&part);
-        eprintln!("viberdb: the released helper has a wrong sha256");
+        crate::note!("viberdb: the released helper has a wrong sha256");
         return None;
     }
     paths::chmod(&part, 0o755).ok()?;
@@ -151,7 +151,7 @@ pub fn helper(viber_dir: &Path, rebuild: bool) -> Result<PathBuf> {
     if let Some(exe) = release_helper(&paths::cache()) {
         return Ok(exe);
     }
-    eprintln!("viberdb: no helper of this source for this platform: building it here");
+    crate::note!("viberdb: no helper of this source for this platform: building it here");
     build(viber_dir)
 }
 
@@ -204,9 +204,10 @@ fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// true when viber.db and its -wal/-shm were copied; false when a -wal/-shm vanished meanwhile.
+/// true when viber.db and its -wal were copied; false when the -wal vanished meanwhile.
 fn copy_db_files(db_path: &Path, dest_dir: &Path) -> Result<bool> {
-    for suffix in ["", "-wal", "-shm"] {
+    // -shm is not copied: SQLite rebuilds it from the WAL when the copy is opened
+    for suffix in ["", "-wal"] {
         let p = with_suffix(db_path, suffix);
         let target = dest_dir.join(format!("viber.db{suffix}"));
         if target.symlink_metadata().is_ok() {
@@ -224,7 +225,7 @@ fn copy_db_files(db_path: &Path, dest_dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-/// Copy viber.db with its -wal/-shm: the live database of a running Viber is never opened.
+/// Copy viber.db with its -wal: the live database of a running Viber is never opened.
 /// The files are copied one by one, so the copy is repeated when Viber changed them meanwhile
 /// (a checkpoint between the copies would lose data). Returns (copy, source_state of what was copied).
 pub fn snapshot(db_path: &Path, dest_dir: &Path) -> Result<(PathBuf, Value)> {

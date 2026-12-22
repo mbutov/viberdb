@@ -188,7 +188,7 @@ fn download(path: &Path) -> Result<Map<String, Value>> {
     }
     f.flush()?;
     if tty {
-        eprintln!();
+        crate::note!();
     }
     let mut meta = Map::new();
     meta.insert("url".into(), Value::from(URL));
@@ -229,14 +229,14 @@ pub fn get_viber(force: bool) -> Result<Got> {
             }
             Ok(_) => {}
             Err(e) => {
-                eprintln!("viberdb: cannot check for a newer Viber ({e}); using {version}");
+                crate::note!("viberdb: cannot check for a newer Viber ({e}); using {version}");
                 return Ok(Got { dir, version, downloaded: false });
             }
         }
     }
     fs::create_dir_all(&cache).at(&cache)?;
     let part = cache.join("viber.deb.part");
-    eprintln!("downloading {URL}");
+    crate::note!("downloading {URL}");
     let result = install(&cache, &part);
     let _ = fs::remove_file(&part);
     let got = result?;
