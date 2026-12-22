@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-019 (одновременные вызовы), FR-020 (документация) и FR-021 (отступление от принципа V) без отдельного сценария; проверяются SC-008 и ревью PR
+- [ ] All functional requirements have clear acceptance criteria - FR-019 (одновременные вызовы), FR-020 (документация) и FR-021 (исключение для `viberdb mcp`, записанное в конституции V) без отдельного сценария; проверяются SC-008 и ревью PR
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [ ] No implementation details leak into specification - см. первый пункт: элементы протокола MCP оставлены сознательно

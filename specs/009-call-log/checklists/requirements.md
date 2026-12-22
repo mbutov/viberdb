@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain - один маркер: коды вида и исхода звонка и единицы длительности (FR-006)
+- [x] No [NEEDS CLARIFICATION] markers remain - маркер FR-006 снят: решено по тестовым звонкам 2026-12-23 (Clarifications)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -24,7 +24,7 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria - FR-006 ждёт проверки кодов на живых профилях
+- [x] All functional requirements have clear acceptance criteria - FR-006 проверяется SC-001; коды, не проверенные на данных, в слова не переводятся (FR-007)
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [ ] No implementation details leak into specification - см. первый пункт
