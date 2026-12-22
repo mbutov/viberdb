@@ -116,7 +116,8 @@ Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors.
 
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`, `sender` (`me` for own
 messages), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
-`file_size`, `file_md5`, `payload_path`, `thumbnail_path`, and `local_path` with `--files`.
+`file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (the text was changed; it is the
+new one), and `local_path` with `--files`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact (the text is the name

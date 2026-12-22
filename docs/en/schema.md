@@ -65,7 +65,8 @@ The profile is `~/.ViberPC` on Linux, `~/Library/Application Support/ViberPC` on
 | 11 | file | `Info.fileInfo.FileName` |
 | 15 | pin | `Info.pin` with the pinned text |
 | 66 | deleted message | `Body` is the member id |
-| 72, 77 | service | no text |
+| 72 | deleted for everyone | the original row turns into it: `Body` and `Info` are cleared |
+| 77 | service | no text |
 | 80 | call | seen in 29.x: `Info.desktop_info.call_type`, `call_status` |
 
 Code 7 comes from the Viber protocol and was not seen in the test data.
@@ -77,5 +78,7 @@ Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65, 67,
 * `fileInfo`: `FileName`, `FileSize`, `FileExt`, `FileHash` (base64 MD5 of
   the file, useful to find a downloaded copy), `mediaInfo`.
 * `quote`: reply - `token` and `text` of the quoted message.
+* `edit`: the event is an edit - `token` of the edited message (or of an earlier edit). The edited
+  message is changed in place (new `Body`, `Info.desktop_info.edit_token`); seen in 27.x and 29.x.
 * `messageReactions`: counts of reactions.
 * `pin`: pinned message.

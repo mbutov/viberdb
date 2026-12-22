@@ -114,7 +114,8 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 
 Поля JSON: `time` (местное время), `ts` (мс от эпохи), `chat_id`, `chat`, `outgoing`, `sender` (`me` -
 свои сообщения), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
-`file_size`, `file_md5`, `payload_path`, `thumbnail_path` и `local_path` с `--files`.
+`file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (текст изменяли, показан новый) и
+`local_path` с `--files`.
 `token` и `reply_to` - 64-битные целые больше 2^53: разбирайте их без потери точности.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact (текст - имя и телефон),
