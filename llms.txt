@@ -43,8 +43,8 @@ Ask the user before downloading or installing anything.
 
 Global options go before or after the command: `--format text|tsv|json` (json = JSON Lines; parse
 json or tsv, text is for people), `--profile DIR` (a profile or a copy from another machine, see
-the key page), `--account PHONE`, `--machine-id ID|FILE`, `--viber-dir DIR` (or `VIBER_DIR`), `--plain FILE`
-(an already decrypted copy), `--refresh`.
+the key page), `--account PHONE`, `--machine-id ID|FILE`, `--viber-dir DIR` (or `VIBER_DIR`),
+`--plain FILE` (an already decrypted copy), `--refresh`.
 Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
 - `info` - profile, accounts, key scheme, counts, time of the last event.
