@@ -2,8 +2,9 @@
 
 > Read-only command line access to the local history of Viber Desktop on Linux, macOS (Apple Silicon)
 > and Windows: chats, messages, contacts and received files, as text, TSV or JSON Lines.
-> viberdb opens a snapshot of the encrypted `viber.db` with the SQLite driver shipped with Viber and
-> works on a decrypted copy. It cannot send messages and never writes into the Viber profile.
+> viberdb decrypts the encrypted `viber.db` itself and works on a decrypted copy in its private cache,
+> synced with the live database before every command. It cannot send messages and never writes into
+> the Viber profile.
 
 Use viberdb instead of opening `viber.db` directly: the file is encrypted with SQLite SEE, and a
 plain `sqlite3` cannot read it.
@@ -18,13 +19,9 @@ Ask the user before downloading or installing anything.
 - It runs as downloaded (`chmod +x viberdb; ./viberdb info`).
   `viberdb install` copies it into `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`),
   `viberdb upgrade` replaces it with the newest release (sha256-checked).
-- Viber Desktop must be installed on the machine (`/opt/viber`, `/Applications/Viber.app`,
-  `%LOCALAPPDATA%\Viber`); on Linux `viberdb get-viber` downloads its libraries instead.
-- The release binary carries its files: `viberdb-unsee` (a small Qt program that opens the database
-  with the Viber driver) and this documentation
-  (`viberdb docs`, `viberdb docs --full`), so it works offline; it keeps them and a decrypted copy in
-  its cache
-  (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).
+- It needs only a Viber profile: not Viber itself, its libraries or the network. The binary carries
+  this documentation (`viberdb docs`, `viberdb docs --full`) and keeps a decrypted copy per account in
+  its cache (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).
 - Other architectures: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Rules
@@ -35,25 +32,25 @@ Ask the user before downloading or installing anything.
   not commit decrypted copies.
 - viberdb never writes into the Viber profile; `decrypt -o FILE` refuses a file inside it and an
   existing file that is not an SQLite database (unless `--force`).
-- Do not run `viberdb uninstall` unless the user asks: it deletes the cache with the decrypted history
-  and the downloaded Viber libraries.
-- When something fails, run `viberdb info` first; after a Viber update `--refresh` forces a new
-  decrypted copy.
+- Do not run `viberdb uninstall` unless the user asks: it deletes the cache with the decrypted history.
+- When something fails, run `viberdb info` first; `--refresh` builds the decrypted copy anew.
 - Run `watch` (or poll with `events`) only when the user asked to follow Viber, report only what they
   asked to be told, and stop it when the task is over. Several agents may follow at once: each keeps
   its own cursor, the decrypted copy is shared.
-- With a running Viber every change of its database means a new decrypted copy (about a second); for
-  a series of queries set `VIBERDB_MAX_AGE=60` (or `--max-age 60`) to reuse a copy up to a minute old.
+- With a running Viber each command first syncs the decrypted copy: only the pages that changed are
+  decrypted. "Viber kept writing; the data may lag behind" on stderr means the answer came from the
+  previous copy; run the command again for the newest data.
 
 ## Commands
 
 Global options go before or after the command: `--format text|tsv|json` (json = JSON Lines; parse
 json or tsv, text is for people), `--profile DIR` (a profile or a copy from another machine, see
-the key page), `--account PHONE`, `--machine-id ID|FILE`, `--viber-dir DIR` (or `VIBER_DIR`),
-`--plain FILE` (an already decrypted copy), `--refresh`, `--max-age SECONDS`.
+the key page), `--account PHONE`, `--machine-id ID|FILE`, `--key HEX`, `--plain FILE` (an already
+decrypted copy), `--refresh`.
 Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
-- `info` - profile, accounts, key scheme, counts, time of the last event.
+- `info` - profile, accounts, key scheme, cache and its sync (`sync`: fresh, current, stale), schema
+  and Viber version, counts, time of the last event.
 - `chats [--grep T] [--kind group|direct] [--all] [--limit N]` - chat ids, names, counts, newest first.
 - `contacts [--grep T]` - contact ids, phones, names.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]` - one chat in time order.
@@ -67,9 +64,8 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N]` - what was recorded after a
   cursor; the last line is the new cursor (`{"event":"cursor","cursor":"..."}`). Without `--after`
   only the current cursor: take it first, then ask with it from time to time.
-- `decrypt [-o FILE] [--force]` - a plain SQLite copy for other tools.
-- `build-helper` - build the helper locally.
-- `get-viber [--force]` - Linux: download the Viber libraries when Viber is not installed.
+- `decrypt [-o FILE] [--force]` - sync the decrypted copy and print its path, or write it into FILE
+  (a plain SQLite file for other tools).
 - `docs [--full]` - this text (or the whole documentation) from the binary, without network.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
 

@@ -5,9 +5,9 @@ and Windows: chats, messages, contacts and received files, as text, TSV or JSON 
 scripts and AI agents.
 
 Viber keeps the history in `<profile>/<phone>/viber.db`, an SQLite database encrypted with SQLite
-SEE. viberdb derives the key, opens a snapshot of the database with the SQLite driver shipped with
-Viber itself and works on a decrypted copy. The live database of a running Viber is never opened or
-modified.
+SEE. viberdb derives the key, decrypts the database itself and works on a decrypted copy in its private
+cache, which it brings up to date page by page before every command. The live database of a running
+Viber is only read as bytes: never opened with SQLite, locked or modified.
 
 viberdb cannot send messages and never writes into the Viber profile.
 
@@ -54,21 +54,13 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
 
 ### What it needs
 
-* **Viber Desktop** on the machine: its SQLite driver is the only code that can decrypt the database.
-    * Linux: `/opt/viber`; without an installed Viber run `viberdb get-viber` once - it downloads the
-      latest `.deb` from the Viber CDN (about 150 MB) and unpacks only the driver and Qt (about 50 MB)
-      into the cache. The package has no signature to check: it is trusted as much as installing Viber
-      from the same address.
-    * macOS: `/Applications/Viber.app`.
-    * Windows: `%LOCALAPPDATA%\Viber`.
-    * Another location: `--viber-dir DIR` or the `VIBER_DIR` environment variable.
-* Nothing else on x86_64 Linux, Apple Silicon macOS and x86_64 Windows: the release binary carries
-  its files - `viberdb-unsee` (a small Qt program that opens the database with the Viber driver) and the
-  documentation - so it works offline. Without installation they go into the cache, `install` puts
-  them into `~/.local/share/viberdb` (Windows: next to `viberdb.exe`). A binary built from the sources
-  builds `viberdb-unsee` itself on first use.
+* A Viber profile: the one of this machine, or a copy of one from another machine (see "Profiles and
+  copies" below).
+* Nothing else: Viber itself, its libraries and the network are not needed. The binary decrypts the
+  database with its own code and carries its documentation; `install` writes the documentation into
+  `~/.local/share/viberdb` (Windows: next to `viberdb.exe`).
 
-Checked with Viber 27.3 and 29.7 on Linux, 29.9.2 on macOS, 29.9.2 (and the driver and Qt of 27.3.0) on
+The format of the database was checked with Viber 27.3 and 29.7 on Linux and 29.9.2 on macOS and
 Windows.
 
 ## Usage
@@ -93,7 +85,7 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 
 | Command | What it does |
 | --- | --- |
-| `info` | profile, accounts, key scheme, counts, time of the last event; start here when something fails |
+| `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
 | `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct`, `--all`, `--limit`) |
 | `contacts` | contact ids, phones, names (`--grep`) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`) |
@@ -102,17 +94,14 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`) |
-| `decrypt` | a plain SQLite copy (`-o FILE`; never inside the profile; `--force` replaces a non-SQLite file) |
-| `build-helper` | build the helper locally |
-| `get-viber` | Linux: download the Viber libraries when Viber is not installed (`--force`) |
+| `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
 | `docs` | the documentation for agents (`llms.txt`, `--full` the whole site) from the binary, without network |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
-`--machine-id ID|FILE`, `--user NAME`, `--key HEX`, `--downloads DIR`, `--viber-dir DIR`,
-`--plain FILE` (an already decrypted copy), `--refresh` (decrypt again), `--max-age SECONDS` or
-`VIBERDB_MAX_AGE` (reuse a decrypted copy up to that age although Viber changed the database since).
-Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors.
+`--machine-id ID|FILE`, `--user NAME`, `--key HEX`, `--downloads DIR`, `--plain FILE` (an already
+decrypted copy), `--refresh` (build the decrypted copy anew instead of syncing it).
+Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors, a wrong option included.
 
 ### Message records
 
@@ -142,8 +131,8 @@ An event is a message record with `event` and `cursor` in front: `message` (new,
 outgoing), `edited` (the new text, `edit_of` is the token of the edited message), `reaction` (with
 `--reactions`), `deleted` (`deleted_for`: `everyone` or `me`). An event appears 1-5 seconds after Viber
 records it: `watch` looks at the size and time of `viber.db` and its WAL every 2 seconds
-(`--interval`) and decrypts only after a change. Several `watch` and `events` at once share one
-decrypted copy, each with its own cursor.
+(`--interval`) and syncs the decrypted copy only after a change. Several `watch` and `events` at once
+share one decrypted copy, each with its own cursor.
 
 ### Attachments
 
@@ -206,20 +195,22 @@ Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` without the dashes.
 
 Decrypted copies contain the whole message history. The cache (`~/.cache/viberdb`,
 `~/Library/Caches/viberdb`, `%LOCALAPPDATA%\viberdb`) is private to the user (0700 / 0600 on Linux and
-macOS, the user's ACL on Windows) and is refreshed only when `viber.db` changes. `viberdb uninstall`
-removes it.
+macOS, the user's ACL on Windows): one copy per account, `<phone>.db`, with `<phone>.db.json` and
+`<phone>.lock`. Before a command viberdb compares the pages of the copy with those of `viber.db` and its
+WAL and rewrites only the pages that changed; when nothing changed, nothing is written. The key is never
+printed or stored. `viberdb uninstall` removes the cache.
 
-viberdb talks to the network only to download its own releases (`upgrade`) and (on Linux,
-`get-viber`) the Viber package.
+viberdb talks to the network only to download its own releases (`upgrade`).
 
 ## Troubleshooting
 
-* `viberdb info` shows the profile, the accounts, the Viber directory, the key scheme and the error.
+* `viberdb info` shows the profile, the accounts, the key scheme, the cache and the error.
 * "no key opened": a profile from another machine needs its machine id (`--machine-id`).
-* After a Viber update: `--refresh` makes a new decrypted copy.
-* A viberdb built from the sources builds `viberdb-unsee` locally:
-  Linux `g++` and the Qt 6 headers (Arch `qt6-base`, Debian/Ubuntu `qt6-base-dev`); macOS clang and a
-  Qt 6 SDK; Windows MSVC and a Qt 6 SDK for MSVC. `viberdb build-helper` builds it on purpose.
+* "Viber kept writing; the data may lag behind": Viber changed the database during five reads in a
+  row; the answer comes from the previous decrypted copy. Run the command again.
+* "unsupported encryption": the database is not encrypted the way viberdb knows (SEE with a 12-byte
+  nonce per page).
+* `--refresh` builds the decrypted copy anew.
 
 ## How it is built
 
@@ -230,10 +221,7 @@ viberdb is written mostly by coding agents (Claude Code with Claude Opus) under 
 
 * `cargo build --release`, `cargo test` (the smoke test runs on the local profile and does nothing
   where there is none), `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`.
-* `viberdb-unsee`: `unsee/unsee.cpp`, built by `unsee/build.sh` (Linux, macOS) and
-  `unsee/build.ps1` (Windows) against Qt 6.10 - the oldest Qt among the supported Viber versions.
-* Releases: one tag `X.Y.Z` builds `viberdb-unsee` and viberdb with it inside for every platform.
+* Releases: one tag `X.Y.Z` builds viberdb for every platform.
 * `AGENTS.md` in the repository describes the code for coding agents.
 
-The Viber libraries are downloaded from the Viber CDN on the user's machine; they are not part of
-this project and are not redistributed. License: [MIT](https://github.com/mbutov/viberdb/blob/master/LICENSE).
+License: [MIT](https://github.com/mbutov/viberdb/blob/master/LICENSE).
