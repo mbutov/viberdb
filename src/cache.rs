@@ -1,0 +1,845 @@
+//! The cache of an account: a plain SQLite copy of its live database, page for page (research R3-R7).
+//!
+//! `<cache>/<phone>.db` has the page size and reserve of viber.db; each page holds the decrypted page and
+//! the reserve of the source, so its nonce names the version of the source page it was made from. A sync
+//! compares these nonces with those of the live pages (WAL or file) and rewrites only the pages that
+//! differ. The header of the cache says "rollback journal" (bytes 18-19 = 1), so it opens without
+//! -wal/-shm, and its change counter (24-27) grows with every sync that writes, so that readers drop the
+//! pages they cached.
+//!
+//! Next to it: `<phone>.db.json` (metadata, see Meta) and `<phone>.lock` (one sync per account at a time).
+//! While pages are written, an SQLite connection holds an exclusive lock on the cache, so readers (other
+//! viberdb processes) wait instead of seeing half a sync. A sync that did not finish leaves `syncing` in
+//! the metadata, and the next one builds the cache anew.
+
+use std::fs::{self, File};
+use std::io::{self, BufWriter, Seek, SeekFrom, Write};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{Map, Value};
+
+use crate::error::{IoContext, Result, fail};
+use crate::live::{self, Consistent, Snapshot, State};
+use crate::paths::{self, show};
+use crate::see::{Key, Layout, SQLITE_MAGIC};
+
+/// Version of the cache format; 1 and 2 were the copies exported by viberdb-unsee (other files, no
+/// reserve), which are made anew.
+pub const FORMAT: i64 = 3;
+/// A sync that would keep more changed pages than this in memory builds the cache anew instead.
+const MAX_CHANGED_BYTES: usize = 64 << 20;
+/// How long a sync waits for readers of the cache to finish.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// The files of the cache of one account.
+#[derive(Clone, Debug)]
+pub struct Cache {
+    pub dir: PathBuf,
+    pub id: String,
+    /// the copy itself
+    pub db: PathBuf,
+    pub meta: PathBuf,
+    lock: PathBuf,
+}
+
+impl Cache {
+    pub fn new(dir: &Path, id: &str) -> Cache {
+        Cache {
+            dir: dir.to_path_buf(),
+            id: id.to_string(),
+            db: dir.join(format!("{id}.db")),
+            meta: dir.join(format!("{id}.db.json")),
+            lock: dir.join(format!("{id}.lock")),
+        }
+    }
+
+    /// The metadata of the cache, if it is there and readable.
+    pub fn load_meta(&self) -> Option<Meta> {
+        Meta::from_json(&serde_json::from_str(&fs::read_to_string(&self.meta).ok()?).ok()?)
+    }
+}
+
+/// The live database to copy and the key that opens it.
+pub struct Source<'a> {
+    pub db: &'a Path,
+    pub key: &'a Key,
+    /// the key scheme that gave the key (machine-id, username, explicit), for `info`
+    pub scheme: &'a str,
+}
+
+/// `<phone>.db.json`. Written only when a sync changed the cache.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Meta {
+    pub format: i64,
+    /// viber.db the cache is a copy of
+    pub source: String,
+    /// the live files as of the last sync that wrote
+    pub state: State,
+    pub key_scheme: String,
+    pub page_size: usize,
+    pub reserve: usize,
+    /// local time of the last sync that wrote, and the same as a unix time
+    pub synced: String,
+    pub synced_unix: i64,
+    /// a sync started writing and did not finish: the cache is built anew
+    pub syncing: bool,
+}
+
+impl Meta {
+    fn to_json(&self) -> Value {
+        let mut m = Map::new();
+        m.insert("format".into(), self.format.into());
+        m.insert("source".into(), self.source.clone().into());
+        m.insert("state".into(), self.state.to_json());
+        m.insert("key_scheme".into(), self.key_scheme.clone().into());
+        m.insert("page_size".into(), self.page_size.into());
+        m.insert("reserve".into(), self.reserve.into());
+        m.insert("synced".into(), self.synced.clone().into());
+        m.insert("synced_unix".into(), self.synced_unix.into());
+        m.insert("syncing".into(), self.syncing.into());
+        Value::Object(m)
+    }
+
+    fn from_json(v: &Value) -> Option<Meta> {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+        let size = |k: &str| v.get(k).and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok());
+        Some(Meta {
+            format: v.get("format")?.as_i64()?,
+            source: text("source")?,
+            state: State::from_json(v.get("state")?)?,
+            key_scheme: text("key_scheme")?,
+            page_size: size("page_size")?,
+            reserve: size("reserve")?,
+            synced: text("synced")?,
+            synced_unix: v.get("synced_unix")?.as_i64()?,
+            syncing: v.get("syncing")?.as_bool()?,
+        })
+    }
+
+    fn layout(&self) -> Layout {
+        Layout { page_size: self.page_size, reserve: self.reserve }
+    }
+
+    /// Written next to the cache through a new file and a rename, so it is never half there (0600).
+    fn save(&self, cache: &Cache) -> Result<()> {
+        let mut tmp = private_temp(cache, ".json")?;
+        tmp.write_all(crate::out::json_line(&self.to_json()).as_bytes()).at(tmp.path())?;
+        tmp.as_file().sync_all().at(tmp.path())?;
+        persist(tmp.into_temp_path(), &cache.meta)
+    }
+}
+
+/// How the cache relates to the live database after a sync.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sync {
+    /// the sync wrote changes (or built the cache)
+    Fresh,
+    /// nothing had changed
+    Current,
+    /// the live files kept changing: the cache is that of the last sync, the data may lag behind
+    Stale,
+}
+
+impl Sync {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Sync::Fresh => "fresh",
+            Sync::Current => "current",
+            Sync::Stale => "stale",
+        }
+    }
+}
+
+/// What a sync did (data-model.md, SyncReport); for `info` and the tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SyncReport {
+    pub sync: Sync,
+    /// the cache was built anew (absent, another format, an interrupted sync, --refresh)
+    pub rebuilt: bool,
+    /// pages of the cache now
+    pub pages: u32,
+    /// existing pages written again
+    pub rewritten: u32,
+    /// pages added at the end
+    pub added: u32,
+    /// pages cut from the end
+    pub cut: u32,
+    /// committed frames in the live WAL
+    pub wal_frames: usize,
+    /// reads of the live files
+    pub attempts: u32,
+    /// local time of the last sync that saw the live files (now unless stale)
+    pub synced: String,
+}
+
+impl SyncReport {
+    fn new(sync: Sync, pages: u32, synced: String) -> SyncReport {
+        SyncReport { sync, rebuilt: false, pages, rewritten: 0, added: 0, cut: 0, wal_frames: 0, attempts: 0, synced }
+    }
+}
+
+/// Brings the cache of an account to the state of the live database: builds it when it is absent,
+/// of another format or source, left by an interrupted sync, or when `refresh`; else rewrites only the
+/// pages that changed. When the live files keep changing, the cache stays as it was (Sync::Stale); without
+/// a cache that is an error.
+pub fn sync(cache: &Cache, src: &Source<'_>, refresh: bool) -> Result<SyncReport> {
+    sync_with(cache, src, refresh, &mut Hooks::default())
+}
+
+/// Points where the tests step in.
+struct Hooks<'a> {
+    /// the pause between reads of the live files
+    pause: Box<dyn FnMut(Duration) + 'a>,
+    /// inside a read of the live files, after it read everything (a test changes the files there)
+    read: Box<dyn FnMut() + 'a>,
+    /// after a page was written into the cache (a test reads the cache there, or fails the sync)
+    written: Box<dyn FnMut(u32) -> Result<()> + 'a>,
+}
+
+impl Default for Hooks<'_> {
+    fn default() -> Self {
+        Hooks { pause: Box::new(sleep), read: Box::new(|| {}), written: Box::new(|_| Ok(())) }
+    }
+}
+
+fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &mut Hooks<'_>) -> Result<SyncReport> {
+    paths::create_private_dir(&cache.dir).at(&cache.dir)?;
+    let _lock = lock_account(cache)?;
+    let meta = match cache.load_meta().filter(|m| usable(cache, m, src)) {
+        Some(m) if !refresh => m,
+        old => return rebuild(cache, src, old.as_ref(), hooks),
+    };
+
+    if State::of(src.db) == meta.state {
+        return Ok(SyncReport::new(Sync::Current, cache_pages(cache, &meta)?, now().0));
+    }
+    let planned = live::read_consistent_with(src.db, &mut *hooks.pause, |snap| {
+        let plan = plan(cache, &meta, snap, src.key);
+        (hooks.read)();
+        plan
+    })?;
+    let Some(Consistent { value: plan, state, attempts }) = planned else {
+        return Ok(stale(cache, &meta));
+    };
+    let Some(plan) = plan else { return rebuild(cache, src, Some(&meta), hooks) };
+    let mut report = SyncReport::new(Sync::Current, plan.pages, now().0);
+    report.attempts = attempts;
+    report.wal_frames = plan.wal_frames;
+    if plan.changes.is_empty() && plan.pages == plan.old_pages {
+        return Ok(report); // e.g. a checkpoint of Viber: other files, the same pages; nothing is written
+    }
+    report.sync = Sync::Fresh;
+    report.rewritten = plan.changes.iter().filter(|(pgno, _)| *pgno <= plan.old_pages).count() as u32;
+    report.added = plan.pages.saturating_sub(plan.old_pages);
+    report.cut = plan.old_pages.saturating_sub(plan.pages);
+    let mut meta = meta;
+    meta.syncing = true;
+    meta.save(cache)?;
+    write_changes(cache, &meta.layout(), &plan, &mut *hooks.written)?;
+    report.synced = finish(cache, meta, src, state)?;
+    Ok(report)
+}
+
+/// The metadata describes a cache of this format and source, finished, and the cache file has its layout.
+fn usable(cache: &Cache, meta: &Meta, src: &Source<'_>) -> bool {
+    if meta.format != FORMAT || meta.syncing || meta.source != show(src.db) {
+        return false;
+    }
+    let mut head = [0u8; 28];
+    let read = File::open(&cache.db).and_then(|f| live::read_at(&f, &mut head, 0));
+    read.is_ok()
+        && &head[..16] == SQLITE_MAGIC
+        && Layout::from_header(&head).ok() == Some(meta.layout())
+        && head[18..20] == [1, 1]
+}
+
+fn cache_pages(cache: &Cache, meta: &Meta) -> Result<u32> {
+    let len = fs::metadata(&cache.db).at(&cache.db)?.len();
+    Ok(u32::try_from(len / meta.page_size as u64).unwrap_or(u32::MAX))
+}
+
+fn stale(cache: &Cache, meta: &Meta) -> SyncReport {
+    let mut report = SyncReport::new(Sync::Stale, cache_pages(cache, meta).unwrap_or(0), meta.synced.clone());
+    report.attempts = live::TRIES;
+    report
+}
+
+/// The pages to write: decrypted, with the reserve of the source.
+struct Plan {
+    changes: Vec<(u32, Vec<u8>)>,
+    pages: u32,
+    old_pages: u32,
+    wal_frames: usize,
+}
+
+/// Compares the nonces of the live pages with those of the cache and decrypts the pages that differ.
+/// None: the cache cannot be brought up to date page by page (another layout, too many changes).
+fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option<Plan>> {
+    let layout = snap.layout();
+    check_key(snap, key)?;
+    if layout != meta.layout() {
+        return Ok(None);
+    }
+    let file = File::open(&cache.db).at(&cache.db)?;
+    let len = file.metadata().at(&cache.db)?.len();
+    if len % layout.page_size as u64 != 0 {
+        return Ok(None);
+    }
+    let old_pages = u32::try_from(len / layout.page_size as u64).unwrap_or(u32::MAX);
+    let ours = live::read_nonces(&file, layout, old_pages).at(&cache.db)?;
+    let theirs = snap.nonces()?;
+    let changed: Vec<u32> =
+        (1..=snap.pages()).filter(|&p| ours.get(p as usize - 1) != theirs.get(p as usize - 1)).collect();
+    if changed.len().saturating_mul(layout.page_size) > MAX_CHANGED_BYTES {
+        return Ok(None);
+    }
+    let mut changes = Vec::with_capacity(changed.len());
+    for pgno in changed {
+        let mut page = vec![0u8; layout.page_size];
+        snap.page(pgno, &mut page)?;
+        key.decrypt_page(pgno, &mut page, layout)?;
+        changes.push((pgno, page));
+    }
+    Ok(Some(Plan { changes, pages: snap.pages(), old_pages, wal_frames: snap.wal_frames() }))
+}
+
+fn check_key(snap: &Snapshot, key: &Key) -> Result<()> {
+    let mut page1 = vec![0u8; snap.layout().page_size];
+    snap.page(1, &mut page1)?;
+    if !key.opens(&page1, snap.layout()) {
+        return fail("the key does not open the database");
+    }
+    Ok(())
+}
+
+/// Writes the planned pages into the cache in place under an exclusive SQLite lock, then the header.
+fn write_changes(
+    cache: &Cache,
+    layout: &Layout,
+    plan: &Plan,
+    written: &mut dyn FnMut(u32) -> Result<()>,
+) -> Result<()> {
+    let ps = layout.page_size as u64;
+    // Opened before the SQLite connection and closed after it: closing a descriptor of a file drops all
+    // POSIX locks of the process on it, so the lock of the connection must not outlive this one.
+    let file = File::options().read(true).write(true).open(&cache.db).at(&cache.db)?;
+    let con = Connection::open_with_flags(&cache.db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    con.busy_timeout(BUSY_TIMEOUT)?;
+    // readers wait for the end of the sync; the connection itself writes nothing (no journal either)
+    con.execute_batch("BEGIN EXCLUSIVE")?;
+    let counter = read_counter(&file).at(&cache.db)?.wrapping_add(1);
+    for (pgno, page) in &plan.changes {
+        let mut page = page.clone();
+        if *pgno == 1 {
+            patch_header(&mut page, counter, plan.pages);
+        }
+        write_at(&file, &page, u64::from(pgno - 1) * ps).at(&cache.db)?;
+        written(*pgno)?;
+    }
+    file.set_len(u64::from(plan.pages) * ps).at(&cache.db)?;
+    let mut head = [0u8; 100];
+    live::read_at(&file, &mut head, 0).at(&cache.db)?;
+    patch_header(&mut head, counter, plan.pages);
+    write_at(&file, &head, 0).at(&cache.db)?;
+    file.sync_all().at(&cache.db)?;
+    con.execute_batch("COMMIT")?;
+    drop(con);
+    drop(file);
+    Ok(())
+}
+
+/// Page 1 of the cache: rollback journal instead of WAL (bytes 18-19), the change counter (24-27) and the
+/// size in pages (28-31), valid for this counter (92-95).
+fn patch_header(page1: &mut [u8], counter: u32, pages: u32) {
+    page1[18] = 1;
+    page1[19] = 1;
+    page1[24..28].copy_from_slice(&counter.to_be_bytes());
+    page1[28..32].copy_from_slice(&pages.to_be_bytes());
+    page1[92..96].copy_from_slice(&counter.to_be_bytes());
+}
+
+fn read_counter(file: &File) -> io::Result<u32> {
+    let mut b = [0u8; 4];
+    live::read_at(file, &mut b, 24)?;
+    Ok(u32::from_be_bytes(b))
+}
+
+fn write_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
+    let mut f = file;
+    f.seek(SeekFrom::Start(offset))?;
+    f.write_all(buf)
+}
+
+/// Builds the cache from scratch into a new file that replaces it. When the live files keep changing,
+/// the old cache (if `old` describes a usable one) answers, stale.
+fn rebuild(cache: &Cache, src: &Source<'_>, old: Option<&Meta>, hooks: &mut Hooks<'_>) -> Result<SyncReport> {
+    remove_leftovers(cache);
+    let counter = File::open(&cache.db).and_then(|f| read_counter(&f)).map_or(1, |c| c.wrapping_add(1));
+    let built = live::read_consistent_with(src.db, &mut *hooks.pause, |snap| {
+        let part = build(cache, snap, src.key, counter);
+        (hooks.read)();
+        part
+    })?;
+    let Some(Consistent { value: (part, layout, pages, wal_frames), state, attempts }) = built else {
+        return match old {
+            Some(m) => Ok(stale(cache, m)),
+            None => fail(format!("{} kept changing while it was read; try again", show(src.db))),
+        };
+    };
+    let (synced, synced_unix) = now();
+    let mut meta = Meta {
+        format: FORMAT,
+        source: show(src.db),
+        state: State::default(),
+        key_scheme: src.scheme.to_string(),
+        page_size: layout.page_size,
+        reserve: layout.reserve,
+        synced,
+        synced_unix,
+        syncing: true,
+    };
+    // a crash between the rename and the final metadata leaves `syncing`: built again next time
+    meta.save(cache)?;
+    for suffix in ["-journal", "-wal", "-shm"] {
+        remove_if_there(&with_suffix(&cache.db, suffix))?;
+    }
+    persist(part, &cache.db)?;
+    let mut report = SyncReport::new(Sync::Fresh, pages, meta.synced.clone());
+    report.rebuilt = true;
+    report.added = pages;
+    report.wal_frames = wal_frames;
+    report.attempts = attempts;
+    meta.state = state;
+    meta.syncing = false;
+    meta.save(cache)?;
+    Ok(report)
+}
+
+/// Decrypts every page of the snapshot into a new private file next to the cache.
+fn build(cache: &Cache, snap: &Snapshot, key: &Key, counter: u32) -> Result<(tempfile::TempPath, Layout, u32, usize)> {
+    let layout = snap.layout();
+    check_key(snap, key)?;
+    let tmp = private_temp(cache, ".part")?;
+    let mut out = BufWriter::with_capacity(1 << 20, tmp.as_file());
+    let mut page = vec![0u8; layout.page_size];
+    for pgno in 1..=snap.pages() {
+        snap.page(pgno, &mut page)?;
+        key.decrypt_page(pgno, &mut page, layout)?;
+        if pgno == 1 {
+            patch_header(&mut page, counter, snap.pages());
+        }
+        out.write_all(&page).at(tmp.path())?;
+    }
+    out.flush().at(tmp.path())?;
+    drop(out);
+    tmp.as_file().sync_all().at(tmp.path())?;
+    Ok((tmp.into_temp_path(), layout, snap.pages(), snap.wal_frames()))
+}
+
+/// A new file next to the cache, only for its owner from the first byte; deleted unless persisted.
+fn private_temp(cache: &Cache, suffix: &str) -> Result<tempfile::NamedTempFile> {
+    let tmp = tempfile::Builder::new()
+        .prefix(&format!(".{}.db.", cache.id))
+        .suffix(suffix)
+        .tempfile_in(&cache.dir)
+        .at(&cache.dir)?;
+    paths::chmod(tmp.path(), 0o600).at(tmp.path())?;
+    Ok(tmp)
+}
+
+/// Temporary files of a sync that was killed (under the lock of the account no other sync has any).
+fn remove_leftovers(cache: &Cache) {
+    let prefix = format!(".{}.db.", cache.id);
+    let Ok(entries) = fs::read_dir(&cache.dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(&prefix) && (name.ends_with(".part") || name.ends_with(".json")) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+/// Writes the final metadata of a sync that wrote pages; returns the time of the sync.
+fn finish(cache: &Cache, mut meta: Meta, src: &Source<'_>, state: State) -> Result<String> {
+    (meta.synced, meta.synced_unix) = now();
+    meta.state = state;
+    meta.key_scheme = src.scheme.to_string();
+    meta.syncing = false;
+    meta.save(cache)?;
+    Ok(meta.synced)
+}
+
+/// An exclusive lock on `<cache>/<phone>.lock`, held while the returned file is open.
+fn lock_account(cache: &Cache) -> Result<File> {
+    let f = File::options().create(true).truncate(false).write(true).open(&cache.lock).at(&cache.lock)?;
+    paths::chmod(&cache.lock, 0o600).at(&cache.lock)?;
+    f.lock().at(&cache.lock)?;
+    Ok(f)
+}
+
+/// Renames the finished file over `target`. On Windows a file cannot be replaced while another viberdb has
+/// it open: wait for it a while.
+fn persist(mut part: tempfile::TempPath, target: &Path) -> Result<()> {
+    for _ in 0..100 {
+        match part.persist(target) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.error.kind() == io::ErrorKind::PermissionDenied => {
+                part = e.path;
+                sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(e.error).at(target),
+        }
+    }
+    part.persist(target).map_err(|e| e.error).at(target)
+}
+
+fn remove_if_there(p: &Path) -> Result<()> {
+    match fs::remove_file(p) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e).at(p),
+        _ => Ok(()),
+    }
+}
+
+fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
+/// Local time as `info` shows it, and the unix time.
+fn now() -> (String, i64) {
+    (chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string(), chrono::Utc::now().timestamp())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sample::{self, WalWriter};
+    use std::collections::BTreeSet;
+    use std::time::UNIX_EPOCH;
+
+    /// A live profile with an encrypted viber.db, the plain database it comes from (the reference) and
+    /// a cache directory.
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        plain: PathBuf,
+        live: PathBuf,
+        enc_db: Vec<u8>,
+        wal: Option<WalWriter>,
+        cache: Cache,
+        key: Key,
+    }
+
+    const ROWS: &str = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
+        WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 300)
+        INSERT INTO t SELECT i, printf('%0200d', i) FROM n;";
+
+    fn fixture(page_size: u32) -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let plain = dir.path().join("plain.db");
+        sample::plain_db(&plain, page_size, ROWS);
+        let enc_db = sample::encrypt_db(&fs::read(&plain).unwrap());
+        let live = sample::write_live(&dir.path().join("profile"), &enc_db, None);
+        let cache = Cache::new(&dir.path().join("cache"), "375000000001");
+        Fixture { _dir: dir, plain, live, enc_db, wal: None, cache, key: Key::from_secret(sample::SECRET).unwrap() }
+    }
+
+    fn quiet<'a>() -> Hooks<'a> {
+        Hooks { pause: Box::new(|_| {}), ..Hooks::default() }
+    }
+
+    impl Fixture {
+        fn src(&self) -> Source<'_> {
+            Source { db: &self.live, key: &self.key, scheme: "machine-id" }
+        }
+
+        fn sync(&self) -> SyncReport {
+            sync_with(&self.cache, &self.src(), false, &mut quiet()).unwrap()
+        }
+
+        /// Viber commits `steps` into its WAL (after a checkpoint of the previous WAL); returns the pages
+        /// the committed frames touch.
+        fn viber_writes(&mut self, steps: &[&str]) -> usize {
+            if let Some(w) = self.wal.take() {
+                self.enc_db = w.checkpoint(&self.enc_db);
+            }
+            let (_, plain_wal) = sample::plain_wal(&self.plain, steps);
+            let w = sample::encrypt_wal(&plain_wal);
+            sample::write_live(self.live.parent().unwrap(), &self.enc_db, Some(&w.bytes()));
+            let last = w.frames.iter().rposition(|f| f.2 != 0).unwrap();
+            let touched: BTreeSet<u32> = w.frames[..=last].iter().map(|f| f.0).collect();
+            self.wal = Some(w);
+            touched.len()
+        }
+
+        /// A checkpoint with TRUNCATE: the WAL goes into the file and is gone.
+        fn viber_checkpoints(&mut self) {
+            if let Some(w) = self.wal.take() {
+                self.enc_db = w.checkpoint(&self.enc_db);
+            }
+            sample::write_live(self.live.parent().unwrap(), &self.enc_db, None);
+        }
+
+        /// The cache is a sound SQLite file with the rows of the reference.
+        fn check(&self) {
+            // opened the usual way (read-write): it stays a rollback journal database, nothing is created
+            let con = Connection::open(&self.cache.db).unwrap();
+            let ok: String = con.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+            assert_eq!(ok, "ok");
+            let mode: String = con.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+            assert_eq!(mode, "delete");
+            drop(con);
+            for suffix in ["-journal", "-wal", "-shm"] {
+                assert!(!with_suffix(&self.cache.db, suffix).exists(), "{suffix}");
+            }
+            let bytes = fs::read(&self.cache.db).unwrap();
+            assert_eq!(bytes[18..21], [1, 1, sample::RESERVE as u8], "rollback journal, the reserve of the source");
+            assert_eq!(bytes[24..28], bytes[92..96], "the size in the header is valid");
+            let pages = (bytes.len() / sample::page_size_of(&bytes)) as u32;
+            assert_eq!(bytes[28..32], pages.to_be_bytes());
+            assert_eq!(sample::dump(&self.cache.db), sample::dump(&self.plain));
+        }
+
+        fn counter(&self) -> u32 {
+            read_counter(&File::open(&self.cache.db).unwrap()).unwrap()
+        }
+    }
+
+    fn set_mtime(path: &Path, secs: u64) {
+        let f = File::options().write(true).open(path).unwrap();
+        f.set_modified(UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+    }
+
+    #[test]
+    fn builds_the_cache_for_every_page_size() {
+        for page_size in [512, 4096, 65536] {
+            let f = fixture(page_size);
+            let r = f.sync();
+            let pages = (fs::metadata(&f.live).unwrap().len() / u64::from(page_size)) as u32;
+            assert_eq!((r.sync, r.rebuilt, r.pages, r.added, r.attempts), (Sync::Fresh, true, pages, pages, 1));
+            f.check();
+            let meta = f.cache.load_meta().unwrap();
+            assert_eq!((meta.format, meta.page_size, meta.syncing), (FORMAT, page_size as usize, false));
+            assert_eq!((meta.source, meta.key_scheme), (show(&f.live), "machine-id".to_string()));
+            assert_eq!(meta.state, State::of(&f.live));
+            assert_eq!(f.sync().sync, Sync::Current, "nothing changed: not even read");
+        }
+    }
+
+    #[test]
+    fn only_changed_pages_are_written() {
+        let mut f = fixture(4096);
+        f.sync();
+        let counter = f.counter();
+        let touched = f.viber_writes(&["UPDATE t SET v = 'changed' WHERE id = 7"]);
+        let r = f.sync();
+        assert_eq!((r.sync, r.rebuilt, r.added, r.cut), (Sync::Fresh, false, 0, 0));
+        assert_eq!(r.rewritten as usize, touched);
+        assert!(r.rewritten <= 3 && r.pages > 10, "{r:?}");
+        assert!(r.wal_frames >= touched);
+        assert!(f.counter() > counter, "readers notice the change");
+        f.check();
+
+        // Viber checkpoints: other files, the same pages - nothing is written, not even the metadata
+        let meta = fs::read(&f.cache.meta).unwrap();
+        let db = fs::read(&f.cache.db).unwrap();
+        f.viber_checkpoints();
+        let r = f.sync();
+        assert_eq!((r.sync, r.rewritten, r.added, r.cut), (Sync::Current, 0, 0, 0));
+        assert_eq!((fs::read(&f.cache.meta).unwrap(), fs::read(&f.cache.db).unwrap()), (meta, db));
+        f.check();
+    }
+
+    #[test]
+    fn the_cache_grows_and_shrinks_with_the_wal() {
+        let mut f = fixture(1024);
+        f.sync();
+        let touched = f.viber_writes(&["INSERT INTO t SELECT id + 1000, v FROM t"]);
+        let grown = f.sync();
+        assert!(grown.added > 0, "{grown:?}");
+        assert_eq!((grown.rewritten + grown.added) as usize, touched);
+        f.check();
+
+        // VACUUM in WAL mode: the commit is smaller than the file until the checkpoint
+        f.viber_writes(&["DELETE FROM t WHERE id > 10", "VACUUM"]);
+        assert!(fs::metadata(&f.live).unwrap().len() / 1024 > 20);
+        let shrunk = f.sync();
+        assert!(shrunk.cut > 0 && shrunk.pages < grown.pages, "{shrunk:?}");
+        assert_eq!(fs::metadata(&f.cache.db).unwrap().len(), u64::from(shrunk.pages) * 1024);
+        f.check();
+    }
+
+    #[test]
+    fn an_unfinished_transaction_is_not_seen() {
+        let mut f = fixture(4096);
+        f.sync();
+        f.viber_writes(&["UPDATE t SET v = 'committed' WHERE id = 1"]);
+        let mut w = f.wal.take().unwrap();
+        let mut garbage = vec![7u8; 4096];
+        garbage[..16].copy_from_slice(b"not committed...");
+        w.encrypted_frame(2, &garbage, 0);
+        sample::write_live(f.live.parent().unwrap(), &f.enc_db, Some(&w.bytes()));
+        f.sync();
+        f.check();
+    }
+
+    #[test]
+    fn an_interrupted_sync_builds_the_cache_again() {
+        let mut f = fixture(4096);
+        f.sync();
+        f.viber_writes(&["UPDATE t SET v = 'x' WHERE id < 100"]);
+        let mut hooks = quiet();
+        hooks.written = Box::new(|_| fail("killed"));
+        let err = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap_err();
+        assert_eq!(err.to_string(), "killed");
+        assert!(f.cache.load_meta().unwrap().syncing);
+
+        let r = f.sync();
+        assert_eq!((r.sync, r.rebuilt), (Sync::Fresh, true));
+        assert!(!f.cache.load_meta().unwrap().syncing);
+        f.check();
+    }
+
+    #[test]
+    fn readers_wait_for_the_end_of_a_sync() {
+        let mut f = fixture(4096);
+        f.sync();
+        let reader = Connection::open_with_flags(&f.cache.db, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let value =
+            |con: &Connection| -> String { con.query_row("SELECT v FROM t WHERE id = 50", [], |r| r.get(0)).unwrap() };
+        assert_eq!(value(&reader), format!("{:0200}", 50));
+
+        f.viber_writes(&["UPDATE t SET v = 'new' WHERE id < 100"]);
+        let mut seen = Vec::new();
+        {
+            let db = f.cache.db.clone();
+            let mut hooks = quiet();
+            hooks.written = Box::new(|_| {
+                let con = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+                con.busy_timeout(Duration::ZERO)?;
+                seen.push(
+                    con.query_row("SELECT count(*) FROM t", [], |r| r.get::<_, i64>(0)).map_err(|e| e.to_string()),
+                );
+                Ok(())
+            });
+            let r = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap();
+            assert!(r.rewritten > 1, "{r:?}");
+        }
+        assert!(!seen.is_empty());
+        for s in &seen {
+            assert!(s.as_ref().is_err_and(|e| e.contains("locked")), "{s:?}");
+        }
+        // a connection opened before the sync sees the new pages, not the ones it had cached
+        assert_eq!(value(&reader), "new");
+        f.check();
+    }
+
+    #[test]
+    fn stale_cache_when_the_live_files_keep_changing() {
+        let mut f = fixture(4096);
+        f.sync();
+        let before = (fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap());
+        f.viber_writes(&["UPDATE t SET v = 'x' WHERE id = 3"]);
+        let live = f.live.clone();
+        let mut tick = 0;
+        let mut hooks = quiet();
+        hooks.read = Box::new(|| {
+            tick += 1;
+            set_mtime(&live, tick);
+        });
+        let r = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap();
+        drop(hooks);
+        assert_eq!((r.sync, r.attempts, r.synced.as_str()), (Sync::Stale, live::TRIES, before.1.synced.as_str()));
+        assert_eq!((fs::read(&f.cache.db).unwrap(), f.cache.load_meta().unwrap()), before);
+        assert_eq!(tick, u64::from(live::TRIES));
+    }
+
+    #[test]
+    fn without_a_cache_changing_files_are_an_error() {
+        let f = fixture(4096);
+        let live = f.live.clone();
+        let mut tick = 0;
+        let mut hooks = quiet();
+        hooks.read = Box::new(|| {
+            tick += 1;
+            set_mtime(&live, tick);
+        });
+        let err = sync_with(&f.cache, &f.src(), false, &mut hooks).unwrap_err().to_string();
+        assert!(err.ends_with("viber.db kept changing while it was read; try again"), "{err}");
+        assert!(!f.cache.db.exists());
+        let left: Vec<_> = fs::read_dir(&f.cache.dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["375000000001.lock"], "no temporary files stay");
+    }
+
+    #[test]
+    fn refresh_other_format_or_source_build_anew() {
+        let f = fixture(4096);
+        f.sync();
+        let r = sync_with(&f.cache, &f.src(), true, &mut quiet()).unwrap();
+        assert!(r.rebuilt);
+        f.check();
+
+        let mut meta = f.cache.load_meta().unwrap();
+        meta.format = 2;
+        meta.save(&f.cache).unwrap();
+        assert!(f.sync().rebuilt);
+
+        let mut meta = f.cache.load_meta().unwrap();
+        meta.source = "/elsewhere/viber.db".into();
+        meta.save(&f.cache).unwrap();
+        assert!(f.sync().rebuilt);
+
+        // a copy exported by viberdb-unsee: its metadata has no reserve and another format
+        fs::write(&f.cache.meta, r#"{"format":2,"source":"x","exporter":"y"}"#).unwrap();
+        assert!(f.sync().rebuilt);
+        fs::write(&f.cache.meta, "{").unwrap();
+        assert!(f.sync().rebuilt);
+        f.check();
+    }
+
+    #[test]
+    fn a_damaged_cache_is_built_anew() {
+        let f = fixture(4096);
+        f.sync();
+        fs::write(&f.cache.db, b"not a database").unwrap();
+        assert!(f.sync().rebuilt, "the same state of the live files, but the cache is broken");
+        f.check();
+    }
+
+    #[test]
+    fn wrong_key_is_an_error() {
+        let f = fixture(4096);
+        let key = Key::from_secret(b"aes128:other").unwrap();
+        let src = Source { db: &f.live, key: &key, scheme: "username" };
+        let err = sync_with(&f.cache, &src, false, &mut quiet()).unwrap_err().to_string();
+        assert_eq!(err, "the key does not open the database");
+        assert!(!f.cache.db.exists());
+    }
+
+    #[test]
+    fn leftovers_of_a_killed_sync_are_removed() {
+        let f = fixture(4096);
+        fs::create_dir_all(&f.cache.dir).unwrap();
+        let part = f.cache.dir.join(".375000000001.db.abc123.part");
+        fs::write(&part, b"half a history").unwrap();
+        f.sync();
+        assert!(!part.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_files_are_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = fixture(4096);
+        f.sync();
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&f.cache.dir), 0o700);
+        for p in [&f.cache.db, &f.cache.meta, &f.cache.lock] {
+            assert_eq!(mode(p), 0o600, "{}", p.display());
+        }
+    }
+}
