@@ -28,6 +28,10 @@ const BUILD_PS1: &[u8] = include_bytes!("../helper/build.ps1");
 
 const SNAPSHOT_TRIES: u32 = 5;
 
+/// The form of a decrypted copy as this program makes it, besides the helper source: raise it when what
+/// viberdb itself does to the copy changes (indexes and the like), so that older copies are made again.
+const COPY_FORMAT: i64 = 2;
+
 fn sha256_hex(data: &[u8]) -> String {
     keys::hex(&Sha256::digest(data))
 }
@@ -432,6 +436,8 @@ pub fn decrypt_in(
     meta.insert("account".into(), Value::from(account.id.clone()));
     meta.insert("state".into(), state);
     meta.insert("key_scheme".into(), Value::from(scheme));
+    meta.insert("exporter".into(), Value::from(sha256_hex(SRC)));
+    meta.insert("format".into(), Value::from(COPY_FORMAT));
     meta.insert("created".into(), Value::from(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()));
     meta.insert("cached".into(), Value::Bool(false));
     if let Some(mp) = meta_path {
@@ -449,7 +455,10 @@ fn cached_copy(copy: &Path, meta_path: &Path, account: &Account) -> Option<Decry
     }
     let mut meta = load_meta(meta_path)?;
     let same_source = meta.get("source").and_then(Value::as_str) == Some(&show(&account.db));
-    if !same_source || meta.get("state") != Some(&source_state(&account.db)) {
+    // a copy made by another exporter (an older helper or viberdb) is made again
+    let same_exporter = meta.get("exporter").and_then(Value::as_str) == Some(&sha256_hex(SRC))
+        && meta.get("format").and_then(Value::as_i64) == Some(COPY_FORMAT);
+    if !same_source || !same_exporter || meta.get("state") != Some(&source_state(&account.db)) {
         return None;
     }
     meta.insert("cached".into(), Value::Bool(true));
@@ -715,6 +724,14 @@ mod tests {
         write(&f.cache().join("375000000001.db.json"), "{broken");
         assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
         assert_eq!(f.exports(), 2);
+        // a copy made by another exporter (older metadata without it, or another helper source) is redone
+        let meta_path = f.cache().join("375000000001.db.json");
+        let mut meta: Value = serde_json::from_str(&fs::read_to_string(&meta_path).unwrap()).unwrap();
+        meta["exporter"] = json!("an older helper");
+        fs::write(&meta_path, meta.to_string()).unwrap();
+        assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(false));
+        assert_eq!(f.exports(), 3);
+        assert_eq!(f.run(None, false).unwrap().meta["cached"], json!(true));
     }
 
     #[cfg(unix)] // a shell script stands for the helper
