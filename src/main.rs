@@ -421,6 +421,19 @@ fn chat_row(c: &Chat) -> Map<String, Value> {
     d
 }
 
+/// `--grep`: a part of the name (any case) or of a phone; a phone typed with spaces, dashes, brackets or
+/// a plus is compared by its digits, so "+375 29 123-45-67" finds 375291234567.
+fn grep_hit<'a>(grep: &str, name: &str, phones: impl IntoIterator<Item = &'a str>) -> bool {
+    if name.to_lowercase().contains(&grep.to_lowercase()) {
+        return true;
+    }
+    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
+    let phone_like = grep.chars().any(|c| c.is_ascii_digit())
+        && grep.chars().all(|c| c.is_ascii_digit() || " +-().".contains(c));
+    let want = digits(grep);
+    phones.into_iter().any(|p| p.contains(grep) || (phone_like && digits(p).contains(&want)))
+}
+
 fn cmd_chats(
     a: &Cli,
     out: &mut Out,
@@ -433,8 +446,7 @@ fn cmd_chats(
     let mut n = 0;
     for c in o.data.chats()? {
         if let Some(g) = grep.as_deref().filter(|g| !g.is_empty())
-            && !c.name.to_lowercase().contains(&g.to_lowercase())
-            && !c.phones.iter().any(|p| p.contains(g))
+            && !grep_hit(g, &c.name, c.phones.iter().map(String::as_str))
         {
             continue;
         }
@@ -472,8 +484,7 @@ fn cmd_contacts(a: &Cli, out: &mut Out, grep: &Option<String>) -> Result<u8> {
     contacts.sort_by_key(|c| c.name.to_lowercase());
     for c in contacts {
         if let Some(g) = grep.as_deref().filter(|g| !g.is_empty())
-            && !c.name.to_lowercase().contains(&g.to_lowercase())
-            && !c.phone.contains(g)
+            && !grep_hit(g, &c.name, [c.phone.as_str()])
         {
             continue;
         }
@@ -866,6 +877,13 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grep_finds_phones_by_digits() {
+        let hit = |g: &str| grep_hit(g, "Alice", ["375291234567"]);
+        assert!(hit("+375 29 123-45-67") && hit("(29) 123 45 67") && hit("1234567") && hit("ali"));
+        assert!(!hit("+375 29 765") && !hit("bob"));
+    }
 
     use crate::data::fixtures::make_db;
     use serde_json::json;
