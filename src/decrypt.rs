@@ -398,7 +398,7 @@ pub fn decrypt_in(
             return Err(e);
         }
     };
-    part.persist(&out).map_err(|e| e.error).at(&out)?;
+    persist(part, &out)?;
     remove_db(&journal);
     let mut meta = Map::new();
     meta.insert("source".into(), Value::from(show(&account.db)));
@@ -416,6 +416,22 @@ pub fn decrypt_in(
     }
     drop(lock);
     Ok(Decrypted { path: out, meta })
+}
+
+/// Renames the finished copy over `out`. On Windows a file cannot be replaced while another viberdb has it
+/// open (watch, a long query): wait for it a while.
+fn persist(mut part: tempfile::TempPath, out: &Path) -> Result<()> {
+    for _ in 0..100 {
+        match part.persist(out) {
+            Ok(()) => return Ok(()),
+            Err(e) if e.error.kind() == io::ErrorKind::PermissionDenied => {
+                part = e.path;
+                sleep(Duration::from_millis(100));
+            }
+            Err(e) => return Err(e.error).at(out),
+        }
+    }
+    part.persist(out).map_err(|e| e.error).at(out)
 }
 
 /// The cached copy of the account when it is current: same source, same state of viber.db and its WAL.

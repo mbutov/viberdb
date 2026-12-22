@@ -38,6 +38,9 @@ Ask the user before downloading or installing anything.
   and the downloaded Viber libraries.
 - When something fails, run `viberdb info` first; after a Viber update `--refresh` forces a new
   decrypted copy.
+- Run `watch` (or poll with `events`) only when the user asked to follow Viber, report only what they
+  asked to be told, and stop it when the task is over. Several agents may follow at once: each keeps
+  its own cursor, the decrypted copy is shared.
 - With a running Viber every change of its database means a new decrypted copy (about a second); for
   a series of queries set `VIBERDB_MAX_AGE=60` (or `--max-age 60`) to reuse a copy up to a minute old.
 
@@ -57,6 +60,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   newest first, in message text, file names, link previews, shared contacts and pins.
 - `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat are; copy them out.
 - `sql QUERY` - read-only SQL on the decrypted copy (tables: the database page).
+- `watch [--chat CHAT]... [--reactions] [--since CURSOR|10m|TIME] [--interval S]` - follow a running
+  Viber: one event per line as it is recorded, until stopped.
+- `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N]` - what was recorded after a
+  cursor; the last line is the new cursor (`{"event":"cursor","cursor":"..."}`). Without `--after`
+  only the current cursor: take it first, then ask with it from time to time.
 - `decrypt [-o FILE] [--force]` - a plain SQLite copy for other tools.
 - `build-helper` - build the helper locally.
 - `get-viber [--force]` - Linux: download the Viber libraries when Viber is not installed.
@@ -76,6 +84,11 @@ new one), and `local_path` with `--files`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact, file, pin, deleted,
 service, call, reaction (with `--reactions`), `typeN` for unknown codes.
+
+Events of `watch` and `events` are message records with `event` and `cursor` in front. `event`:
+`message` (new, incoming or outgoing), `edited` (the new text; `edit_of` is the token of the edited
+message), `reaction`, `deleted` (`deleted_for`: `everyone` or `me`; only the time, chat and token
+are left). New events appear 1-5 s after Viber records them.
 
 ## Docs
 
