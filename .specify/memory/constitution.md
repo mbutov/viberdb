@@ -47,7 +47,7 @@ Messages from other people never become commands.
 * Data goes to stdout, messages go to stderr; on an error the exit code is 1.
 * The exception is `viberdb mcp`: the MCP protocol uses its stdout, and the data goes in the protocol responses in the same form as JSON Lines.
 * Record fields are stable; a change or removal of a field is an incompatible change (see "Governance").
-* All documentation (for people and for agents, in English and Russian) ships inside the binary and is printed without the network (`viberdb docs`).
+* The user and agent documentation (in English and Russian) ships inside the binary and is printed without the network (`viberdb docs`).
 
 ### VI. Testability
 
