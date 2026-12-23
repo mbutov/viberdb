@@ -115,84 +115,92 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 ## Rules
 
 * Never write to the original profile: `viber.db`, its WAL and `config.db`
-  are read as bytes (`live.rs`, `db::open_profile_file`), never opened with
+  are read as bytes (`store/live.rs`, `store/profile_file.rs`), never opened with
   SQLite, never locked; nothing is created next to them. Keep it that way.
-* The key is never printed or stored (`see::Key` shows only its algorithm).
+* The key is never printed or stored (`store::see::Key` shows only its algorithm).
 * The history is private: do not print whole chats into shared places, do not
   commit decrypted copies (`*.db` is ignored by git).
 * The tool cannot send messages and must not try.
 
 ## Code
 
-Rust, `src/`:
+Rust, one crate, `src/` in layers (directories); the target structure and the steps
+are in `specs/015-code-structure`:
 
-* `main.rs` - clap commands, text/tsv/json output of each command.
-* `bundle.rs`, `build.rs` - the files the binary carries: the documentation
-  (`llms.txt`, `llms-full.txt` from `docs/en`); `install` writes it into the
-  data directory (`~/.local/share/viberdb`, Windows the installation
-  directory) and removes the viberdb-unsee of earlier versions, `uninstall`
-  removes it.
-* `platform.rs` - what differs between the platforms: profile and cache
-  locations, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
-  `MachineGuid` without dashes), release file names (`linux-x86_64`,
-  `macos-arm64`, `windows-x86_64`).
-  Unix-only code (file modes, the passwd owner) is under `cfg(unix)`; on
-  Windows the files of the user are private by their ACL.
-* `profile.rs` - profile directory, accounts in `config.db` (unencrypted,
-  read by `db::open_profile_file`: the bytes with the committed WAL applied,
-  opened by SQLite in memory), machine-id, owner, downloads folders.
-* `keys.rs` - key candidates, see `docs/en/keys.md`.
-* The decryption (spec `specs/001-native-decryption`, the format in
-  `docs/en/keys.md`):
-  * `see.rs` - the SEE page format: the AES key from the key bytes
-    (`aes128:`/`aes256:` prefix, repeated to the length), AES-OFB with
-    IV = page number LE32 + the 12-byte nonce at the start of the reserve;
-    bytes 16-27 of page 1 stay open; a key fits when page 1 starts with
-    `SQLite format 3`.
-  * `wal.rs` - the WAL as SQLite recovers it: salt, checksums over the
-    encrypted frames (both byte orders), frames up to the last commit.
-  * `live.rs` - `viber.db` and its WAL read as bytes; a read is repeated (up to
-    5 times) when the size or mtime of either file changed meanwhile.
-  * `cache.rs` - `<cache>/<phone>.db`: a plain SQLite file with the page size
-    and reserve of the source; each page keeps the reserve (nonce) of the
-    source page it came from, so a sync rewrites only pages whose nonce
-    differs (in place, under `BEGIN EXCLUSIVE` of another connection, so
-    readers wait) and grows or cuts the file; the header says rollback
-    journal (bytes 18-19 = 1) and gets a new change counter. Metadata in
-    `<phone>.db.json` (written only when the cache changed; `syncing` while
-    pages are written: an interrupted sync makes the next one build anew),
-    one sync per account under `<phone>.lock`. Before writing, a sync takes
-    the rows of the pages it replaces, cuts or frees and compares them
-    afterwards (`deletions.rs`); deletions and changed call records go into
-    the journal `<phone>.deleted.db` (`journal.rs`: SQLite, no text, 30 days
-    and 100 000 records); a rebuild compares the old and the new cache or
-    writes a `gap`.
-  * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
-    the command opens the copy; never sync while this process has the cache
-    or its journal open: closing a descriptor drops the POSIX locks of the
-    process), `Session` (the key found once, for `watch` and `events
-    --wait`), the checks of `decrypt -o`.
-* `data.rs` - queries and message decoding for both schemas; `Attachments`;
-  `Cursor` (last EventID, 29.x last ReactionID, position in the deletion
-  journal - all AUTOINCREMENT), `after()` for following the history.
-* The backup copy, `src/backup/` (spec `specs/002-backup`, research.md
-  there); its functions return records and stderr lines, `main.rs` prints:
-  * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
-    accounts first, a plan (histories whose profile changed by the
-    fingerprint of the cache pages, files not yet in the copy), the free
-    space, then files, new history generations, the manifest (the commit)
-    and the removal of the previous generation; `open` and `info` for
-    `--backup`.
-  * `files.rs` - files and thumbnails of messages, avatars.
-  * `check.rs` - `--check`, `--repair`.
-  * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
-  * `history.rs` - a history: a page copy of the cache, Viber's triggers
-    dropped, the rows of the previous history the profile lost carried over
-    (contacts and chats matched by MID, phone, token, the other person;
-    taken ids become negative), the tables `ViberdbDeleted`,
-    `ViberdbOrigin`, `ViberdbMembers`.
-  * `migrate.rs` - our own translation of a history from schema 69 to 83
-    (no SQL of Viber in the repository).
+* `main.rs` - clap commands, text/tsv/json output of each command (moves to
+  `cmd/` and `cli/`).
+* `base/` - uses no other layer:
+  * `error.rs` - `Error`, `Result`, `fail`, `note!`; `paths.rs` - `~`,
+    absolute paths, private files and directories, the cache directory.
+  * `platform.rs` - what differs between the platforms: home, profile and
+    cache locations, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
+    `MachineGuid` without dashes), release file names (`linux-x86_64`,
+    `macos-arm64`, `windows-x86_64`), host name, free space, a closed stdout.
+    Unix-only code (file modes, the passwd owner) is under `cfg(unix)`; on
+    Windows the files of the user are private by their ACL.
+  * `interrupt.rs` - Ctrl+C removes a half-written file (`decrypt -o`).
+  * `json.rs` - values as text (`plain`, `truthy`), names without bidi
+    marks; `hash.rs` - hex, md5 and sha256 of files; `sqlite.rs` - read-only
+    connections, column values as JSON and text, one read transaction.
+* `store/` - where the bytes come from and where copies go:
+  * `profile.rs` - profile directory, accounts in `config.db` (unencrypted,
+    read by `profile_file.rs`: the bytes with the committed WAL applied,
+    opened by SQLite in memory), machine-id, owner, downloads folders.
+  * `keys.rs` - key candidates, see `docs/en/keys.md` (self-contained: the
+    tests include it by its path).
+  * The decryption (spec `specs/001-native-decryption`, the format in
+    `docs/en/keys.md`):
+    * `see.rs` - the SEE page format: the AES key from the key bytes
+      (`aes128:`/`aes256:` prefix, repeated to the length), AES-OFB with
+      IV = page number LE32 + the 12-byte nonce at the start of the reserve;
+      bytes 16-27 of page 1 stay open; a key fits when page 1 starts with
+      `SQLite format 3`.
+    * `wal.rs` - the WAL as SQLite recovers it: salt, checksums over the
+      encrypted frames (both byte orders), frames up to the last commit.
+    * `live.rs` - `viber.db` and its WAL read as bytes (`io.rs`: positioned
+      reads); a read is repeated (up to 5 times) when the size or mtime of
+      either file changed meanwhile.
+    * `cache.rs` - `<cache>/<phone>.db`: a plain SQLite file with the page
+      size and reserve of the source; each page keeps the reserve (nonce) of
+      the source page it came from, so a sync rewrites only pages whose nonce
+      differs (in place, under `BEGIN EXCLUSIVE` of another connection, so
+      readers wait) and grows or cuts the file; the header says rollback
+      journal (bytes 18-19 = 1) and gets a new change counter. Metadata in
+      `<phone>.db.json` (written only when the cache changed; `syncing` while
+      pages are written: an interrupted sync makes the next one build anew),
+      one sync per account under `<phone>.lock`. Before writing, a sync takes
+      the rows of the pages it replaces, cuts or frees and compares them
+      afterwards (`deletions.rs`); deletions and changed call records go into
+      the journal `<phone>.deleted.db` (`journal.rs`: SQLite, no text, 30 days
+      and 100 000 records); a rebuild compares the old and the new cache or
+      writes a `gap`.
+    * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
+      the command opens the copy; never sync while this process has the cache
+      or its journal open: closing a descriptor drops the POSIX locks of the
+      process), `Session` (the key found once, for `watch` and `events
+      --wait`), the checks of `decrypt -o`.
+  * The backup copy, `store/backup/` (spec `specs/002-backup`, research.md
+    there); its functions return records and stderr lines, `main.rs` prints:
+    * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
+      accounts first, a plan (histories whose profile changed by the
+      fingerprint of the cache pages, files not yet in the copy), the free
+      space, then files, new history generations, the manifest (the commit)
+      and the removal of the previous generation; `open` and `info` for
+      `--backup`.
+    * `files.rs` - files and thumbnails of messages, avatars.
+    * `check.rs` - `--check`, `--repair`.
+    * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
+    * `history.rs` - a history: a page copy of the cache, Viber's triggers
+      dropped, the rows of the previous history the profile lost carried over
+      (contacts and chats matched by MID, phone, token, the other person;
+      taken ids become negative), the tables `ViberdbDeleted`,
+      `ViberdbOrigin`, `ViberdbMembers`.
+    * `migrate.rs` - our own translation of a history from schema 69 to 83
+      (no SQL of Viber in the repository).
+* `history/mod.rs` - queries and message decoding for both schemas;
+  `Attachments`; `Cursor` (last EventID, 29.x last ReactionID, position in
+  the deletion journal - all AUTOINCREMENT), `after()` for following the
+  history.
 * `watch.rs` - `watch` and `events`: event records from the cache and the
   deletion journal merged by time; cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the
@@ -201,10 +209,13 @@ Rust, `src/`:
   closes them; several watchers share one sync. How Viber records edits and
   deletions:
   `docs/en/schema.md`.
-* `setup.rs` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS.
-* `out.rs` - output formats: JSON Lines, TSV quoted like a CSV writer,
-  text.
-* `db.rs`, `paths.rs`, `error.rs` - SQLite values, paths, the error type.
+* `out/` - output formats: JSON Lines, TSV quoted like a CSV writer, text.
+* `setup/` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS;
+  `bundle.rs` (with `build.rs`) - the files the binary carries: the
+  documentation (`llms.txt`, `llms-full.txt` from `docs/en`); `install`
+  writes it into the data directory (`~/.local/share/viberdb`, Windows the
+  installation directory) and removes the viberdb-unsee of earlier versions,
+  `uninstall` removes it.
 
 Releases:
 
@@ -226,7 +237,7 @@ Tests: synthetic databases only. `tests/support/sample.rs` makes them: a
 plain SQLite database with 12 reserved bytes, encrypted page by page in the
 SEE format, and WAL journals of real SQLite transactions with encrypted
 frames; the unit tests include it from `src/main.rs`, `tests/cli.rs` builds a
-whole profile with it (the key from `src/keys.rs`).
+whole profile with it (the key from `src/store/keys.rs`).
 `tests/support/history.rs` is one synthetic history in the tables of each
 schema (69, 83, 85); `tests/golden.rs` runs the reading commands on it in the
 three formats and compares the outputs with `tests/golden/` (Unix, `TZ=UTC`).

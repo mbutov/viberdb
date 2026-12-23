@@ -1,32 +1,14 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
-mod backup;
-mod bundle;
-mod cache;
-mod data;
-mod db;
-mod decrypt;
-mod deletions;
-mod error;
-mod fileio;
-mod hash;
-mod interrupt;
-mod journal;
-mod json;
-mod keys;
-mod live;
-mod net;
+mod base;
+mod history;
 mod out;
-mod paths;
-mod platform;
-mod profile;
 /// Synthetic SEE databases and WAL journals for the tests, shared with the tests in tests/.
 #[cfg(test)]
 #[path = "../tests/support/sample.rs"]
 mod sample;
-mod see;
 mod setup;
-mod wal;
+mod store;
 mod watch;
 
 use std::env;
@@ -37,14 +19,18 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
-use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, parse_time};
-use crate::decrypt::{Decrypted, Session, decrypt};
-use crate::error::{Error, IoContext, Result, fail};
-use crate::hash::md5_file;
-use crate::json::{plain, truthy};
+use crate::base::{paths, platform, sqlite};
+use crate::setup::bundle;
+use crate::store::{backup, cache, decrypt, journal, live};
+
+use crate::base::error::{Error, IoContext, Result, fail};
+use crate::base::hash::md5_file;
+use crate::base::json::{plain, truthy};
+use crate::base::paths::{abspath, extension, show};
+use crate::history::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, parse_time};
 use crate::out::{Format, Out, json_line, json_pretty};
-use crate::paths::{abspath, extension, show};
-use crate::profile::{Account, Profile};
+use crate::store::decrypt::{Decrypted, Session, decrypt};
+use crate::store::profile::{Account, Profile};
 
 #[derive(Parser)]
 #[command(
@@ -485,7 +471,7 @@ const DESCRIBED_SCHEMAS: [i64; 3] = [69, 83, 85];
 fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     let o = s.open()?;
     let c = &o.data.con;
-    let one = |sql: &str| -> Result<Value> { Ok(c.query_row(sql, [], |r| r.get_ref(0).map(db::json))?) };
+    let one = |sql: &str| -> Result<Value> { Ok(c.query_row(sql, [], |r| r.get_ref(0).map(sqlite::json))?) };
     let mut m = Map::new();
     if let Some(acc) = &o.account {
         m.insert("account".into(), Value::from(acc.id.clone()));
@@ -509,13 +495,15 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     }
     // spec 014 FR-008: the schema (the last row of Versions, e.g. 69.0.0.0 -> 69) and the Viber that wrote last
     let schema = c
-        .query_row("select VersionNumber from Versions order by rowid desc limit 1", [], |r| r.get_ref(0).map(db::text))
+        .query_row("select VersionNumber from Versions order by rowid desc limit 1", [], |r| {
+            r.get_ref(0).map(sqlite::text)
+        })
         .ok()
         .and_then(|v| v.split('.').next().and_then(|n| n.trim().parse::<i64>().ok()));
     m.insert("schema_version".into(), schema.map_or(Value::Null, Value::from));
     m.insert("schema_described".into(), Value::Bool(schema.is_some_and(|v| DESCRIBED_SCHEMAS.contains(&v))));
     let viber_version =
-        c.query_row("select Value from Settings where Title = 'ViberVersion'", [], |r| r.get_ref(0).map(db::text));
+        c.query_row("select Value from Settings where Title = 'ViberVersion'", [], |r| r.get_ref(0).map(sqlite::text));
     m.insert("viber_version".into(), viber_version.ok().map_or(Value::Null, Value::from));
     m.insert("events".into(), one("select count(*) from Events")?);
     m.insert("chats".into(), one("select count(*) from ChatInfo")?);
@@ -1169,7 +1157,8 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
     }
     let mut rows = st.query([]).map_err(sql_error)?;
     while let Some(r) = rows.next().map_err(sql_error)? {
-        let vals: Vec<Value> = (0..cols.len()).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+        let vals: Vec<Value> =
+            (0..cols.len()).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
         let mut d = Map::new();
         for (c, v) in cols.iter().zip(&vals) {
             d.insert(c.clone(), v.clone());
@@ -1344,7 +1333,7 @@ mod tests {
         assert!(!hit("+375 29 765") && !hit("bob"));
     }
 
-    use crate::data::fixtures::make_db;
+    use crate::history::fixtures::make_db;
     use serde_json::json;
     use std::cell::RefCell;
     use std::io::Write;

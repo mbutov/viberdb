@@ -20,9 +20,9 @@ use std::path::Path;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use crate::error::Result;
-use crate::journal::Gone;
-use crate::see::Layout;
+use crate::base::error::Result;
+use crate::store::journal::Gone;
+use crate::store::see::Layout;
 
 /// Code of a message deleted for everyone.
 const DELETED_FOR_EVERYONE: i64 = 72;
@@ -119,7 +119,7 @@ pub fn candidates(
     let mut buf = vec![0u8; layout.page_size];
     let mut old_page = |pgno: u32, out: &mut BTreeSet<i64>| -> io::Result<()> {
         if pgno >= 1 && pgno <= old_pages {
-            crate::fileio::read_at(old, &mut buf, u64::from(pgno - 1) * layout.page_size as u64)?;
+            crate::store::io::read_at(old, &mut buf, u64::from(pgno - 1) * layout.page_size as u64)?;
             leaf_rowids(&buf, pgno, usable, out);
         }
         Ok(())
@@ -138,7 +138,7 @@ pub fn candidates(
             Some(p) => Ok(p.to_vec()),
             // unchanged: as in the old cache; a page past its end that did not change has no data
             None if pgno <= old_pages => {
-                crate::fileio::read_at(old, &mut new_page, u64::from(pgno - 1) * layout.page_size as u64)?;
+                crate::store::io::read_at(old, &mut new_page, u64::from(pgno - 1) * layout.page_size as u64)?;
                 Ok(new_page.clone())
             }
             None => Ok(vec![0u8; layout.page_size]),
@@ -215,19 +215,20 @@ impl Schema {
             format!(
                 "select e.EventID id, coalesce({code}, 0) code, e.ChatID chat, e.Token token, e.TimeStamp ts, \
                  {info} edit, null call from Events e {join} where e.Type = {}{filter} order by e.EventID",
-                crate::data::EVENT_MESSAGE
+                crate::history::EVENT_MESSAGE
             )
         }
     }
 }
 
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
-    let int = |i: usize| -> rusqlite::Result<i64> { Ok(crate::db::json(r.get_ref(i)?).as_i64().unwrap_or(0)) };
+    let int =
+        |i: usize| -> rusqlite::Result<i64> { Ok(crate::base::sqlite::json(r.get_ref(i)?).as_i64().unwrap_or(0)) };
     Ok(Row {
         id: int(0)?,
         code: int(1)?,
         chat_id: int(2)?,
-        token: crate::db::json(r.get_ref(3)?),
+        token: crate::base::sqlite::json(r.get_ref(3)?),
         ts: int(4)?,
         edit: int(5)? != 0,
         call: r.get(6)?,
@@ -267,7 +268,7 @@ pub fn before(cache: &Path, rowids: &BTreeSet<i64>) -> Result<Vec<Row>> {
     for table in tables {
         for chunk in rowids.chunks(CHUNK) {
             let mut st = con.prepare(&format!("select EventID from {table} where rowid in ({})", list(chunk)))?;
-            for id in st.query_map([], |r| r.get_ref(0).map(crate::db::json))? {
+            for id in st.query_map([], |r| r.get_ref(0).map(crate::base::sqlite::json))? {
                 if let Some(id) = id?.as_i64() {
                     ids.insert(id);
                 }
@@ -389,7 +390,7 @@ fn community_oldest(con: &Connection, schema: &Schema, chat: i64) -> Result<Opti
     let flags = if columns.iter().any(|c| c == "Flags") { "Flags" } else { "0" };
     let info: Option<(String, i64)> = con
         .query_row(&format!("select Name, coalesce({flags}, 0) from ChatInfo where ChatID = ?1"), [chat], |r| {
-            Ok((crate::db::text(r.get_ref(0)?), r.get(1)?))
+            Ok((crate::base::sqlite::text(r.get_ref(0)?), r.get(1)?))
         })
         .map(Some)
         .or_else(|e| if e == rusqlite::Error::QueryReturnedNoRows { Ok(None) } else { Err(e) })?;
@@ -397,7 +398,7 @@ fn community_oldest(con: &Connection, schema: &Schema, chat: i64) -> Result<Opti
         con.query_row("select count(*) from ChatRelation where ChatID = ?1", [chat], |r| r.get(0)).unwrap_or(0);
     // as `chats` tells a group: the flag, a name, or more than two members
     let group =
-        info.is_some_and(|(name, flags)| flags & 4 != 0 || !crate::json::clean(&name).is_empty()) || members > 2;
+        info.is_some_and(|(name, flags)| flags & 4 != 0 || !crate::base::json::clean(&name).is_empty()) || members > 2;
     if !group {
         return Ok(None);
     }

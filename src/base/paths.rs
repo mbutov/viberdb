@@ -3,7 +3,7 @@
 use std::env;
 use std::path::{Component, Path, PathBuf};
 
-use crate::platform::home;
+use crate::base::platform::home;
 
 /// Unix permissions of a file or directory; on Windows the files of the user are private by default.
 pub fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
@@ -67,7 +67,7 @@ pub fn abspath(p: impl AsRef<Path>) -> PathBuf {
 pub fn cache() -> PathBuf {
     match env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
         Some(x) => PathBuf::from(x).join("viberdb"),
-        None => crate::platform::cache_base().join("viberdb"),
+        None => crate::base::platform::cache_base().join("viberdb"),
     }
 }
 

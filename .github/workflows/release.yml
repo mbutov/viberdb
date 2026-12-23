@@ -10,7 +10,7 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
   # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
   pull_request:
-    paths: ['.github/workflows/release.yml', 'src/platform.rs', 'build.rs']
+    paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs']
 
 permissions:
   contents: read

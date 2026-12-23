@@ -5,7 +5,7 @@
 //!
 //! Self-contained (std, aes, ofb, rusqlite), so that the unit tests (`src/main.rs` includes it) and the
 //! integration tests in `tests/` share it. Its cipher is a second, independent implementation of the one in
-//! `src/see.rs`: the tests decrypt its output with see.rs, which is checked against vectors of the
+//! `src/store/see.rs`: the tests decrypt its output with see.rs, which is checked against vectors of the
 //! research lab.
 #![allow(
     dead_code,

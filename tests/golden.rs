@@ -14,7 +14,7 @@ use std::process::Command;
 #[path = "support/history.rs"]
 mod history;
 #[allow(dead_code, reason = "only the key of a machine id")]
-#[path = "../src/keys.rs"]
+#[path = "../src/store/keys.rs"]
 mod keys;
 #[path = "support/sample.rs"]
 mod sample;

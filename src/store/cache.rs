@@ -23,12 +23,12 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{Map, Value};
 
-use crate::deletions;
-use crate::error::{IoContext, Result, fail};
-use crate::journal;
-use crate::live::{self, Consistent, Snapshot, State};
-use crate::paths::{self, show, with_suffix};
-use crate::see::{Key, Layout, SQLITE_MAGIC};
+use crate::base::error::{IoContext, Result, fail};
+use crate::base::paths::{self, show, with_suffix};
+use crate::store::deletions;
+use crate::store::journal;
+use crate::store::live::{self, Consistent, Snapshot, State};
+use crate::store::see::{Key, Layout, SQLITE_MAGIC};
 
 /// Version of the cache format; 1 and 2 were the copies exported by viberdb-unsee (other files, no
 /// reserve), which are made anew.
@@ -353,7 +353,7 @@ fn usable(cache: &Cache, meta: &Meta, src: &Source<'_>) -> bool {
         return false;
     }
     let mut head = [0u8; 28];
-    let read = File::open(&cache.db).and_then(|f| crate::fileio::read_at(&f, &mut head, 0));
+    let read = File::open(&cache.db).and_then(|f| crate::store::io::read_at(&f, &mut head, 0));
     read.is_ok()
         && &head[..16] == SQLITE_MAGIC
         && Layout::from_header(&head).ok() == Some(meta.layout())
@@ -464,7 +464,7 @@ fn write_changes(
     }
     file.set_len(u64::from(plan.pages) * ps).at(&cache.db)?;
     let mut head = [0u8; 100];
-    crate::fileio::read_at(&file, &mut head, 0).at(&cache.db)?;
+    crate::store::io::read_at(&file, &mut head, 0).at(&cache.db)?;
     patch_header(&mut head, counter, plan.pages);
     write_at(&file, &head, 0).at(&cache.db)?;
     file.sync_all().at(&cache.db)?;
@@ -486,7 +486,7 @@ fn patch_header(page1: &mut [u8], counter: u32, pages: u32) {
 
 fn read_counter(file: &File) -> io::Result<u32> {
     let mut b = [0u8; 4];
-    crate::fileio::read_at(file, &mut b, 24)?;
+    crate::store::io::read_at(file, &mut b, 24)?;
     Ok(u32::from_be_bytes(b))
 }
 
@@ -620,7 +620,7 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     remove_old_parts(dir);
     let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
-    let _interrupt = crate::interrupt::RemoveOnInterrupt::new(part.path());
+    let _interrupt = crate::base::interrupt::RemoveOnInterrupt::new(part.path());
     paths::chmod(part.path(), 0o600).at(part.path())?;
     let mut from = File::open(&cache.db).at(&cache.db)?;
     io::copy(&mut from, part.as_file_mut()).at(part.path())?;
@@ -641,9 +641,9 @@ pub fn fingerprint_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let file = File::open(path).at(path)?;
     let mut head = [0u8; 100];
-    crate::fileio::read_at(&file, &mut head, 0).at(path)?;
+    crate::store::io::read_at(&file, &mut head, 0).at(path)?;
     let layout =
-        Layout::from_header(&head).map_err(|e| crate::error::Error::Msg(format!("{}: {e}", path.display())))?;
+        Layout::from_header(&head).map_err(|e| crate::base::error::Error::Msg(format!("{}: {e}", path.display())))?;
     let pages = u32::try_from(file.metadata().at(path)?.len() / layout.page_size as u64).unwrap_or(u32::MAX);
     let mut h = Sha256::new();
     h.update((layout.page_size as u64).to_le_bytes());
@@ -651,7 +651,7 @@ pub fn fingerprint_file(path: &Path) -> Result<String> {
     for nonce in live::read_nonces(&file, layout, pages).at(path)? {
         h.update(nonce);
     }
-    Ok(crate::hash::hex(&h.finalize()))
+    Ok(crate::base::hash::hex(&h.finalize()))
 }
 
 /// `.viberdb-*.part` files in `dir` older than OLD_PART: copies of `decrypt -o` that were killed.
@@ -1030,7 +1030,7 @@ mod tests {
     fn the_lock_byte_page_is_never_written() {
         // the lock-byte page moved to page 50 (only in this thread): it is read as zeros, never decrypted,
         // and stays zeros in the cache
-        crate::see::TEST_PENDING_BYTE.with(|c| c.set(49 * 512));
+        crate::store::see::TEST_PENDING_BYTE.with(|c| c.set(49 * 512));
         let mut f = fixture(512);
         let lock = Layout { page_size: 512, reserve: 12 }.lock_page();
         let page_of =
@@ -1043,7 +1043,7 @@ mod tests {
         assert!(!r.rebuilt && r.rewritten > 10, "{r:?}");
         assert!(page_of(&f.cache.db, lock).iter().all(|&b| b == 0));
         assert_ne!(page_of(&f.cache.db, lock + 1), vec![0u8; 512]);
-        crate::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
+        crate::store::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
     }
 
     #[test]

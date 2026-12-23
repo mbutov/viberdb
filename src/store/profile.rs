@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::db;
-use crate::error::{Result, fail};
-use crate::json::{clean, truthy};
-use crate::paths::{abspath, expand_user, show};
-use crate::platform;
-use crate::platform::home;
+use crate::base::error::{Result, fail};
+use crate::base::json::{clean, truthy};
+use crate::base::paths::{abspath, expand_user, show};
+use crate::base::platform;
+use crate::base::platform::home;
+use crate::base::sqlite;
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -78,18 +78,18 @@ impl Profile {
 
     // --- accounts ---------------------------------------------------------------------
     pub fn accounts(&self) -> Result<Vec<Account>> {
-        let con = db::open_profile_file(&self.config_db)?;
+        let con = crate::store::profile_file::open_profile_file(&self.config_db)?;
         let mut st = con.prepare("select ID, NickName, TimeStamp, IsDefault from Accounts")?;
         let mut rows = st.query([])?;
         let mut out = Vec::new();
         while let Some(r) = rows.next()? {
-            let id = db::text(r.get_ref(0)?);
+            let id = sqlite::text(r.get_ref(0)?);
             let dir = self.path.join(&id);
             let db_path = dir.join("viber.db");
             out.push(Account {
-                nick: clean(&db::text(r.get_ref(1)?)),
-                timestamp: db::json(r.get_ref(2)?),
-                default: truthy(&db::json(r.get_ref(3)?)),
+                nick: clean(&sqlite::text(r.get_ref(1)?)),
+                timestamp: sqlite::json(r.get_ref(2)?),
+                default: truthy(&sqlite::json(r.get_ref(3)?)),
                 has_db: db_path.is_file(),
                 db: db_path,
                 dir,

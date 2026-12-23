@@ -8,9 +8,9 @@ use serde_json::Map;
 
 use super::files::copy_file;
 use super::{Outcome, lock, manifest};
-use crate::db;
-use crate::error::{IoContext, Result};
-use crate::paths::abspath;
+use crate::base::error::{IoContext, Result};
+use crate::base::paths::abspath;
+use crate::base::sqlite;
 
 /// Every file under `dir` (hidden ones too), as paths relative to `base` with /.
 fn files_under(base: &Path, dir: &Path, out: &mut Vec<String>) {
@@ -32,14 +32,14 @@ fn file_problem(path: &Path, size: u64, md5: &str) -> Option<&'static str> {
         Err(_) => Some("missing"),
         Ok(m) if !m.is_file() => Some("missing"),
         Ok(m) if m.len() != size => Some("size differs from the manifest"),
-        Ok(_) if crate::hash::md5_file(path).as_deref() != Some(md5) => Some("md5 differs from the manifest"),
+        Ok(_) if crate::base::hash::md5_file(path).as_deref() != Some(md5) => Some("md5 differs from the manifest"),
         Ok(_) => None,
     }
 }
 
 /// Whether SQLite finds the history sound.
 fn history_sound(path: &Path) -> bool {
-    let ok = db::open_ro(path).and_then(|c| Ok(c.query_row("pragma quick_check", [], |r| r.get::<_, String>(0))?));
+    let ok = sqlite::open_ro(path).and_then(|c| Ok(c.query_row("pragma quick_check", [], |r| r.get::<_, String>(0))?));
     ok.is_ok_and(|s| s == "ok")
 }
 

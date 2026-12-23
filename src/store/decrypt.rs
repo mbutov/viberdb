@@ -8,13 +8,13 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
-use crate::cache::{self, Cache, Source, Sync, SyncReport};
-use crate::error::{Result, fail};
-use crate::keys;
-use crate::live::Snapshot;
-use crate::paths;
-use crate::profile::{Account, Profile};
-use crate::see::{Key, SQLITE_MAGIC};
+use crate::base::error::{Result, fail};
+use crate::base::paths;
+use crate::store::cache::{self, Cache, Source, Sync, SyncReport};
+use crate::store::keys;
+use crate::store::live::Snapshot;
+use crate::store::profile::{Account, Profile};
+use crate::store::see::{Key, SQLITE_MAGIC};
 
 /// The cache of an account, synced for this command.
 #[derive(Debug)]

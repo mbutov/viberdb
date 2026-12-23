@@ -118,7 +118,7 @@ mod tests {
         std::fs::write(&part, b"half a history").unwrap();
         let exe = std::env::current_exe().unwrap();
         let st = std::process::Command::new(exe)
-            .args(["--exact", "interrupt::tests::an_interrupt_deletes_the_file", "--nocapture"])
+            .args(["--exact", "base::interrupt::tests::an_interrupt_deletes_the_file", "--nocapture"])
             .env("VIBERDB_TEST_INTERRUPT", &part)
             .output()
             .unwrap();
