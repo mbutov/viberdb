@@ -25,6 +25,10 @@ pub struct Layout {
     pub reactions_table: bool,
     /// ChatInfo.Flags (the bit of a group)
     pub chat_flags: bool,
+    /// the flag of a message: Messages.Flag (27.x), Events.MessageFlag (29.x)
+    pub message_flag: bool,
+    /// the client flag of a message: Messages.ClientFlag (27.x), Events.ClientFlag (29.x)
+    pub client_flag: bool,
 }
 
 impl Generation {
@@ -37,10 +41,16 @@ impl Generation {
 impl Layout {
     pub fn detect(con: &Connection) -> Result<Layout> {
         let generation = Generation::of(con, "main")?;
+        let (table, flag) = match generation {
+            Generation::V27 => ("Messages", "Flag"),
+            Generation::V29 => ("Events", "MessageFlag"),
+        };
         Ok(Layout {
             generation,
             reactions_table: generation == Generation::V29 && has_column(con, "main", "Reactions", "ReactionID")?,
             chat_flags: has_column(con, "main", "ChatInfo", "Flags")?,
+            message_flag: has_column(con, "main", table, flag)?,
+            client_flag: has_column(con, "main", table, "ClientFlag")?,
         })
     }
 }

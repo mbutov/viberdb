@@ -1,6 +1,7 @@
 //! SQL over the tables of Viber. Messages and reactions come as one normalized subquery with the same
 //! columns for every schema: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body,
-//! Info, PayloadPath, ThumbnailPath (`MESSAGE_COLUMNS`); the code above it does not see the schema.
+//! Info, PayloadPath, ThumbnailPath, flag, cflag (`MESSAGE_COLUMNS`; the flag of the message and the client
+//! flag, 0 when the database has none); the code above it does not see the schema.
 
 use rusqlite::Connection;
 
@@ -9,7 +10,7 @@ use super::schema::{Generation, Layout, columns};
 use crate::base::error::Result;
 
 /// The number of columns of `messages`.
-pub const MESSAGE_COLUMNS: usize = 12;
+pub const MESSAGE_COLUMNS: usize = 14;
 
 /// The token of the message an edit event changes (Info.edit.token), else null; `e.Info` of `messages`.
 /// Info is checked first: json_extract fails on text that is not JSON.
@@ -34,14 +35,21 @@ pub fn chats(layout: Layout) -> String {
 /// One row per message (and, with `reactions_of` = the contact of the owner, per reaction) in the columns
 /// of MESSAGE_COLUMNS.
 pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
+    let flags = |table: &str, flag: &str| {
+        let col = |has: bool, name: &str| if has { format!("coalesce({table}.{name}, 0)") } else { "0".into() };
+        format!("{} flag, {} cflag", col(layout.message_flag, flag), col(layout.client_flag, "ClientFlag"))
+    };
     match (layout.generation, reactions_of) {
-        (Generation::V29, Some(owner)) => format!("({} union all {})", messages_29(), reactions_29(owner)),
-        (Generation::V29, None) => format!("({})", messages_29()),
+        (Generation::V29, Some(owner)) => {
+            format!("({} union all {})", messages_29(&flags("Events", "MessageFlag")), reactions_29(owner))
+        }
+        (Generation::V29, None) => format!("({})", messages_29(&flags("Events", "MessageFlag"))),
         (Generation::V27, _) => format!(
             "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
-             m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
+             m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath, {} \
              from Events e left join Messages m on m.EventID = e.EventID \
              where e.Type in ({}))",
+            flags("m", "Flag"),
             if reactions_of.is_some() {
                 format!("{EVENT_MESSAGE}, {EVENT_REACTION}")
             } else {
@@ -51,11 +59,11 @@ pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
     }
 }
 
-/// 29.x: the messages in the columns of `messages`.
-fn messages_29() -> String {
+/// 29.x: the messages in the columns of `messages`, with the flag columns `flags`.
+fn messages_29(flags: &str) -> String {
     format!(
         "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
-         MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
+         MessageType mtype, Body, Info, PayloadPath, ThumbnailPath, {flags} from Events"
     )
 }
 
@@ -63,8 +71,8 @@ fn messages_29() -> String {
 fn reactions_29(owner: i64) -> String {
     format!(
         "select ReactionID EventID, TimeStamp, ContactID = {owner} Direction, {EVENT_REACTION} etype, ChatID, \
-         ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath \
-         from Reactions"
+         ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath, \
+         0 flag, 0 cflag from Reactions"
     )
 }
 

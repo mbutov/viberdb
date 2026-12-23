@@ -82,6 +82,9 @@ Other changes:
 * `search --context N` (`--context-before N`, `--context-after N`) shows the messages around each
   match in blocks (`hit`, `block`), `--oldest` the oldest first, `--summary --by chat` a row per chat
   with `messages`, `first` and `last` instead of the messages (spec 005).
+* Message records of every command (`messages`, `search`, `watch`, `events`) have `forwarded` after
+  `edited`: true when Viber keeps a mark of a forward (`Info.generalFwdInfo`, bit 23 of the message
+  flag, client flag 4 of an own message), null for a message whose content Viber erased (spec 005).
 
 ## 0.6.0 (2026-12-22)
 

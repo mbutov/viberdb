@@ -1,7 +1,7 @@
-time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited
-2025-12-06 06:06:40	1765001200000	70	Карл	false	Карл	+375000000005	formatted	*bold* text	1020								false
-2025-12-06 06:07:40	1765001260000	70	Карл	true	me		location		1021								false
-2025-12-06 06:08:40	1765001320000	70	Карл	false	Карл	+375000000005	video		1022			clip.mp4				/elsewhere/thumb-22.jpg	false
-2025-12-06 06:09:40	1765001380000	70	Карл	false	Карл	+375000000005	file		1023			lost.zip	9		/elsewhere/lost.zip		false
+time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	forwarded
+2025-12-06 06:06:40	1765001200000	70	Карл	false	Карл	+375000000005	formatted	*bold* text	1020								false	false
+2025-12-06 06:07:40	1765001260000	70	Карл	true	me		location		1021								false	false
+2025-12-06 06:08:40	1765001320000	70	Карл	false	Карл	+375000000005	video		1022			clip.mp4				/elsewhere/thumb-22.jpg	false	false
+2025-12-06 06:09:40	1765001380000	70	Карл	false	Карл	+375000000005	file		1023			lost.zip	9		/elsewhere/lost.zip		false	false
 --- stderr
 viberdb: --files needs a profile (not --plain): no local paths

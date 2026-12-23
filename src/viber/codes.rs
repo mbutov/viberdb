@@ -14,6 +14,14 @@ pub const DELETED_FOR_EVERYONE: i64 = 72;
 /// A call record (29.x).
 pub const CALL: i64 = 80;
 
+/// The key of Info that marks a forwarded message (the number of forwards, the source chat).
+pub const FORWARD_INFO: &str = "generalFwdInfo";
+/// The bit of the message flag (Messages.Flag, Events.MessageFlag) of a forwarded message: incoming ones,
+/// and the only mark of forwards older than `FORWARD_INFO` (spec 005 FR-020).
+pub const FORWARDED_FLAG: i64 = 0x80_0000;
+/// The bit of the client flag (ClientFlag) of an own forwarded message (seen in 29.9.2).
+pub const FORWARDED_CLIENT_FLAG: i64 = 4;
+
 /// ChatInfo.Flags: the bit of a group.
 pub const GROUP_FLAG: i64 = 4;
 /// ChatInfo.PGType of a community or channel.
