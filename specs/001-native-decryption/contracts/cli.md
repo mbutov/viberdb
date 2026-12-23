@@ -1,67 +1,67 @@
-# Contract: командная строка
+# Contract: command line
 
-Изменения интерфейса viberdb в этой функции. Остальное поведение команд не меняется.
+The viberdb interface changes in this feature. The rest of the command behavior does not change.
 
-## Удаляется
+## Removed
 
-| Что | Было |
+| What | Was |
 | --- | --- |
-| `viberdb get-viber` | скачивание библиотек Viber (Linux) |
-| `viberdb build-helper` | сборка `viberdb-unsee` |
-| `--viber-dir DIR`, `VIBER_DIR` | каталог установки Viber |
-| `--max-age SECONDS`, `VIBERDB_MAX_AGE` | возраст копии в кэше |
+| `viberdb get-viber` | download of the Viber libraries (Linux) |
+| `viberdb build-helper` | build of `viberdb-unsee` |
+| `--viber-dir DIR`, `VIBER_DIR` | the Viber installation directory |
+| `--max-age SECONDS`, `VIBERDB_MAX_AGE` | the age of the copy in the cache |
 
-Запуск с удалённым или неверным параметром завершается ошибкой разбора аргументов с кодом 1
-(конституция, V: при ошибке код выхода 1), а не кодом 2, который по умолчанию даёт разбор
-аргументов.
+A run with a removed or wrong option ends with an argument parsing error with exit code 1
+(constitution, V: on error the exit code is 1), not with exit code 2, which argument parsing gives
+by default.
 
-## Остаётся
+## Kept
 
-- `--refresh`: пересоздать кэш аккаунта с нуля.
-- `--key HEX`: ключ шестнадцатеричными цифрами (чётное их число, иначе код 1); подбора ключа нет.
-- `--machine-id ID|FILE`: идентификатор машины, с которой профиль, значением или файлом; по
-  умолчанию `<профиль>/machine-id`, затем идентификатор этой машины (`/etc/machine-id`, на macOS
-  `IOPlatformUUID`, на Windows `MachineGuid`).
-- `--user NAME`: пользователь ОС владельца профиля для схемы `username`; по умолчанию владелец
-  каталога профиля, затем `$USER`.
-- `--profile DIR`: каталог профиля или его копия; по умолчанию `~/.ViberPC`, на macOS
-  `~/Library/Application Support/ViberPC`, на Windows `%APPDATA%\ViberPC`.
-- `--account PHONE`: аккаунт профиля (с "+" или без); по умолчанию аккаунт, отмеченный в
-  `config.db` как аккаунт по умолчанию (`IsDefault`), иначе первый с `viber.db`; неизвестный -
-  код 1 со списком аккаунтов. С `--plain` - телефон владельца копии (по умолчанию владелец -
-  контакт 1).
-- `--plain FILE`: уже расшифрованная копия; профиль, ключ и кэш не нужны.
-- `decrypt -o FILE [--force]`: цель внутри профиля Viber - отказ, код 1 (и с `--force`); цель -
-  каталог - отказ, код 1; существующий файл, который не является базой SQLite, заменяется только с
-  `--force`, иначе код 1; база SQLite заменяется. Без `-o` команда сверяет кэш и выводит его путь.
-  Содержимое файла - сверенный кэш.
-- `sql QUERY` - один читающий запрос к кэшу (FR-016, FR-017): разрешены чтение, `SELECT`,
-  рекурсивные CTE, функции кроме `load_extension`, читающие прагмы (`table_info(T)` и подобные с
-  именем таблицы, `user_version` и подобные без значения). Запись, `ATTACH`, `VACUUM` (в том числе
-  `VACUUM INTO`), временные таблицы, прагмы с присваиванием - код 1 и
-  `sql only reads: this statement would write or change the connection`. Уже сделано в PR #82.
+- `--refresh`: recreate the account cache from scratch.
+- `--key HEX`: the key as hex digits (an even number of them, otherwise exit code 1); there is no key search.
+- `--machine-id ID|FILE`: the id of the machine the profile comes from, as a value or a file; by
+  default `<profile>/machine-id`, then the id of this machine (`/etc/machine-id`, on macOS
+  `IOPlatformUUID`, on Windows `MachineGuid`).
+- `--user NAME`: the OS user who owns the profile, for the `username` scheme; by default the owner of the
+  profile directory, then `$USER`.
+- `--profile DIR`: the profile directory or its copy; by default `~/.ViberPC`, on macOS
+  `~/Library/Application Support/ViberPC`, on Windows `%APPDATA%\ViberPC`.
+- `--account PHONE`: the profile account (with "+" or without); by default the account marked in
+  `config.db` as the default account (`IsDefault`), otherwise the first one with `viber.db`; an unknown one -
+  exit code 1 with the list of accounts. With `--plain` - the phone of the owner of the copy (by default the owner is
+  contact 1).
+- `--plain FILE`: an already decrypted copy; no profile, key or cache is needed.
+- `decrypt -o FILE [--force]`: a target inside the Viber profile - refused, exit code 1 (even with `--force`); a target that is a
+  directory - refused, exit code 1; an existing file that is not an SQLite database is replaced only with
+  `--force`, otherwise exit code 1; an SQLite database is replaced. Without `-o`, the command syncs the cache and prints its path.
+  The file content is the synced cache.
+- `sql QUERY` - one reading query against the cache (FR-016, FR-017): allowed are reads, `SELECT`,
+  recursive CTEs, functions except `load_extension`, reading pragmas (`table_info(T)` and similar with
+  a table name, `user_version` and similar without a value). Writes, `ATTACH`, `VACUUM` (including
+  `VACUUM INTO`), temporary tables, pragmas with assignment - exit code 1 and
+  `sql only reads: this statement would write or change the connection`. Already done in PR #82.
 
 ## `info`
 
-- Убираются поля: `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`.
-- Добавляются поля: `cache` (путь копии), `synced` (время последней сверки),
-  `sync` (`fresh` - сверено сейчас, `current` - изменений не было, `stale` - ответ по прежнему кэшу),
-  `sync_report` (отчёт сверки этого запуска: `rebuilt`, `pages`, `rewritten`, `added`, `cut`,
+- Removed fields: `viber_dir`, `viber_found`, `viber_downloaded`, `unsee`.
+- Added fields: `cache` (the path of the copy), `synced` (the time of the last sync),
+  `sync` (`fresh` - synced now, `current` - there were no changes, `stale` - an answer from the previous cache),
+  `sync_report` (the sync report of this run: `rebuilt`, `pages`, `rewritten`, `added`, `cut`,
   `wal_frames`, `attempts`; data-model, SyncReport).
-- По 014 FR-008: `schema_version` (число из последней записи `Versions`, `69.0.0.0` -> 69),
-  `schema_described` (`false` - версия схемы не описана в документации) и `viber_version`
+- By 014 FR-008: `schema_version` (the number from the last `Versions` record, `69.0.0.0` -> 69),
+  `schema_described` (`false` - the schema version is not described in the documentation) and `viber_version`
   (`Settings.ViberVersion`).
-- Остаются `decrypted` (путь копии, с которой работает команда; с `--plain` - путь копии) и `cached`
-  (`true`, если сверка ничего не записала).
+- Kept: `decrypted` (the path of the copy the command works with; with `--plain` - the path of the copy) and `cached`
+  (`true` if the sync wrote nothing).
 
-## Сообщения и коды выхода
+## Messages and exit codes
 
-| Случай | Код | stderr |
+| Case | Code | stderr |
 | --- | --- | --- |
-| ключ не подошёл | 1 | `no key opened <db> (tried: ...)` + подсказка про идентификатор машины |
-| формат не распознан | 1 | `viber.db: unsupported encryption (reserve N, ...)` |
-| файл повреждён | 1 | `viber.db: page N: ...` |
-| 5 неудачных чтений, кэш есть | 0 | `viberdb: Viber kept writing; the data may lag behind (cache of <time>)` |
-| 5 неудачных чтений, кэша нет | 1 | `... kept changing while it was read; try again` |
+| the key did not fit | 1 | `no key opened <db> (tried: ...)` + a hint about the machine id |
+| the format is not recognized | 1 | `viber.db: unsupported encryption (reserve N, ...)` |
+| the file is damaged | 1 | `viber.db: page N: ...` |
+| 5 failed reads, a cache exists | 0 | `viberdb: Viber kept writing; the data may lag behind (cache of <time>)` |
+| 5 failed reads, no cache | 1 | `... kept changing while it was read; try again` |
 
-Ключ не появляется ни в одном сообщении.
+The key does not appear in any message.

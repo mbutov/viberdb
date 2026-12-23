@@ -1,231 +1,231 @@
-# Research: Собственная расшифровка базы аккаунта
+# Research: Native decryption of the account database
 
-Решения фазы 0 плана. Формат SEE - из исследования `~/viber_restore/06-see-lab` и
-`see-architecture-2026-12-22.md`, проверен на Linux (27.3, 29.7), macOS (29.9.2) и Windows (29.9.2).
+Phase 0 decisions of the plan. The SEE format is from the research `~/viber_restore/06-see-lab` and
+`see-architecture-2026-12-22.md`, checked on Linux (27.3, 29.7), macOS (29.9.2) and Windows (29.9.2).
 
-## R1. Шифр страницы
+## R1. Page cipher
 
-- Decision: AES-128-OFB (крейты RustCrypto `aes` 0.9 и `ofb` 0.7) по полезной части страницы
-  `[0, page_size - reserve)`; IV = номер страницы (4 байта, little-endian) + первые 12 байт резерва.
-  На странице 1 байты 16-23 в файле открыты и после расшифровки восстанавливаются из файла;
-  счётчик изменений (24-27) зашифрован, как вся страница, и после расшифровки равен байтам 92-95.
-  Так кодек SEE в `qsqlite.dll` Windows 21.6-27.3 и `libqsqlite.so` Linux 29.7 (статический разбор,
-  полная расшифровка с `integrity_check` ok, `~/viber_restore/old-versions/encryption/see-reserve0-2026-12-23.md`):
-  после XOR всей полезной части байты 16-23 ещё раз XOR-ятся тем же потоком. Вывод `06-see-lab`
-  "открыты 16-27" был совпадением: SQLite берёт счётчик из шифротекста и записывает его +1.
-- Rationale: формат подтверждён побайтно в обе стороны (наше шифрование открывает драйвер Viber).
-  RustCrypto - чистый Rust, без системных библиотек, с аппаратным AES на x86_64 и arm64; MSRV `aes`
-  0.9 = 1.89, как у проекта.
-- Alternatives considered: OpenSSL (системная библиотека, ломает один статический бинарник);
-  драйвер Viber через `viberdb-unsee` (то, от чего уходим).
+- Decision: AES-128-OFB (RustCrypto crates `aes` 0.9 and `ofb` 0.7) over the payload part of the page
+  `[0, page_size - reserve)`; IV = page number (4 bytes, little-endian) + the first 12 bytes of the reserve.
+  On page 1, bytes 16-23 are open in the file and after decryption are restored from the file;
+  the change counter (24-27) is encrypted like the whole page, and after decryption it equals bytes 92-95.
+  This is how the SEE codec works in `qsqlite.dll` Windows 21.6-27.3 and `libqsqlite.so` Linux 29.7 (static analysis,
+  full decryption with `integrity_check` ok, `~/viber_restore/old-versions/encryption/see-reserve0-2026-12-23.md`):
+  after XOR of the whole payload part, bytes 16-23 are XORed once more with the same stream. The conclusion of `06-see-lab`
+  "16-27 are open" was a coincidence: SQLite takes the counter from the ciphertext and writes it +1.
+- Rationale: the format is confirmed byte by byte in both directions (the Viber driver opens our encryption).
+  RustCrypto is pure Rust, without system libraries, with hardware AES on x86_64 and arm64; the MSRV of `aes`
+  0.9 = 1.89, the same as the project.
+- Alternatives considered: OpenSSL (a system library, breaks the single static binary);
+  the Viber driver through `viberdb-unsee` (what we are moving away from).
 
-## R2. Ключ
+## R2. Key
 
-- Decision: кандидат ключа - байты из `--key` или hexkey схемы (`machine-id`, `username`).
-  Для `machine-id` идентификатор берётся как дан и, если в нём есть `{`, `}`, `-` или `/`, ещё и без
-  них: Viber для Windows убирает их из MachineGuid (регистр не меняет), а macOS берёт `IOPlatformUUID`
-  с дефисами.
-  Префикс `aes128:`/`aes256:` выбирает длину (16/32) и отбрасывается; без префикса - AES-128.
-  Байты повторяются до длины ключа, лишние отбрасываются. Кандидат подходит, если страница 1 после
-  расшифровки начинается с `SQLite format 3\0`.
-- Rationale: так работает драйвер Viber; на всех проверенных базах ключ - первые 16 байт
-  SHA256-hexkey.
-- Alternatives considered: проверка по нескольким страницам - не нужна, неверный ключ даёт мусор
-  уже на странице 1.
+- Decision: a key candidate is the bytes from `--key` or the hexkey of a scheme (`machine-id`, `username`).
+  For `machine-id`, the id is taken as given and, if it has `{`, `}`, `-` or `/`, also without
+  them: Viber for Windows removes them from MachineGuid (it does not change the case), and macOS takes `IOPlatformUUID`
+  with dashes.
+  The prefix `aes128:`/`aes256:` selects the length (16/32) and is dropped; without a prefix - AES-128.
+  The bytes are repeated up to the key length, the extra bytes are dropped. A candidate fits if page 1 after
+  decryption starts with `SQLite format 3\0`.
+- Rationale: this is how the Viber driver works; on all checked databases the key is the first 16 bytes of
+  the SHA256 hexkey.
+- Alternatives considered: a check on several pages - not needed, a wrong key gives garbage
+  already on page 1.
 
-## R3. Кэш: формат файла
+## R3. Cache: file format
 
-- Decision: кэш аккаунта - обычный файл SQLite `<cache>/<телефон>.db` того же размера страницы и
-  с тем же резервом. Расшифрованная страница кладётся в кэш вместе с исходным резервом, то есть с
-  nonce источника. В заголовке кэша байты 18-19 = 1 (обычный журнал вместо WAL), счётчик изменений
-  (24-27) ведёт viberdb.
-- Rationale: nonce в резерве страницы кэша - это и есть отметка "из какой версии страницы источника
-  сделана эта страница". Отдельной таблицы соответствий не нужно; SQLite игнорирует содержимое
-  резерва. Режим обычного журнала позволяет открывать кэш без файлов `-wal`/`-shm`.
-- Alternatives considered: кэш без резерва (VACUUM) - теряется связь страниц с источником, сверка
-  по страницам невозможна; отдельный файл с nonce - лишняя сущность.
+- Decision: the account cache is a plain SQLite file `<cache>/<phone>.db` with the same page size and
+  the same reserve. A decrypted page is put into the cache together with the original reserve, that is, with
+  the source nonce. In the cache header, bytes 18-19 = 1 (a rollback journal instead of WAL), the change counter
+  (24-27) is kept by viberdb.
+- Rationale: the nonce in the reserve of a cache page is exactly the mark "from which version of the source page
+  this page was made". No separate mapping table is needed; SQLite ignores the content of the
+  reserve. The rollback journal mode lets the cache be opened without `-wal`/`-shm` files.
+- Alternatives considered: a cache without the reserve (VACUUM) - the link of pages to the source is lost, a sync
+  by pages is impossible; a separate file with nonces - an extra entity.
 
-## R4. Сверка кэша с живой базой
+## R4. Syncing the cache with the live database
 
-- Decision: эффективная страница источника N = последняя завершённая версия из журнала WAL, иначе
-  страница файла базы. Сверка читает nonce эффективной страницы и сравнивает с nonce страницы N
-  кэша; расшифровывает и пишет в кэш только отличающиеся. Число страниц берётся из последнего
-  commit журнала WAL или из размера файла; кэш укорачивается или растёт.
-- Rationale: nonce новый при каждой записи страницы (так устроен SEE), поэтому одинаковый nonce
-  означает одинаковую страницу. Чтение 12 байт с каждой страницы и сравнение - миллисекунды на базе
-  100 МБ (файл обычно в кэше ОС).
-- Alternatives considered: сравнение хэшей страниц (дороже, тот же результат); отслеживание только
-  кадров WAL (пропускает checkpoint и VACUUM Viber).
+- Decision: the effective source page N = the last finished version from the WAL journal, otherwise
+  the page of the database file. The sync reads the nonce of the effective page and compares it with the nonce of page N
+  of the cache; it decrypts and writes to the cache only the pages that differ. The page count is taken from the last
+  commit of the WAL journal or from the file size; the cache is truncated or grows.
+- Rationale: the nonce is new on every page write (this is how SEE works), so the same nonce
+  means the same page. Reading 12 bytes from each page and comparing them takes milliseconds on a
+  100 MB database (the file is usually in the OS cache).
+- Alternatives considered: comparing page hashes (more expensive, the same result); tracking only
+  WAL frames (misses a Viber checkpoint and VACUUM).
 
-## R5. Согласованное чтение живых файлов
+## R5. Consistent read of the live files
 
-- Decision: до и после чтения сравниваются размер и время изменения `viber.db` и `viber.db-wal`;
-  при расхождении - повтор, до 5 раз; затем ответ по последнему согласованному кэшу с предупреждением
-  (Clarifications). Журнал WAL проверяется по salt и цепочке контрольных сумм; применяются кадры до
-  последнего commit текущего поколения.
-- Rationale: файлы только читаются, блокировок нет (конституция, I); контрольные суммы WAL отсекают
-  недописанные кадры.
-- Alternatives considered: блокировки SQLite на живой базе - запрещены конституцией.
+- Decision: before and after the read, the size and the modification time of `viber.db` and `viber.db-wal` are compared;
+  if they differ - a retry, up to 5 times; then an answer from the last consistent cache with a warning
+  (Clarifications). The WAL journal is checked by salt and the checksum chain; frames up to
+  the last commit of the current generation are applied.
+- Rationale: the files are only read, there are no locks (constitution, I); the WAL checksums cut off
+  half-written frames.
+- Alternatives considered: SQLite locks on the live database - forbidden by the constitution.
 
-## R6. Запись в кэш при работающих читателях
+## R6. Writing to the cache while readers run
 
-- Decision: сверка выполняется под блокировкой аккаунта (`<cache>/<телефон>.lock`, монопольная блокировка файла ОС на время сверки);
-  на время записи страниц viberdb держит у кэша монопольную блокировку SQLite (соединение с
-  `BEGIN EXCLUSIVE`), поэтому читатели ждут (busy timeout) и не видят половину сверки. После записи
-  увеличивается счётчик изменений в заголовке, чтобы читатели сбросили свой кэш страниц.
-- Rationale: читатели - тоже viberdb (запросы, `watch`, MCP); блокировки SQLite на Linux, macOS и
-  Windows уже дают нужное исключение.
-- Alternatives considered: писать изменения кадрами собственного WAL кэша (атомарно и без ожидания,
-  но сложнее; оставлено на потом, если ожидание окажется заметным).
+- Decision: the sync runs under the account lock (`<cache>/<phone>.lock`, an exclusive OS file lock for the time of the sync);
+  while it writes pages, viberdb holds an exclusive SQLite lock on the cache (a connection with
+  `BEGIN EXCLUSIVE`), so readers wait (busy timeout) and do not see half of a sync. After the write,
+  the change counter in the header is increased, so that readers drop their page cache.
+- Rationale: readers are also viberdb (queries, `watch`, MCP); SQLite locks on Linux, macOS and
+  Windows already give the needed exclusion.
+- Alternatives considered: writing the changes as frames of the cache's own WAL (atomic and without waiting,
+  but more complex; left for later, if the waiting turns out to be noticeable).
 
-## R7. Сбой посреди сверки
+## R7. Failure in the middle of a sync
 
-- Decision: перед записью страниц в метаданных кэша ставится отметка `syncing`; после успешной
-  записи и `fsync` - снимается. Кэш с отметкой при следующем запуске пересоздаётся целиком
+- Decision: before pages are written, the mark `syncing` is set in the cache metadata; after a successful
+  write and `fsync`, it is cleared. A cache with the mark is fully recreated on the next run
   (FR-014).
-- Rationale: частично записанная страница могла получить новый nonce при старых данных; полная
-  пересборка - простой и надёжный выход из редкого случая.
+- Rationale: a partly written page could get a new nonce with old data; a full
+  rebuild is a simple and reliable way out of a rare case.
 
-## R8. Запись копии в файл (`decrypt -o`)
+## R8. Writing a copy to a file (`decrypt -o`)
 
-- Decision: сверить кэш и скопировать его последовательно во временный файл рядом с целью
-  (0600), затем переименовать; проверки цели - по [contracts/cli.md](./contracts/cli.md): внутри
-  профиля - отказ и с `--force`, каталог - отказ, существующий файл не SQLite - только с `--force`.
-- Rationale: один путь расшифровки для всех команд.
+- Decision: sync the cache and copy it sequentially to a temporary file next to the target
+  (0600), then rename it; the target checks follow [contracts/cli.md](./contracts/cli.md): inside the
+  profile - refused even with `--force`, a directory - refused, an existing file that is not SQLite - only with `--force`.
+- Rationale: one decryption path for all commands.
 
-## R9. Что удаляется
+## R9. What is removed
 
-- Decision: `unsee/`, вшитый помощник и `build.rs`-часть для него, `get-viber` и `fetch.rs`
-  (с зависимостями tar, flate2, liblzma), `build-helper`, `--viber-dir`/`VIBER_DIR`, поиск
-  установки Viber и драйвера в `platform.rs`, `--max-age`/`VIBERDB_MAX_AGE`, сборка Qt в
-  `release.yml`, тест экспорта помощника. PR #79 и ветка уровней #80 закрываются.
-- Rationale: конституция, IV и X; спецификация FR-010, FR-015.
+- Decision: `unsee/`, the embedded helper and the `build.rs` part for it, `get-viber` and `fetch.rs`
+  (with the dependencies tar, flate2, liblzma), `build-helper`, `--viber-dir`/`VIBER_DIR`, the search for
+  the Viber installation and driver in `platform.rs`, `--max-age`/`VIBERDB_MAX_AGE`, the Qt build in
+  `release.yml`, the helper export test. PR #79 and the levels branch #80 are closed.
+- Rationale: constitution, IV and X; specification FR-010, FR-015.
 
-## Решения при реализации (Phase 1-2, 2026-12-23)
+## Implementation decisions (Phase 1-2, 2026-12-23)
 
-Что уточнено или сделано иначе, чем в R1-R8 выше.
+What was clarified or done differently than in R1-R8 above.
 
-- R1, версии: `aes` 0.9.4 (MSRV 1.89, как у проекта) и `ofb` 0.7.1 (MSRV 1.85), вместе с ними
-  `cipher` 0.5; сборка проверена на Rust 1.89. Ключ держится как байты, при каждой странице
-  создаётся новый поток OFB; `Debug` ключа показывает только алгоритм.
-- R1, проверка: тесты `src/see.rs` сверяют шифрование с векторами, посчитанными реализацией
-  лаборатории (`06-see-lab/methods/see_ofb.py`, проверена против драйвера Viber) на синтетическом
-  ключе и странице.
-- R2: `Key::from_hex` принимает hexkey схем и `--key`; пустой ключ, нечётное число цифр или не
-  цифры - `None` (сообщение об ошибке - Phase 3). Каждая сверка проверяет ключ по странице 1
-  ("the key does not open the database"), чтобы неверный ключ не испортил кэш.
-- Журнал WAL: заголовок с другой магией, неверным размером страницы или несошедшейся суммой
-  считается пустым журналом, как в SQLite; другая версия формата или размер страницы, отличный от
-  базы, - ошибка. Кадры с `pgno` 0, другим salt или несошедшейся суммой заканчивают журнал.
-- R3: версия формата кэша - 3 (1 и 2 были у копий `viberdb-unsee`), поэтому старые кэши
-  пересоздаются. Метаданные `<телефон>.db.json`: `format`, `source`, `state` (`db`, `wal`: размер и
-  mtime в нс), `key_scheme`, `page_size`, `reserve`, `synced` (местное время), `synced_unix`,
-  `syncing`. Пишутся через временный файл и переименование. Кэш считается пригодным, только если
-  его заголовок - SQLite с той же раскладкой и байтами 18-19 = 1; иначе пересоздаётся.
-- R3, заголовок кэша: кроме байтов 18-19 и счётчика изменений (24-27) viberdb пишет размер базы в
-  страницах (28-31) и "version-valid-for" (92-95) = счётчику, чтобы SQLite доверял размеру из
-  заголовка. Счётчик кэша - прежний плюс 1, а не счётчик Viber.
-- R4 и R5: изменённые страницы расшифровываются в память внутри согласованного чтения и пишутся в
-  кэш только после того, как чтение признано согласованным. Поэтому после 5 неудачных чтений кэш
-  не тронут и годится как "последний согласованный". Если изменённых страниц больше 64 МиБ, кэш
-  пересоздаётся целиком (новый файл), чтобы не держать их в памяти.
-- R4, без изменений: если размер и mtime живых файлов совпадают с метаданными, сверка ничего не
-  читает (`current`); если отличаются, но nonce всех страниц те же (checkpoint Viber), на диск
-  ничего не пишется, в том числе метаданные.
-- R6: в сборке `rusqlite` (bundled) нет `sqlite_dbpage`, поэтому страницы пишутся в файл кэша
-  напрямую, пока отдельное соединение SQLite держит `BEGIN EXCLUSIVE` (само оно ничего не пишет и
-  журнала не создаёт). Дескриптор файла открывается до соединения и закрывается после него:
-  закрытие любого дескриптора файла снимает все блокировки POSIX процесса на этот файл. Ожидание
-  читателей - до 60 с (busy timeout).
-- R7: пересоздание пишет новый файл рядом с кэшем (0600) и переименовывает его поверх кэша;
-  `syncing` ставится в метаданных до переименования и снимается после. Остатки прерванных
-  пересозданий (`.<телефон>.db.*.part`) удаляются под блокировкой аккаунта. Сверка по страницам
-  ставит `syncing` перед записью страниц.
-- Тестовые данные: `tests/support/sample.rs` - без Python, общий для модульных тестов (подключён
-  в `src/main.rs` через `#[path]`) и будущих тестов в `tests/`. Резерв 12 байт задаётся
-  `SQLITE_FCNTL_RESERVE_BYTES` (unsafe FFI только в тестах), журнал WAL берётся у самого SQLite
-  (соединение открыто, автоматический checkpoint выключен) и перешифровывается кадр за кадром.
-- Открыто для Phase 3: старая копия получала дополнительные индексы (`add_indexes` в
-  `decrypt.rs`); в кэш постранично их не добавить, скорость запросов без них проверить на живых
-  профилях. Соединение, которое держит кэш открытым дольше одной сверки (`watch`, MCP), на Unix
-  после пересоздания продолжает читать старый файл - его нужно открывать заново после сверки с
+- R1, versions: `aes` 0.9.4 (MSRV 1.89, the same as the project) and `ofb` 0.7.1 (MSRV 1.85), together with them
+  `cipher` 0.5; the build is checked on Rust 1.89. The key is held as bytes, a new OFB stream is
+  created for each page; `Debug` of the key shows only the algorithm.
+- R1, check: the tests in `src/see.rs` compare the encryption with vectors computed by the lab
+  implementation (`06-see-lab/methods/see_ofb.py`, checked against the Viber driver) on a synthetic
+  key and page.
+- R2: `Key::from_hex` accepts the hexkey of the schemes and `--key`; an empty key, an odd number of digits or non-digits
+  give `None` (the error message - Phase 3). Each sync checks the key on page 1
+  ("the key does not open the database"), so that a wrong key does not spoil the cache.
+- WAL journal: a header with another magic, a wrong page size or a checksum that does not match
+  is treated as an empty journal, as in SQLite; another format version or a page size that differs from the
+  database is an error. Frames with `pgno` 0, another salt or a checksum that does not match end the journal.
+- R3: the cache format version is 3 (1 and 2 were used by the `viberdb-unsee` copies), so old caches
+  are recreated. The metadata `<phone>.db.json`: `format`, `source`, `state` (`db`, `wal`: size and
+  mtime in ns), `key_scheme`, `page_size`, `reserve`, `synced` (local time), `synced_unix`,
+  `syncing`. They are written through a temporary file and a rename. The cache is treated as usable only if
+  its header is SQLite with the same layout and bytes 18-19 = 1; otherwise it is recreated.
+- R3, cache header: besides bytes 18-19 and the change counter (24-27), viberdb writes the database size in
+  pages (28-31) and "version-valid-for" (92-95) = the counter, so that SQLite trusts the size from the
+  header. The cache counter is the previous one plus 1, not the Viber counter.
+- R4 and R5: the changed pages are decrypted into memory inside the consistent read and are written to the
+  cache only after the read is accepted as consistent. So after 5 failed reads the cache
+  is not touched and is good as the "last consistent" one. If the changed pages are more than 64 MiB, the cache
+  is fully recreated (a new file), so as not to hold them in memory.
+- R4, no changes: if the size and mtime of the live files match the metadata, the sync reads
+  nothing (`current`); if they differ but the nonces of all pages are the same (a Viber checkpoint), nothing
+  is written to disk, including the metadata.
+- R6: the `rusqlite` build (bundled) has no `sqlite_dbpage`, so pages are written to the cache file
+  directly while a separate SQLite connection holds `BEGIN EXCLUSIVE` (it writes nothing itself and
+  creates no journal). The file descriptor is opened before the connection and closed after it:
+  closing any file descriptor releases all POSIX locks of the process on this file. Waiting for
+  readers - up to 60 s (busy timeout).
+- R7: a rebuild writes a new file next to the cache (0600) and renames it over the cache;
+  `syncing` is set in the metadata before the rename and cleared after it. The leftovers of interrupted
+  rebuilds (`.<phone>.db.*.part`) are removed under the account lock. A sync by pages
+  sets `syncing` before pages are written.
+- Test data: `tests/support/sample.rs` - without Python, shared by the unit tests (included
+  in `src/main.rs` through `#[path]`) and future tests in `tests/`. The 12-byte reserve is set by
+  `SQLITE_FCNTL_RESERVE_BYTES` (unsafe FFI only in tests), the WAL journal is taken from SQLite itself
+  (the connection is open, the automatic checkpoint is off) and is re-encrypted frame by frame.
+- Open for Phase 3: the old copy got extra indexes (`add_indexes` in
+  `decrypt.rs`); they cannot be added to the cache page by page, the query speed without them must be checked on live
+  profiles. A connection that holds the cache open longer than one sync (`watch`, MCP) on Unix
+  keeps reading the old file after a rebuild - it must be opened again after a sync with
   `rebuilt`.
 
-## Решения при реализации (Phase 3-6, 2026-12-23)
+## Implementation decisions (Phase 3-6, 2026-12-23)
 
-- Подбор ключа (T008): страница 1 читается без проверки согласованности; если ни один кандидат не
-  подошёл, она читается ещё раз через 100 мс (Viber мог писать её в этот момент). Неверный `--key` не
-  прерывает подбор: дальше пробуются схемы. Подбор идёт при каждой команде, в том числе при
-  актуальном кэше, чтобы неверный ключ или профиль не отвечали старым кэшем.
-- `decrypt` без `-o` сверяет кэш и выводит его путь (раньше всегда расшифровывал заново); `decrypt -o`
-  копирует сверенный кэш под блокировкой аккаунта (никакая сверка не меняет его во время копирования)
-  во временный файл рядом с целью и переименовывает. В копии остаются резерв 12 байт и nonce
-  источника: для SQLite это обычная база.
-- `info` (T010): кроме полей контракта - `sync_report` (отчёт сверки, для проверки SC-004 и тестов),
-  `schema_version` числом и `schema_described` отдельным полем (а не строкой с пометкой "не описана":
-  JSON-потребителям нужно число), `viber_version`. `decrypted` и `cached` оставлены.
-- FR-018 (`config.db` и другие незашифрованные файлы профиля): файл и его WAL читаются байтами с той же
-  проверкой размера и mtime, завершённые кадры WAL накладываются в памяти, образ открывается SQLite в
-  памяти только на чтение (`sqlite3_deserialize`, функция `serialize` у `rusqlite`, новых зависимостей
-  нет). Никаких временных файлов и блокировок. Задачи для FR-018 в tasks.md не было; сделано вместе с
+- Key search (T008): page 1 is read without a consistency check; if no candidate
+  fits, it is read once more after 100 ms (Viber could be writing it at that moment). A wrong `--key` does not
+  stop the search: the schemes are tried next. The search runs on every command, including with an
+  up-to-date cache, so that a wrong key or profile does not answer from an old cache.
+- `decrypt` without `-o` syncs the cache and prints its path (before, it always decrypted again); `decrypt -o`
+  copies the synced cache under the account lock (no sync changes it during the copy)
+  to a temporary file next to the target and renames it. The copy keeps the 12-byte reserve and the source
+  nonces: for SQLite it is a normal database.
+- `info` (T010): besides the contract fields - `sync_report` (the sync report, for checking SC-004 and for tests),
+  `schema_version` as a number and `schema_described` as a separate field (not a string with the note "not described":
+  JSON consumers need a number), `viber_version`. `decrypted` and `cached` are kept.
+- FR-018 (`config.db` and other unencrypted profile files): the file and its WAL are read as bytes with the same
+  size and mtime check, the finished WAL frames are applied in memory, the image is opened by SQLite in
+  memory read-only (`sqlite3_deserialize`, the `serialize` feature of `rusqlite`, no new dependencies).
+  No temporary files and no locks. There was no task for FR-018 in tasks.md; it was done together with
   T008-T010.
-- Код выхода разбора аргументов - 1 (контракт): `Cli::try_parse`, справка и `--version` - 0. Нет
-  команды - тоже 1.
-- Удаление (T017) сделано вместе с переходом команд на свою расшифровку: старый `decrypt.rs`, сборка
-  помощника, `--viber-dir` и `get-viber` были связаны и не собирались по отдельности. `install`
-  удаляет из каталога данных `viberdb-unsee` прежних версий; `uninstall` по-прежнему удаляет кэш
-  (FR-011), в том числе кэш прежних версий (помощник, библиотеки Viber).
-- `tests/smoke.rs` больше не требует установленного Viber: достаточно локального профиля. Он работает
-  с временным кэшем (`XDG_CACHE_HOME`), который удаляется после теста, и печатает только код возврата
-  и stderr при ошибке, без данных истории.
-- Один процесс и сверка: сверка пишет через свой дескриптор файла кэша, а закрытие любого дескриптора
-  снимает блокировки POSIX процесса. Поэтому команды сначала сверяют кэш, затем открывают соединение;
-  `watch` открывает кэш заново после каждой сверки и не держит соединение между ними. Заметка для
-  013 - в её Assumptions.
-- Индексы (риск для T020): старая копия получала индекс `Events(ChatID, TimeStamp)`. В схеме 69 (живой
-  профиль рабочего компьютера, проверены только определения индексов) у `Events` есть
+- The exit code of argument parsing is 1 (contract): `Cli::try_parse`, help and `--version` - 0. No
+  command - also 1.
+- The removal (T017) was done together with the move of the commands to our own decryption: the old `decrypt.rs`, the
+  helper build, `--viber-dir` and `get-viber` were linked and did not build separately. `install`
+  removes `viberdb-unsee` of previous versions from the data directory; `uninstall` still removes the cache
+  (FR-011), including the cache of previous versions (the helper, the Viber libraries).
+- `tests/smoke.rs` no longer needs an installed Viber: a local profile is enough. It works
+  with a temporary cache (`XDG_CACHE_HOME`) that is removed after the test, and prints only the exit code
+  and stderr on error, without history data.
+- One process and a sync: the sync writes through its own descriptor of the cache file, and closing any descriptor
+  releases the POSIX locks of the process. So the commands first sync the cache, then open a connection;
+  `watch` opens the cache again after each sync and does not hold a connection between them. A note for
+  013 is in its Assumptions.
+- Indexes (a risk for T020): the old copy got the index `Events(ChatID, TimeStamp)`. In schema 69 (the live
+  profile of the work machine, only the index definitions were checked) `Events` has
   `Events_ChatID_SortOrder_TimeStamp_Index (ChatID, SortOrder DESC, TimeStamp DESC)`,
   `Events_ChatID_Token_Direction_Index`, `Events_ChatID_Token_Flags_Index`,
-  `Events_ChatID_ContactID_Index`: запросы `messages` по одному чату находят строки чата по `ChatID`,
-  но сортировку по `TimeStamp, EventID` и `--since` по времени SQLite делает уже по строкам чата.
-  В схеме 83 индексы `Events_*_Index` создаёт сам Viber при каждом запуске (исследование
-  `schema-69-83`); их состав на живой базе 83 не проверен. Для больших чатов это возможная
-  разница в скорости с 0.6.0 - замерить в T020; добавлять индексы в кэш нельзя (он постраничная копия),
-  побочных файлов не заводим.
-- Не сделано здесь: проверки на живых профилях (T012, T014) и замеры (T020, T021) - отдельно.
+  `Events_ChatID_ContactID_Index`: `messages` queries for one chat find the chat rows by `ChatID`,
+  but SQLite does the sort by `TimeStamp, EventID` and `--since` by time over the chat rows.
+  In schema 83, the `Events_*_Index` indexes are created by Viber itself on each start (research
+  `schema-69-83`); their set on a live database 83 is not checked. For large chats this is a possible
+  speed difference from 0.6.0 - to be measured in T020; indexes cannot be added to the cache (it is a page-by-page copy),
+  we do not create side files.
+- Not done here: checks on live profiles (T012, T014) and measurements (T020, T021) - separately.
 
-## Исправления по ревью PR #85 (2026-12-23)
+## Fixes from the PR #85 review (2026-12-23)
 
-- Lock-byte page: страница с байтом 1 ГиБ (PENDING_BYTE SQLite, `1073741824 / page_size + 1`) не
-  читается, не расшифровывается и не пишется: её nonce - нули, в кэше она нулевая (при пересборке),
-  сверка её не переписывает (на Windows её байты держат блокировки SQLite). Страница за концом файла,
-  которой нет в WAL, - нули, как у SQLite, и тоже не расшифровывается. Тесты переносят порог в своём
-  потоке (`see::TEST_PENDING_BYTE`), настоящая база больше 1 ГиБ в тестах не создаётся.
-- Грубые mtime: после чтения `read_consistent` перечитывает заголовок WAL и кадр сразу после последнего
-  верного; если заголовок другой или этот кадр стал верным для того же salt (журнал дописали поверх
-  старых кадров, не меняя размер), чтение повторяется. Быстрый путь без чтения (размер и mtime равны
-  метаданным) доверяет только файлам, изменённым раньше чем за 2 с до времени записи метаданных
-  (`synced_unix`, правило "racy git"); иначе - сверка по nonce, которая без изменений ничего не пишет.
-- `syncing` ставится только после `BEGIN EXCLUSIVE`. Если читатели не отпустили кэш за 5 с,
-  отвечает прежний кэш (`stale`, причина в stderr), кэш не помечается испорченным. Читатели ждут
-  сверку до 30 с (`db::open_ro`). Причина отставания - `SyncReport::lag`: Viber писал, кэш читали,
-  кэш не удалось заменить.
-- Пересборка, которая не может заменить кэш (Windows: его держит другой процесс), удаляет новый
-  файл, возвращает прежние метаданные без `syncing` и отвечает прежним кэшем (`stale`); без прежнего
-  кэша - ошибка, метаданные удаляются.
-- nonce читаются позиционным чтением по 12 байт из резерва каждой страницы (`pread`, на Windows
-  `seek_read`), а не страницами целиком.
-- Остатки: `.<телефон>.db.*.part` и `.json` прерванных сверок удаляются под блокировкой аккаунта в
-  начале каждой сверки. `decrypt -o` удаляет временный файл при Ctrl+C: на Unix обработчик SIGINT,
-  SIGTERM, SIGHUP (`libc`, только `unlink`, затем сигнал по умолчанию), на Windows
-  `SetConsoleCtrlHandler` из `windows-sys` 0.61 (уже был в дереве через `tempfile`, теперь прямая
-  зависимость для Windows). В начале `decrypt -o` удаляются свои `.viberdb-*.part` в каталоге цели
-  старше часа.
-- `config.db`: размер базы из commit WAL ограничен, как в SQLite: не больше длины файла + 65536 + кадры
-  * размер страницы; иначе ошибка.
-- Тест CLI предупреждения о прежнем кэше: вместо потока, который всё время меняет mtime `viber.db`
-  (гонка: на Windows CI чтение успевало между двумя изменениями, особенно после перехода на чтение
-  только резервов), - читатель кэша в самом тесте держит транзакцию, и сверка отвечает прежним кэшем
-  через 5 с. Причина "Viber kept writing" проверяется детерминированно в `src/cache.rs` (хуки) и
-  `src/live.rs`. Ожидание писателя - 5 с (было предложено 10): дольше держать запрос пользователя нет
-  смысла, а тест короче.
+- Lock-byte page: the page with byte 1 GiB (SQLite PENDING_BYTE, `1073741824 / page_size + 1`) is not
+  read, not decrypted and not written: its nonce is zeros, in the cache it is zero (on a rebuild),
+  the sync does not rewrite it (on Windows its bytes hold SQLite locks). A page past the end of the file
+  that is not in the WAL is zeros, as in SQLite, and is not decrypted either. The tests move the threshold in their own
+  thread (`see::TEST_PENDING_BYTE`), a real database larger than 1 GiB is not created in tests.
+- Coarse mtimes: after the read, `read_consistent` reads again the WAL header and the frame right after the last
+  valid one; if the header is different or this frame became valid for the same salt (the journal was appended over
+  old frames without a size change), the read is repeated. The fast path without a read (size and mtime equal to the
+  metadata) trusts only files changed earlier than 2 s before the time the metadata was written
+  (`synced_unix`, the "racy git" rule); otherwise - a sync by nonce, which writes nothing if there are no changes.
+- `syncing` is set only after `BEGIN EXCLUSIVE`. If readers did not release the cache within 5 s,
+  the previous cache answers (`stale`, the reason in stderr), the cache is not marked as damaged. Readers wait for
+  a sync up to 30 s (`db::open_ro`). The reason for the lag is `SyncReport::lag`: Viber was writing, the cache was being read,
+  the cache could not be replaced.
+- A rebuild that cannot replace the cache (Windows: another process holds it) removes the new
+  file, restores the previous metadata without `syncing` and answers from the previous cache (`stale`); without a previous
+  cache - an error, the metadata is removed.
+- The nonces are read by a positional read of 12 bytes from the reserve of each page (`pread`, on Windows
+  `seek_read`), not as whole pages.
+- Leftovers: `.<phone>.db.*.part` and `.json` of interrupted syncs are removed under the account lock at the
+  start of each sync. `decrypt -o` removes the temporary file on Ctrl+C: on Unix a handler of SIGINT,
+  SIGTERM, SIGHUP (`libc`, only `unlink`, then the default signal), on Windows
+  `SetConsoleCtrlHandler` from `windows-sys` 0.61 (it was already in the tree through `tempfile`, now a direct
+  dependency for Windows). At the start, `decrypt -o` removes its own `.viberdb-*.part` files in the target directory
+  older than an hour.
+- `config.db`: the database size from a WAL commit is limited, as in SQLite: no more than the file length + 65536 +
+  frames * page size; otherwise an error.
+- The CLI test of the previous-cache warning: instead of a thread that keeps changing the mtime of `viber.db`
+  (a race: on Windows CI the read got in between two changes, especially after the move to reading
+  only the reserves), a cache reader in the test itself holds a transaction, and the sync answers from the previous cache
+  after 5 s. The reason "Viber kept writing" is checked deterministically in `src/cache.rs` (hooks) and
+  `src/live.rs`. The writer wait is 5 s (10 was proposed): there is no point in holding the user's query longer,
+  and the test is shorter.

@@ -1,4 +1,4 @@
-# Feature Specification: Собственная расшифровка базы аккаунта
+# Feature Specification: Native decryption of the account database
 
 **Feature Branch**: `001-native-decryption`
 
@@ -6,129 +6,129 @@
 
 **Status**: Draft
 
-**Input**: User description: "viberdb расшифровывает базу аккаунта сам, без установленного Viber, его библиотек и вспомогательной программы: читает файлы профиля как байты, находит ключ, применяет журнал WAL, держит расшифрованную копию в кэше на диске и быстро сверяет её с живой базой по страницам."
+**Input**: User description: "viberdb decrypts the account database by itself, without an installed Viber, its libraries or a helper program: it reads the profile files as bytes, finds the key, applies the WAL journal, keeps a decrypted copy in a cache on disk and quickly syncs it with the live database page by page."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Что делать, если за 5 попыток не удалось прочитать согласованное состояние живой базы? -> A: ответить по последнему согласованному кэшу и предупредить в stderr, что данные могут отставать.
-- Q: Что делать, если в кэше лежит кэш другого формата или файлы, которых этот формат не знает? -> A: кэш аккаунта, у которого нет метаданных или в них другая версия формата кэша (data-model, "Кэш аккаунта"), viberdb создаёт заново из живой базы, как отсутствующий (FR-014); содержимое другого формата не переносится и не читается.
-- Q: Какие параметры управления кэшем оставить? -> A: только `--refresh` (пересоздать кэш с нуля); `--max-age` и `VIBERDB_MAX_AGE` убрать.
-- Q: Перед какими командами сверять кэш? -> A: перед каждой читающей командой: общее правило - каждая читающая команда работает с `--backup` и `--plain` и доступна как инструмент MCP, если её спецификация не называет её исключением (002 FR-003, 011 FR-002); список команд не перечисляется (решение владельца 2026-12-22; FR-006).
-- Q: Как читать незашифрованные файлы профиля (`config.db` и другие)? -> A: так же, как живую базу: без блокировок SQLite и без записи - как байты или через неизменяемый снимок (конституция, I) (согласовано 2026-12-23; FR-018).
-- Q: Что делать, если на macOS или Windows формат шифрования другой? -> A: проверить Mac mini и виртуалку до плана; функция готова, только когда расшифровка работает на всех трёх платформах.
+- Q: What to do if 5 attempts fail to read a consistent state of the live database? -> A: answer from the last consistent cache and warn in stderr that the data may lag behind.
+- Q: What to do if the cache holds a cache of another format or files that this format does not know? -> A: an account cache that has no metadata, or whose metadata has another cache format version (data-model, "Account cache"), viberdb creates again from the live database, as if it were missing (FR-014); content of another format is not carried over and not read.
+- Q: Which cache control options to keep? -> A: only `--refresh` (recreate the cache from scratch); remove `--max-age` and `VIBERDB_MAX_AGE`.
+- Q: Before which commands to sync the cache? -> A: before every reading command: the general rule is that every reading command works with `--backup` and `--plain` and is available as an MCP tool, unless its specification names it as an exception (002 FR-003, 011 FR-002); the list of commands is not enumerated (owner decision 2026-12-22; FR-006).
+- Q: How to read the unencrypted profile files (`config.db` and others)? -> A: the same way as the live database: without SQLite locks and without writes - as bytes or through an immutable snapshot (constitution, I) (agreed 2026-12-23; FR-018).
+- Q: What to do if the encryption format is different on macOS or Windows? -> A: check the Mac mini and the VM before the plan; the feature is ready only when decryption works on all three platforms.
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - История без установленного Viber (Priority: P1)
+### User Story 1 - History without an installed Viber (Priority: P1)
 
-Пользователь или агент запускает команду viberdb (`chats`, `messages`, `search`) на машине, где есть профиль Viber Desktop, и получает данные, даже если Viber на этой машине не установлен, удалён или не запускается.
+A user or an agent runs a viberdb command (`chats`, `messages`, `search`) on a machine that has a Viber Desktop profile, and gets the data, even if Viber is not installed on this machine, was removed or does not start.
 
-**Why this priority**: На этом держатся все остальные команды; сейчас без установленного Viber и его библиотек история недоступна.
+**Why this priority**: All other commands depend on this; today the history is not available without an installed Viber and its libraries.
 
-**Independent Test**: На машине с профилем и без Viber (`/opt/viber`, `/Applications/Viber.app`, `%LOCALAPPDATA%\Viber` отсутствуют) выполнить `viberdb chats` и `viberdb messages <чат> --last 10`; сравнить вывод с выводом той же команды на той же базе, расшифрованной драйвером Viber.
+**Independent Test**: On a machine with a profile and without Viber (`/opt/viber`, `/Applications/Viber.app`, `%LOCALAPPDATA%\Viber` are missing), run `viberdb chats` and `viberdb messages <chat> --last 10`; compare the output with the output of the same command on the same database decrypted by the Viber driver.
 
 **Acceptance Scenarios**:
 
-1. **Given** профиль с одним аккаунтом и без установленного Viber, **When** пользователь запускает `viberdb chats`, **Then** viberdb выводит чаты аккаунта.
-2. **Given** работающий Viber, который пишет в базу, **When** пользователь запускает `viberdb messages <чат>`, **Then** viberdb выводит сообщения, включая последние записанные в журнал WAL, и Viber продолжает работать без ошибок.
-3. **Given** ключ не подошёл ни по одной схеме, **When** пользователь запускает любую команду, **Then** viberdb завершается с кодом 1 и сообщает, какие схемы ключа проверены и как задать идентификатор машины.
+1. **Given** a profile with one account and without an installed Viber, **When** the user runs `viberdb chats`, **Then** viberdb prints the chats of the account.
+2. **Given** a running Viber that writes to the database, **When** the user runs `viberdb messages <chat>`, **Then** viberdb prints the messages, including the latest ones written to the WAL journal, and Viber keeps working without errors.
+3. **Given** the key did not fit by any scheme, **When** the user runs any command, **Then** viberdb exits with exit code 1 and reports which key schemes were checked and how to set the machine id.
 
 ---
 
-### User Story 2 - Копия профиля и старый бэкап (Priority: P2)
+### User Story 2 - Profile copy and an old backup (Priority: P2)
 
-Пользователь открывает копию профиля с другой машины или зашифрованный бэкап своего профиля, сделанный до переустановки системы, задав идентификатор той машины.
+The user opens a copy of a profile from another machine, or an encrypted backup of their profile made before the system was reinstalled, by setting the id of that machine.
 
-**Why this priority**: После переустановки системы идентификатор машины меняется, и зашифрованный бэкап без него не читается; это реальная потеря истории у владельца.
+**Why this priority**: After the system is reinstalled, the machine id changes, and an encrypted backup cannot be read without it; this is a real loss of history for the owner.
 
-**Independent Test**: Скопировать профиль на другую машину, запустить `viberdb --profile <копия> --machine-id <id исходной машины> chats`.
+**Independent Test**: Copy the profile to another machine, run `viberdb --profile <copy> --machine-id <id of the source machine> chats`.
 
 **Acceptance Scenarios**:
 
-1. **Given** копия профиля и идентификатор исходной машины, **When** пользователь запускает команду с `--machine-id`, **Then** viberdb открывает историю.
-2. **Given** копия профиля с файлом `machine-id` внутри, **When** пользователь запускает команду без `--machine-id`, **Then** viberdb берёт идентификатор из файла.
+1. **Given** a copy of a profile and the id of the source machine, **When** the user runs a command with `--machine-id`, **Then** viberdb opens the history.
+2. **Given** a copy of a profile with a `machine-id` file inside, **When** the user runs a command without `--machine-id`, **Then** viberdb takes the id from the file.
 
 ---
 
-### User Story 3 - Расшифрованная копия в файл (Priority: P3)
+### User Story 3 - Decrypted copy to a file (Priority: P3)
 
-Пользователь записывает расшифрованную базу в обычный файл SQLite, чтобы открыть её другими программами.
+The user writes the decrypted database to a plain SQLite file to open it with other programs.
 
-**Why this priority**: Нужен реже, чем запросы, но это единственный путь к истории для чужих инструментов.
+**Why this priority**: It is needed less often than queries, but it is the only way to the history for third-party tools.
 
-**Independent Test**: `viberdb decrypt -o history.db`, затем `sqlite3 history.db "pragma integrity_check"`.
+**Independent Test**: `viberdb decrypt -o history.db`, then `sqlite3 history.db "pragma integrity_check"`.
 
 **Acceptance Scenarios**:
 
-1. **Given** доступный профиль, **When** пользователь запускает `decrypt -o ФАЙЛ`, **Then** viberdb пишет файл SQLite, доступный только владельцу, с полной историей на момент запуска.
-2. **Given** `ФАЙЛ` внутри профиля Viber, **When** пользователь запускает `decrypt -o ФАЙЛ`, **Then** viberdb отказывается и ничего не пишет.
-3. **Given** существующий `ФАЙЛ`, который не является базой SQLite, **When** пользователь запускает `decrypt -o ФАЙЛ` без `--force`, **Then** viberdb отказывается и файл не меняется.
+1. **Given** an available profile, **When** the user runs `decrypt -o FILE`, **Then** viberdb writes an SQLite file, accessible only to the owner, with the full history at the moment of the run.
+2. **Given** `FILE` inside the Viber profile, **When** the user runs `decrypt -o FILE`, **Then** viberdb refuses and writes nothing.
+3. **Given** an existing `FILE` that is not an SQLite database, **When** the user runs `decrypt -o FILE` without `--force`, **Then** viberdb refuses and the file does not change.
 
 ---
 
 ### Edge Cases
 
-- Запрос `sql`, который пытается писать (`INSERT`, `VACUUM INTO`, `ATTACH`, `PRAGMA x=...`): отказ с кодом 1, ни один файл не создан и не изменён.
-- Viber пишет в базу или журнал WAL во время чтения: viberdb читает заново, до 5 попыток; если не вышло, отвечает по последнему согласованному кэшу и предупреждает в stderr, что данные могут отставать (без кэша - ошибка).
-- Журнал WAL содержит незавершённую транзакцию: её изменения не видны.
-- Журнал WAL содержит кадры прошлого поколения (после checkpoint Viber): они не применяются.
-- Журнала WAL нет или он пуст: используется только файл базы.
-- Последняя транзакция в журнале WAL уменьшила базу: лишние страницы отбрасываются.
-- Формат шифрования не распознан (другой алгоритм, резерв страницы меньше 12 байт): viberdb сообщает об этом и не выводит данных.
-- Файл базы обрезан или повреждён: viberdb сообщает, на какой странице ошибка.
-- Размер страницы не 4096 (допустимые размеры SQLite от 512 до 65536): расшифровка работает.
-- В профиле несколько аккаунтов: работает выбор `--account`.
+- A `sql` query that tries to write (`INSERT`, `VACUUM INTO`, `ATTACH`, `PRAGMA x=...`): refused with exit code 1, no file is created or changed.
+- Viber writes to the database or the WAL journal during the read: viberdb reads again, up to 5 attempts; if this fails, it answers from the last consistent cache and warns in stderr that the data may lag behind (without a cache - an error).
+- The WAL journal has an unfinished transaction: its changes are not visible.
+- The WAL journal has frames of a past generation (after a Viber checkpoint): they are not applied.
+- There is no WAL journal or it is empty: only the database file is used.
+- The last transaction in the WAL journal made the database smaller: the extra pages are dropped.
+- The encryption format is not recognized (another algorithm, a page reserve smaller than 12 bytes): viberdb reports this and prints no data.
+- The database file is truncated or damaged: viberdb reports on which page the error is.
+- The page size is not 4096 (the valid SQLite sizes are from 512 to 65536): decryption works.
+- The profile has several accounts: the `--account` choice works.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: viberdb MUST расшифровывать базу аккаунта без установленного Viber, его библиотек и других программ.
-- **FR-002**: viberdb MUST читать файлы профиля только на чтение и не брать на них блокировок.
-- **FR-003**: viberdb MUST перебирать ключи в порядке: `--key`, схема `machine-id`, схема `username`; ключ подходит, если первая страница после расшифровки начинается с заголовка SQLite.
-- **FR-004**: viberdb MUST применять из журнала WAL только кадры завершённых транзакций текущего поколения журнала, с проверкой контрольных сумм.
-- **FR-005**: viberdb MUST получать согласованное состояние: если размер или время изменения базы или журнала WAL изменились во время чтения, чтение повторяется.
-- **FR-006**: viberdb MUST хранить расшифрованную копию базы аккаунта в личном кэше (каталог только для владельца) и перед каждой командой, которая читает историю аккаунта (все читающие команды, общее правило - 002 FR-003, 011 FR-002; а также `decrypt`, `backup` и `watch`), приводить её к состоянию живой базы.
-- **FR-007**: `decrypt -o` MUST записывать расшифрованную базу в файл с правами только для владельца, с проверками места и существующего файла (сценарии User Story 3).
-- **FR-008**: viberdb MUST завершаться с кодом 1 и понятным сообщением, если формат шифрования не распознан.
-- **FR-009**: viberdb MUST NOT выводить ключ в stdout, stderr и сообщения об ошибках.
-- **FR-010**: Команды `get-viber`, `build-helper`, параметр `--viber-dir`, переменная `VIBER_DIR` и программа `viberdb-unsee` MUST быть удалены.
-- **FR-011**: `uninstall` MUST удалять кэш viberdb вместе с расшифрованными копиями.
-- **FR-012**: `info` MUST показывать профиль, аккаунты, схему ключа, число событий и время последнего события без сведений об установке Viber.
-- **FR-013**: Сверка кэша с живой базой MUST расшифровывать и переписывать только изменившиеся страницы: страницы базы с другим nonce и страницы из журнала WAL.
-- **FR-014**: Если кэша нет или он повреждён, viberdb MUST создавать его заново из живой базы; прерванная сверка MUST NOT оставлять кэш в несогласованном состоянии.
-- **FR-015**: `--refresh` MUST пересоздавать кэш аккаунта с нуля; параметр `--max-age` и переменная `VIBERDB_MAX_AGE` MUST быть удалены.
-- **FR-016**: Команда `sql` MUST остаться: она выполняет произвольный запрос к кэшу аккаунта и полезна агентам.
-- **FR-017**: `sql` MUST выполнять только чтение: запрос не меняет кэш и временные таблицы, не подключает другие базы (`ATTACH`), не пишет файлы (`VACUUM INTO`), не меняет настройки соединения (`PRAGMA` с присваиванием) и не загружает расширения; такой запрос завершается ошибкой с кодом 1 и сообщением, что `sql` только читает.
-- **FR-018**: `config.db` и другие незашифрованные файлы профиля, которые читает viberdb, MUST читаться так же, как живая база (FR-002): без блокировок SQLite и без записи, в том числе без создания рядом с ними файлов журнала и `-shm`, - как байты или через неизменяемый снимок (конституция, I).
+- **FR-001**: viberdb MUST decrypt the account database without an installed Viber, its libraries or other programs.
+- **FR-002**: viberdb MUST open the profile files read-only and MUST NOT take locks on them.
+- **FR-003**: viberdb MUST try the keys in this order: `--key`, the `machine-id` scheme, the `username` scheme; a key fits if the first page after decryption starts with the SQLite header.
+- **FR-004**: viberdb MUST apply from the WAL journal only the frames of finished transactions of the current journal generation, with checksum checks.
+- **FR-005**: viberdb MUST get a consistent state: if the size or the modification time of the database or the WAL journal changed during the read, the read is repeated.
+- **FR-006**: viberdb MUST keep a decrypted copy of the account database in a private cache (a directory for the owner only) and, before each command that reads the account history (all reading commands, the general rule - 002 FR-003, 011 FR-002; and also `decrypt`, `backup` and `watch`), bring it to the state of the live database.
+- **FR-007**: `decrypt -o` MUST write the decrypted database to a file with owner-only permissions, with checks of free space and of an existing file (scenarios of User Story 3).
+- **FR-008**: viberdb MUST exit with exit code 1 and a clear message if the encryption format is not recognized.
+- **FR-009**: viberdb MUST NOT print the key to stdout, stderr or error messages.
+- **FR-010**: The commands `get-viber`, `build-helper`, the option `--viber-dir`, the variable `VIBER_DIR` and the program `viberdb-unsee` MUST be removed.
+- **FR-011**: `uninstall` MUST remove the viberdb cache together with the decrypted copies.
+- **FR-012**: `info` MUST show the profile, the accounts, the key scheme, the number of events and the time of the last event, without information about the Viber installation.
+- **FR-013**: Syncing the cache with the live database MUST decrypt and rewrite only the changed pages: database pages with another nonce and pages from the WAL journal.
+- **FR-014**: If there is no cache or it is damaged, viberdb MUST create it again from the live database; an interrupted sync MUST NOT leave the cache in an inconsistent state.
+- **FR-015**: `--refresh` MUST recreate the account cache from scratch; the option `--max-age` and the variable `VIBERDB_MAX_AGE` MUST be removed.
+- **FR-016**: The `sql` command MUST stay: it runs an arbitrary query against the account cache and is useful for agents.
+- **FR-017**: `sql` MUST only read: the query does not change the cache or temporary tables, does not attach other databases (`ATTACH`), does not write files (`VACUUM INTO`), does not change connection settings (`PRAGMA` with assignment) and does not load extensions; such a query ends with an error with exit code 1 and a message that `sql` only reads.
+- **FR-018**: `config.db` and other unencrypted profile files that viberdb reads MUST be read the same way as the live database (FR-002): without SQLite locks and without writes, including no journal and `-shm` files created next to them - as bytes or through an immutable snapshot (constitution, I).
 
 ### Key Entities
 
-- **База аккаунта**: файл `viber.db`, последовательность зашифрованных страниц одного размера; размер страницы и резерв открыты в заголовке.
-- **Журнал WAL**: файл `viber.db-wal`; кадры с номером страницы и зашифрованной страницей, сгруппированные в транзакции.
-- **Страница**: блок базы; содержит зашифрованные данные и открытый nonce в резерве.
-- **Ключ**: секрет аккаунта; выводится по схеме из идентификатора машины и времени создания аккаунта или задаётся пользователем.
-- **Кэш**: расшифрованная копия базы аккаунта в личном каталоге viberdb; источник данных для всех запросов; приводится к состоянию живой базы перед запросом.
+- **Account database**: the file `viber.db`, a sequence of encrypted pages of one size; the page size and the reserve are open in the header.
+- **WAL journal**: the file `viber.db-wal`; frames with a page number and an encrypted page, grouped into transactions.
+- **Page**: a block of the database; holds encrypted data and an open nonce in the reserve.
+- **Key**: the account secret; derived by a scheme from the machine id and the account creation time, or set by the user.
+- **Cache**: a decrypted copy of the account database in the private viberdb directory; the data source for all queries; brought to the state of the live database before a query.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: На машине без Viber все команды запросов работают с профилями Viber Desktop 27.x и 29.x на Linux, macOS и Windows.
-- **SC-002**: Для каждой проверяемой базы расшифровка совпадает с расшифровкой драйвером Viber: `integrity_check` = ok, одинаковые таблицы и число строк в каждой таблице.
-- **SC-003**: `viberdb chats` на базе 100 МБ с журналом WAL завершается за 1 с в 95% запусков на рабочем компьютере владельца.
-- **SC-004**: После одного нового сообщения в живой базе сверка кэша переписывает не больше 1% страниц базы.
-- **SC-005**: 100 запусков `viberdb messages` подряд во время активной переписки завершаются без ошибок, а Viber - без ошибок и потери сообщений.
-- **SC-006**: Команда запроса при актуальном кэше на базе 100 МБ завершается за 0,2 с в 95% запусков.
+- **SC-001**: On a machine without Viber, all query commands work with Viber Desktop 27.x and 29.x profiles on Linux, macOS and Windows.
+- **SC-002**: For each checked database, the decryption matches the decryption by the Viber driver: `integrity_check` = ok, the same tables and the same row count in each table.
+- **SC-003**: `viberdb chats` on a 100 MB database with a WAL journal finishes in 1 s in 95% of runs on the owner's work machine.
+- **SC-004**: After one new message in the live database, the cache sync rewrites no more than 1% of the database pages.
+- **SC-005**: 100 runs of `viberdb messages` in a row during an active chat finish without errors, and Viber runs without errors and without lost messages.
+- **SC-006**: A query command with an up-to-date cache on a 100 MB database finishes in 0.2 s in 95% of runs.
 
 ## Assumptions
 
-- Viber Desktop шифрует базу SQLite SEE: AES-128-OFB, вектор = номер страницы (4 байта, little-endian) + 12 байт nonce из резерва страницы, без MAC; на первой странице открыты байты 16-23 (исследование `06-see-lab`, проверено на 27.3 и 29.7, Linux; `06-see-lab` считал открытыми 16-27, статический разбор кодека 2026-12-23 это поправил).
-- Ключ AES - первые 16 байт значения `PRAGMA hexkey`, которое Viber выводит по схеме `machine-id`; для схемы `username` - байты пароля после префикса `aes128:`, повторённые до 16.
-- Базы Viber на macOS и Windows зашифрованы так же: проверено 2026-12-22 (Mac mini, macOS 15.7.5, Viber 29.9.2; Windows 11, Viber 29.9.2) - страница 4096, резерв 12, ключ - первые 16 байт hexkey схемы `machine-id`; расшифровка с журналом WAL совпала с расшифровкой драйвером Viber по всем таблицам. Функция готова, только когда расшифровка работает на всех трёх платформах.
-- Шифрование не зависит от версии схемы базы аккаунта: 69 у Viber 27.x, 83 у 29.7 (Linux), 85 у 29.9.2 (Windows; те же таблицы, что в 83) - проверено на живых профилях 2026-12-23; таблицы схем описывает функция 014.
-- `config.db` и `data.db` профиля не зашифрованы; читаются по FR-018.
-- Формат журнала WAL - стандартный формат SQLite; заголовки кадров не шифруются.
-- Слежение поверх кэша (`watch`, `events`, журнал удалений) - функция 013; резервные копии - функция 002.
+- Viber Desktop encrypts the SQLite database with SEE: AES-128-OFB, IV = page number (4 bytes, little-endian) + 12 bytes of nonce from the page reserve, no MAC; on the first page, bytes 16-23 are open (research `06-see-lab`, checked on 27.3 and 29.7, Linux; `06-see-lab` considered bytes 16-27 open, the static analysis of the codec on 2026-12-23 corrected this).
+- The AES key is the first 16 bytes of the `PRAGMA hexkey` value that Viber derives by the `machine-id` scheme; for the `username` scheme - the password bytes after the `aes128:` prefix, repeated up to 16.
+- The Viber databases on macOS and Windows are encrypted the same way: checked 2026-12-22 (Mac mini, macOS 15.7.5, Viber 29.9.2; Windows 11, Viber 29.9.2) - page 4096, reserve 12, the key is the first 16 bytes of the hexkey of the `machine-id` scheme; decryption with the WAL journal matched the decryption by the Viber driver on all tables. The feature is ready only when decryption works on all three platforms.
+- Encryption does not depend on the schema version of the account database: 69 in Viber 27.x, 83 in 29.7 (Linux), 85 in 29.9.2 (Windows; the same tables as in 83) - checked on live profiles 2026-12-23; the schema tables are described by feature 014.
+- The profile's `config.db` and `data.db` are not encrypted; they are read by FR-018.
+- The WAL journal format is the standard SQLite format; the frame headers are not encrypted.
+- Watching on top of the cache (`watch`, `events`, the deletion log) is feature 013; backups are feature 002.
