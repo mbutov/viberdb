@@ -22,7 +22,6 @@ use serde_json::Value;
 
 use crate::error::Result;
 use crate::journal::Gone;
-use crate::live;
 use crate::see::Layout;
 
 /// Code of a message deleted for everyone.
@@ -120,7 +119,7 @@ pub fn candidates(
     let mut buf = vec![0u8; layout.page_size];
     let mut old_page = |pgno: u32, out: &mut BTreeSet<i64>| -> io::Result<()> {
         if pgno >= 1 && pgno <= old_pages {
-            live::read_at(old, &mut buf, u64::from(pgno - 1) * layout.page_size as u64)?;
+            crate::fileio::read_at(old, &mut buf, u64::from(pgno - 1) * layout.page_size as u64)?;
             leaf_rowids(&buf, pgno, usable, out);
         }
         Ok(())
@@ -139,7 +138,7 @@ pub fn candidates(
             Some(p) => Ok(p.to_vec()),
             // unchanged: as in the old cache; a page past its end that did not change has no data
             None if pgno <= old_pages => {
-                live::read_at(old, &mut new_page, u64::from(pgno - 1) * layout.page_size as u64)?;
+                crate::fileio::read_at(old, &mut new_page, u64::from(pgno - 1) * layout.page_size as u64)?;
                 Ok(new_page.clone())
             }
             None => Ok(vec![0u8; layout.page_size]),
@@ -397,7 +396,8 @@ fn community_oldest(con: &Connection, schema: &Schema, chat: i64) -> Result<Opti
     let members: i64 =
         con.query_row("select count(*) from ChatRelation where ChatID = ?1", [chat], |r| r.get(0)).unwrap_or(0);
     // as `chats` tells a group: the flag, a name, or more than two members
-    let group = info.is_some_and(|(name, flags)| flags & 4 != 0 || !crate::db::clean(&name).is_empty()) || members > 2;
+    let group =
+        info.is_some_and(|(name, flags)| flags & 4 != 0 || !crate::json::clean(&name).is_empty()) || members > 2;
     if !group {
         return Ok(None);
     }

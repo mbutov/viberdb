@@ -271,7 +271,7 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     e.history = format!("{}/{name}", p.acc.id);
     e.generation = generation;
     e.history_size = size_of(&target);
-    e.history_md5 = crate::data::md5_file(&target).unwrap_or_default();
+    e.history_md5 = crate::hash::md5_file(&target).unwrap_or_default();
     e.history_format = history::FORMAT;
     e.fingerprint = fingerprint.to_string();
     e.state = p.d.report.synced.clone();
@@ -301,7 +301,7 @@ fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut 
         from: Some(schema),
         path: format!("{}/unsupported/{name}", p.acc.id),
         size,
-        md5: crate::data::md5_file(&target).unwrap_or_default(),
+        md5: crate::hash::md5_file(&target).unwrap_or_default(),
         fingerprint: fingerprint.to_string(),
         ..Kept::default()
     });
@@ -467,7 +467,7 @@ fn account_info(a: &AccountEntry) -> Value {
 
 /// A summary record of `backup` as a line of text.
 pub fn row_text(r: &Map<String, Value>) -> String {
-    let f = |k: &str| crate::out::plain(r.get(k).unwrap_or(&Value::Null));
+    let f = |k: &str| crate::json::plain(r.get(k).unwrap_or(&Value::Null));
     if r.contains_key("problems") {
         return format!(
             "{}: {} files, {} problems, {} removed, {} restored",

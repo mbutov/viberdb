@@ -11,7 +11,7 @@ use super::manifest::{AccountEntry, FileEntry};
 use crate::data::{Attachments, Data, Message, Query, field, file_size, has_file, message_key};
 use crate::db;
 use crate::error::{IoContext, Result};
-use crate::out::truthy;
+use crate::json::truthy;
 use crate::paths::{self, extension, show};
 use crate::profile::{Account, Profile};
 
@@ -196,5 +196,5 @@ pub(super) fn copy_file(from: &Path, to: &Path) -> Result<(u64, String)> {
     }
     tmp.as_file().sync_all().at(tmp.path())?;
     crate::cache::persist(tmp.into_temp_path(), to)?;
-    Ok((size, crate::keys::hex(&h.finalize())))
+    Ok((size, crate::hash::hex(&h.finalize())))
 }

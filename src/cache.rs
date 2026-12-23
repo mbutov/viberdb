@@ -353,7 +353,7 @@ fn usable(cache: &Cache, meta: &Meta, src: &Source<'_>) -> bool {
         return false;
     }
     let mut head = [0u8; 28];
-    let read = File::open(&cache.db).and_then(|f| live::read_at(&f, &mut head, 0));
+    let read = File::open(&cache.db).and_then(|f| crate::fileio::read_at(&f, &mut head, 0));
     read.is_ok()
         && &head[..16] == SQLITE_MAGIC
         && Layout::from_header(&head).ok() == Some(meta.layout())
@@ -464,7 +464,7 @@ fn write_changes(
     }
     file.set_len(u64::from(plan.pages) * ps).at(&cache.db)?;
     let mut head = [0u8; 100];
-    live::read_at(&file, &mut head, 0).at(&cache.db)?;
+    crate::fileio::read_at(&file, &mut head, 0).at(&cache.db)?;
     patch_header(&mut head, counter, plan.pages);
     write_at(&file, &head, 0).at(&cache.db)?;
     file.sync_all().at(&cache.db)?;
@@ -486,7 +486,7 @@ fn patch_header(page1: &mut [u8], counter: u32, pages: u32) {
 
 fn read_counter(file: &File) -> io::Result<u32> {
     let mut b = [0u8; 4];
-    live::read_at(file, &mut b, 24)?;
+    crate::fileio::read_at(file, &mut b, 24)?;
     Ok(u32::from_be_bytes(b))
 }
 
@@ -641,7 +641,7 @@ pub fn fingerprint_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let file = File::open(path).at(path)?;
     let mut head = [0u8; 100];
-    live::read_at(&file, &mut head, 0).at(path)?;
+    crate::fileio::read_at(&file, &mut head, 0).at(path)?;
     let layout =
         Layout::from_header(&head).map_err(|e| crate::error::Error::Msg(format!("{}: {e}", path.display())))?;
     let pages = u32::try_from(file.metadata().at(path)?.len() / layout.page_size as u64).unwrap_or(u32::MAX);
@@ -651,7 +651,7 @@ pub fn fingerprint_file(path: &Path) -> Result<String> {
     for nonce in live::read_nonces(&file, layout, pages).at(path)? {
         h.update(nonce);
     }
-    Ok(crate::keys::hex(&h.finalize()))
+    Ok(crate::hash::hex(&h.finalize()))
 }
 
 /// `.viberdb-*.part` files in `dir` older than OLD_PART: copies of `decrypt -o` that were killed.

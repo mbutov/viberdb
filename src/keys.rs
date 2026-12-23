@@ -10,7 +10,8 @@ use sha2::Sha256;
 
 const SALT: &[u8] = b"0987654321";
 
-pub fn hex(bytes: &[u8]) -> String {
+/// Lowercase hex, as hash::hex: this file stays self-contained, the tests include it by its path.
+fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 

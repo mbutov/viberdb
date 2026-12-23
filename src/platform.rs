@@ -2,13 +2,10 @@
 //! id comes from, the names of release files.
 #![allow(unsafe_code, reason = "the host name, free space and a closed stdout come from the C library")]
 
-#[cfg(windows)]
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-use crate::paths::home;
 
 /// The platform part of release file names: viberdb-<target>.
 pub const TARGET: Option<&str> = if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
@@ -51,6 +48,12 @@ pub use os::MACHINE_ID_SOURCE;
 #[cfg(windows)]
 fn env_dir(name: &str, fallback: &str) -> PathBuf {
     env::var_os(name).filter(|v| !v.is_empty()).map_or_else(|| home().join(fallback), PathBuf::from)
+}
+
+/// The home directory of the user ($HOME, on Windows %USERPROFILE%); / when it is not set.
+pub fn home() -> PathBuf {
+    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    env::var_os(var).filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 /// The Viber profile of the current user.

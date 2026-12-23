@@ -6,8 +6,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::error::{IoContext, Result};
-use crate::paths::home;
 use crate::platform;
+use crate::platform::home;
 
 /// The short documentation for agents.
 pub const LLMS: &str = include_str!("../llms.txt");

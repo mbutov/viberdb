@@ -212,7 +212,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keys::hex;
+    use crate::hash::hex;
     use sha2::{Digest, Sha256};
 
     fn layout(page_size: usize) -> Layout {

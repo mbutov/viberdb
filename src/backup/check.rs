@@ -32,7 +32,7 @@ fn file_problem(path: &Path, size: u64, md5: &str) -> Option<&'static str> {
         Err(_) => Some("missing"),
         Ok(m) if !m.is_file() => Some("missing"),
         Ok(m) if m.len() != size => Some("size differs from the manifest"),
-        Ok(_) if crate::data::md5_file(path).as_deref() != Some(md5) => Some("md5 differs from the manifest"),
+        Ok(_) if crate::hash::md5_file(path).as_deref() != Some(md5) => Some("md5 differs from the manifest"),
         Ok(_) => None,
     }
 }

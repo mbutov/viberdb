@@ -100,7 +100,7 @@ pub fn json(v: ValueRef<'_>) -> Value {
         ValueRef::Integer(i) => Value::from(i),
         ValueRef::Real(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
         ValueRef::Text(t) => Value::from(String::from_utf8_lossy(t).into_owned()),
-        ValueRef::Blob(b) => Value::from(crate::keys::hex(b)),
+        ValueRef::Blob(b) => Value::from(crate::hash::hex(b)),
     }
 }
 
@@ -137,15 +137,6 @@ pub fn text(v: ValueRef<'_>) -> String {
         Value::String(s) => s,
         other => other.to_string(),
     }
-}
-
-/// Viber wraps names in bidi isolation marks; drop them and surrounding spaces.
-pub fn clean(s: &str) -> String {
-    s.chars()
-        .filter(|c| !matches!(c, '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}'))
-        .collect::<String>()
-        .trim()
-        .to_string()
 }
 
 #[cfg(test)]
@@ -205,10 +196,5 @@ mod tests {
             .unwrap();
         assert!(open_profile_file(&path).is_err());
         assert!(open_profile_file(&d.path().join("none.db")).is_err());
-    }
-
-    #[test]
-    fn clean_drops_bidi_marks() {
-        assert_eq!(clean(" \u{2068}Alice\u{2069}\u{200e} "), "Alice");
     }
 }

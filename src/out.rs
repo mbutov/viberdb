@@ -5,6 +5,8 @@ use std::io::{self, BufWriter, Write};
 use clap::ValueEnum;
 use serde_json::{Map, Value};
 
+use crate::json::plain;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     Text,
@@ -20,28 +22,6 @@ pub fn json_line(v: &Value) -> String {
 /// Indented JSON for a single object (`info --format json`).
 pub fn json_pretty(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
-}
-
-/// A value as text: strings as they are, null empty, lists joined with ", ", objects as JSON.
-pub fn plain(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(a) => a.iter().map(plain).collect::<Vec<_>>().join(", "),
-        other => other.to_string(),
-    }
-}
-
-/// Whether a value counts as given: null, false, 0, "" and empty containers do not.
-pub fn truthy(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(m) => !m.is_empty(),
-    }
 }
 
 /// One TSV row; a field with a tab, a quote or a line break is quoted, quotes doubled (as CSV does).
@@ -153,12 +133,5 @@ mod tests {
             String::from_utf8(shared.borrow().clone()).unwrap(),
             "event\ttext\tdeleted_for\nmessage\thi\t\ndeleted\t\tme\n"
         );
-    }
-
-    #[test]
-    fn plain_text() {
-        assert_eq!(plain(&json!(true)), "true");
-        assert_eq!(plain(&json!(null)), "");
-        assert_eq!(plain(&json!(["a", 1])), "a, 1");
     }
 }

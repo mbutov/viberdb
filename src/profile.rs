@@ -10,8 +10,10 @@ use serde_json::{Map, Value, json};
 
 use crate::db;
 use crate::error::{Result, fail};
-use crate::paths::{abspath, expand_user, home, show};
+use crate::json::{clean, truthy};
+use crate::paths::{abspath, expand_user, show};
 use crate::platform;
+use crate::platform::home;
 
 #[derive(Clone, Debug)]
 pub struct Account {
@@ -85,9 +87,9 @@ impl Profile {
             let dir = self.path.join(&id);
             let db_path = dir.join("viber.db");
             out.push(Account {
-                nick: db::clean(&db::text(r.get_ref(1)?)),
+                nick: clean(&db::text(r.get_ref(1)?)),
                 timestamp: db::json(r.get_ref(2)?),
-                default: is_true(&db::json(r.get_ref(3)?)),
+                default: truthy(&db::json(r.get_ref(3)?)),
                 has_db: db_path.is_file(),
                 db: db_path,
                 dir,
@@ -198,16 +200,6 @@ pub fn xdg_documents(config: &Path, home: &Path) -> Option<PathBuf> {
         None => return None, // relative paths are not allowed by the spec
     };
     (path != home).then_some(path) // "$HOME/" means the documents folder is disabled
-}
-
-fn is_true(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
-        Value::String(s) => !s.is_empty(),
-        _ => true,
-    }
 }
 
 /// The login name of a uid, None when the uid has no passwd entry.

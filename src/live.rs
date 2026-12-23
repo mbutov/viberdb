@@ -11,6 +11,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 
 use crate::error::{Error, IoContext, Result, fail};
+use crate::fileio::read_at;
 use crate::paths::show;
 use crate::see::{Layout, NONCE_LEN, Nonce};
 use crate::wal::Wal;
@@ -194,32 +195,6 @@ pub fn read_nonces(file: &File, layout: Layout, pages: u32) -> io::Result<Vec<No
         }
     }
     Ok(out)
-}
-
-/// Reads exactly `buf.len()` bytes at `offset`, without moving a shared file position.
-pub fn read_at(file: &File, buf: &mut [u8], offset: u64) -> io::Result<()> {
-    let mut done = 0;
-    while done < buf.len() {
-        match read_at_most(file, &mut buf[done..], offset + done as u64)? {
-            0 => return Err(io::Error::from(io::ErrorKind::UnexpectedEof)),
-            n => done += n,
-        }
-    }
-    Ok(())
-}
-
-/// One positioned read at `offset`; 0 at the end of the file.
-pub fn read_at_most(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::FileExt;
-        file.read_at(buf, offset)
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::FileExt;
-        file.seek_read(buf, offset)
-    }
 }
 
 /// What a consistent read gave, with the state of the files it saw.
