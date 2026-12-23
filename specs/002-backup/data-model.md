@@ -1,98 +1,98 @@
-# Data Model: Резервная копия истории
+# Data Model: History backup
 
-## Каталог копии (BackupDir)
+## Backup directory (BackupDir)
 
-- Путь `DIR`: существует до запуска; не внутри профиля Viber (и с `--force`).
-- Признак каталога копии - файл `viberdb-backup.json`. Пустой каталог (или только
-  `.viberdb-backup.lock`) становится каталогом копии; непустой чужой - только с `--force`, чужие файлы
-  не трогаются.
-- Права: `DIR` и подкаталоги 0700, файлы 0600 (Unix); на Windows - ACL пользователя по умолчанию.
-- Блокировка: `.viberdb-backup.lock` - один запуск `backup` (и `--check`) за раз.
-- Раскладка - research R1.
+- Path `DIR`: exists before the run; not inside the Viber profile (also with `--force`).
+- The backup directory marker is the file `viberdb-backup.json`. An empty directory (or one with only
+  `.viberdb-backup.lock`) becomes a backup directory; a foreign non-empty one - only with `--force`, foreign
+  files are not touched.
+- Modes: `DIR` and subdirectories 0700, files 0600 (Unix); on Windows - the default user ACL.
+- Lock: `.viberdb-backup.lock` - one run of `backup` (and `--check`) at a time.
+- Layout - research R1.
 
-## Опись (Manifest, `viberdb-backup.json`)
+## Manifest (Manifest, `viberdb-backup.json`)
 
-Объект JSON, пишется целиком через временный файл и переименование (момент фиксации запуска).
+A JSON object, written whole through a temporary file and a rename (the commit point of the run).
 
-| Поле | Смысл |
+| Field | Meaning |
 | --- | --- |
-| `format` | версия формата описи (1) |
-| `viberdb` | версия viberdb, которая последней обновила копию |
-| `created`, `updated` | местное время создания копии и последнего изменения |
-| `machine`, `platform` | имя машины и платформа последнего изменения (`linux-x86_64`, ...) |
-| `accounts` | список аккаунтов (ниже) |
+| `format` | manifest format version (1) |
+| `viberdb` | the viberdb version that last updated the backup |
+| `created`, `updated` | local time of the backup creation and of the last change |
+| `machine`, `platform` | machine name and platform of the last change (`linux-x86_64`, ...) |
+| `accounts` | list of accounts (below) |
 
-Аккаунт (`accounts[]`):
+Account (`accounts[]`):
 
-| Поле | Смысл |
+| Field | Meaning |
 | --- | --- |
-| `id`, `nick`, `default` | телефон, имя, аккаунт по умолчанию (из `config.db`) |
-| `in_profile` | аккаунт был в профиле при последнем изменении (FR-027) |
-| `history`, `generation` | путь истории относительно `DIR` и номер поколения |
-| `history_size`, `history_md5` | для `--check` |
-| `history_format` | версия правил построения истории viberdb (перестройка при смене) |
-| `fingerprint` | отпечаток профиля (research R3) |
-| `state` | местное время состояния профиля, из которого построена история |
-| `viber_version`, `schema_version` | `Settings.ViberVersion` и схема истории (`Versions`) |
-| `profile_schema_version` | схема базы профиля при последнем изменении |
-| `key_scheme` | `machine-id`, `username`, `explicit` (сам ключ и идентификатор машины не пишутся) |
-| `messages`, `deleted` | сообщений в истории, из них с пометкой "удалено в Viber" |
-| `schema_changes[]` | переводы схемы: `time`, `from`, `to`, `previous` (путь), `size`, `md5` |
-| `unsupported[]` | сохранённые истории неизвестной схемы: `time`, `schema`, `path`, `size`, `md5`, `fingerprint` |
-| `files[]` | файлы копии (ниже), в порядке добавления |
+| `id`, `nick`, `default` | phone, name, default account (from `config.db`) |
+| `in_profile` | the account was in the profile at the last change (FR-027) |
+| `history`, `generation` | history path relative to `DIR` and the generation number |
+| `history_size`, `history_md5` | for `--check` |
+| `history_format` | version of the viberdb history build rules (rebuild when it changes) |
+| `fingerprint` | profile fingerprint (research R3) |
+| `state` | local time of the profile state the history is built from |
+| `viber_version`, `schema_version` | `Settings.ViberVersion` and the history schema (`Versions`) |
+| `profile_schema_version` | schema of the profile database at the last change |
+| `key_scheme` | `machine-id`, `username`, `explicit` (the key itself and the machine id are not written) |
+| `messages`, `deleted` | messages in the history, of them with the "deleted in Viber" mark |
+| `schema_changes[]` | schema migrations: `time`, `from`, `to`, `previous` (path), `size`, `md5` |
+| `unsupported[]` | saved histories with an unknown schema: `time`, `schema`, `path`, `size`, `md5`, `fingerprint` |
+| `files[]` | backup files (below), in the order they were added |
 
-Файл (`files[]`):
+File (`files[]`):
 
-| Поле | Смысл |
+| Field | Meaning |
 | --- | --- |
-| `path` | путь относительно `DIR` |
+| `path` | path relative to `DIR` |
 | `kind` | `file`, `thumbnail`, `avatar` |
-| `key` | ключ: сообщения (`Token` или `c<ChatID>-<TimeStamp>`), у аватара `contact-<id>`/`chat-<id>` |
-| `token` | токен сообщения (у файлов сообщений) |
-| `name` | исходное имя (`fileInfo.FileName`, у миниатюры и аватара - имя файла источника) |
-| `size`, `md5` | размер и MD5 копии |
-| `source`, `source_size`, `source_mtime` | путь на машине, его размер и время изменения (нс) при копировании |
-| `added` | местное время добавления |
+| `key` | key: of a message (`Token` or `c<ChatID>-<TimeStamp>`), for an avatar `contact-<id>`/`chat-<id>` |
+| `token` | message token (for message files) |
+| `name` | original name (`fileInfo.FileName`; for a thumbnail and an avatar - the source file name) |
+| `size`, `md5` | size and MD5 of the copy |
+| `source`, `source_size`, `source_mtime` | path on the machine, its size and modification time (ns) at copying |
+| `added` | local time when it was added |
 
-Правила: запись файла появляется в описи только после того, как файл записан; файл однажды в описи
-остаётся (FR-006); для аватара самым новым считается последний добавленный (FR-028).
+Rules: a file entry appears in the manifest only after the file is written; a file, once in the manifest,
+stays (FR-006); for an avatar, the last added one is the newest (FR-028).
 
-## История аккаунта (History, `<телефон>/history-<N>.db`)
+## Account history (History, `<phone>/history-<N>.db`)
 
-- Таблицы Viber - как в профиле при последнем изменении, плюс перенесённые строки прежней истории
-  (research R4); триггеров Viber нет.
-- Таблицы viberdb (R5):
+- Viber tables - as in the profile at the last change, plus the carried-over rows of the previous history
+  (research R4); there are no Viber triggers.
+- viberdb tables (R5):
 
-| Таблица | Столбцы | Смысл |
+| Table | Columns | Meaning |
 | --- | --- | --- |
-| `ViberdbDeleted` | `EventID` (ключ), `Token`, `Noticed` (мс UTC), `DeletedFor` (`everyone`, `me`) | пометка "удалено в Viber" |
-| `ViberdbOrigin` | `EventID` (ключ), `Token`, `Schema`, `Profile` (1 - видено в профиле) | исключения происхождения |
-| `ViberdbMembers` | `ChatID`, `ContactID`, `Change` (`joined`, `left`), `Noticed` (мс UTC) | журнал состава |
+| `ViberdbDeleted` | `EventID` (key), `Token`, `Noticed` (ms UTC), `DeletedFor` (`everyone`, `me`) | "deleted in Viber" mark |
+| `ViberdbOrigin` | `EventID` (key), `Token`, `Schema`, `Profile` (1 - seen in the profile) | origin exceptions |
+| `ViberdbMembers` | `ChatID`, `ContactID`, `Change` (`joined`, `left`), `Noticed` (ms UTC) | membership log |
 
-- Состояния истории аккаунта:
+- States of the account history:
 
 ```text
-нет -> первый запуск -> поколение 1
-поколение N -> профиль изменился (отпечаток) -> поколение N+1 (новый файл, затем опись)
-поколение N -> профиль не менялся -> поколение N (ничего не пишется)
-поколение N -> схема профиля новее (известная) -> previous/... + поколение N+1 в новой схеме
-поколение N -> схема профиля неизвестна -> unsupported/... + поколение N, код 1
-поколение N -> аккаунта нет в профиле -> поколение N, in_profile = false
-запуск прерван -> поколение N и опись прежние, новые файлы лишние
+none -> first run -> generation 1
+generation N -> profile changed (fingerprint) -> generation N+1 (new file, then manifest)
+generation N -> profile did not change -> generation N (nothing is written)
+generation N -> profile schema is newer (known) -> previous/... + generation N+1 in the new schema
+generation N -> profile schema is unknown -> unsupported/... + generation N, exit code 1
+generation N -> account is not in the profile -> generation N, in_profile = false
+run interrupted -> generation N and manifest are the previous ones, new files are extra
 ```
 
-## Сообщение копии (запись `--backup`)
+## Backup message (`--backup` record)
 
-- Поля записи `messages`/`search` (001) плюс, только у помеченных: `deleted_in_viber` (местное время
-  обнаружения, вид как у `time`) и `deleted_for` (`everyone`, `me`).
+- The fields of a `messages`/`search` record (001) plus, only on marked ones: `deleted_in_viber` (local
+  detection time, same form as `time`) and `deleted_for` (`everyone`, `me`).
 
-## Сводка (Summary)
+## Summary (Summary)
 
-Одна запись на аккаунт: `account`, `path` (история), `state`, `messages`, `new_messages`, `files`
-(скопировано этим запуском, вместе с миниатюрами и аватарами), `missing_files`, `deleted`, `bytes`
-(записано в `DIR`).
+One record per account: `account`, `path` (history), `state`, `messages`, `new_messages`, `files`
+(copied by this run, together with thumbnails and avatars), `missing_files`, `deleted`, `bytes`
+(written to `DIR`).
 
-## Проверка (CheckReport)
+## Check (CheckReport)
 
-Одна запись на аккаунт: `account`, `files` (в описи), `problems`, `removed`, `restored`; пути проблем -
-в stderr относительно `DIR`.
+One record per account: `account`, `files` (in the manifest), `problems`, `removed`, `restored`; problem
+paths - in stderr, relative to `DIR`.

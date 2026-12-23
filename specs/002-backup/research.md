@@ -1,254 +1,261 @@
-# Research: Резервная копия истории
+# Research: History backup
 
-Решения фазы 0 плана. Владелец поручил реализацию без него (2026-12-23); решения, которые спецификация
-оставляла плану, приняты здесь и помечены "решение реализации".
+Phase 0 decisions of the plan. The owner assigned the implementation to be done without him (2026-12-23); the
+decisions that the specification left to the plan are made here and marked "implementation decision".
 
-## R1. Раскладка каталога копии
+## R1. Backup directory layout
 
 - Decision:
 
   ```text
   DIR/
-  |-- viberdb-backup.json        опись (она же признак каталога копии)
-  |-- README.txt                 описание на английском и русском
-  |-- .viberdb-backup.lock       блокировка запуска (FR-011), без данных
-  `-- <телефон>/
-      |-- history-<N>.db         история аккаунта, N - номер поколения
-      |-- files/<ГГГГ-ММ>/<ГГГГММДД-ЧЧММСС>_<ключ>[_thumb].<расш>
-      |-- avatars/contact-<ContactID>-<n>.<расш>, chat-<ChatID>-<n>.<расш>
-      |-- previous/history-<схема>-<ГГГГММДД-ЧЧММСС>.db    история до перевода схемы (FR-025)
-      `-- unsupported/history-<схема>-<ГГГГММДД-ЧЧММСС>.db профиль неизвестной схемы (FR-026)
+  |-- viberdb-backup.json        manifest (it also marks the directory as a backup directory)
+  |-- README.txt                 backup description in English and Russian
+  |-- .viberdb-backup.lock       run lock (FR-011), no data
+  `-- <phone>/
+      |-- history-<N>.db         account history, N - generation number
+      |-- files/<YYYY-MM>/<YYYYMMDD-HHMMSS>_<key>[_thumb].<ext>
+      |-- avatars/contact-<ContactID>-<n>.<ext>, chat-<ChatID>-<n>.<ext>
+      |-- previous/history-<schema>-<YYYYMMDD-HHMMSS>.db    history before the schema migration (FR-025)
+      `-- unsupported/history-<schema>-<YYYYMMDD-HHMMSS>.db profile with an unknown schema (FR-026)
   ```
 
-  Время в именах - UTC (имя не меняется при смене часового пояса машины, FR-020). Ключ сообщения -
-  `Token`, у сообщения без токена - `c<ChatID>-<TimeStamp>`.
-- Rationale: история и опись должны меняться вместе одной атомарной заменой (FR-009), а опись
-  не может лежать внутри истории: в истории нет данных viberdb, кроме перечня FR-030. Поэтому история
-  пишется в новый файл со следующим номером, а момент фиксации - переименование описи, которая
-  называет этот номер. До фиксации прежние история и опись целы, новые файлы - лишние (их убирает
-  следующий запуск или `--repair`); после фиксации прежнее поколение удаляется. Расширения
-  сохраняются: файлы открываются и без viberdb.
-- Alternatives considered: постоянное имя `history.db` и два переименования подряд - между ними
-  история и опись расходятся (нарушение FR-009); опись таблицей в истории - нарушает FR-030;
-  каталог поколения целиком - пришлось бы копировать файлы сообщений заново.
+  Times in names are UTC (a name does not change when the machine time zone changes, FR-020). The message
+  key is `Token`; for a message without a token it is `c<ChatID>-<TimeStamp>`.
+- Rationale: the history and the manifest must change together in one atomic replacement (FR-009), and the
+  manifest cannot be stored inside the history: the history holds no viberdb data except the list in FR-030.
+  So the history is written to a new file with the next number, and the commit point is the rename of the
+  manifest that names this number. Before the commit, the previous history and manifest are intact, and the
+  new files are extra (the next run or `--repair` removes them); after the commit, the previous generation is
+  deleted. Extensions are kept: the files open without viberdb too.
+- Alternatives considered: a fixed name `history.db` and two renames in a row - between them the history
+  and the manifest disagree (violates FR-009); the manifest as a table in the history - violates FR-030; a
+  whole directory per generation - the message files would have to be copied again.
 
-## R2. История аккаунта: из чего строится
+## R2. Account history: what it is built from
 
-- Decision: новая история = страницы кэша аккаунта (001), скопированные под блокировкой аккаунта
-  (`cache::copy_to`), затем в этой копии: удаляются триггеры Viber, создаются таблицы viberdb и
-  переносятся строки прежней истории (R4). Файл - обычная база SQLite с размером страницы и резервом
-  источника (как `decrypt -o`), режим журнала - обычный (не WAL).
-- Rationale: один путь расшифровки для всех команд; копия кэша - самый быстрый способ получить
-  согласованное состояние профиля. Триггеры Viber удаляются, потому что при переносе строк они
-  меняли бы другие таблицы (например, удаление события чистит спутники); копия - не база Viber, её
-  никто не открывает Viber-ом.
-- Alternatives considered: `VACUUM INTO` (переписывает всю базу без резерва - дольше, а резерв не
-  мешает); слияние в прежний файл на месте (прерывание портит прежнюю копию, нарушение FR-009).
+- Decision: new history = the pages of the account cache (001), copied under the account lock
+  (`cache::copy_to`), then in this copy: the Viber triggers are deleted, the viberdb tables are created, and
+  the rows of the previous history are carried over (R4). The file is a plain SQLite database with the page
+  size and page reserve of the source (like `decrypt -o`); the journal mode is normal (not WAL).
+- Rationale: one decryption path for all commands; a copy of the cache is the fastest way to get a
+  consistent profile state. The Viber triggers are deleted because during the carry-over of rows they would
+  change other tables (for example, deleting an event cleans up its companion rows); the backup is not a
+  Viber database, and nobody opens it with Viber.
+- Alternatives considered: `VACUUM INTO` (rewrites the whole database without the reserve - slower, and the
+  reserve does no harm); merging into the previous file in place (an interruption damages the previous
+  backup, violates FR-009).
 
-## R3. "История не менялась"
+## R3. "The history did not change"
 
-- Decision: отпечаток истории профиля - SHA-256 от nonce всех страниц кэша (12 байт из резерва каждой
-  страницы, их читает и сверка 001), размера страницы и числа страниц. Отпечаток считается под
-  блокировкой аккаунта. Если отпечаток и версия формата истории (`history_format`) совпадают с описью,
-  история не перестраивается (FR-007, SC-002). В опись пишется отпечаток скопированного файла (до
-  его изменений), поэтому гонка со сверкой другого процесса даёт лишнюю перестройку, но не пропуск.
-- Rationale: nonce новый при каждой записи страницы (001, R4), то есть одинаковые nonce - одинаковые
-  данные; чтение 12 байт со страницы - миллисекунды. Пометки, журнал состава и перенос зависят только
-  от прежней истории и профиля, поэтому без изменений профиля их результат тот же.
-- Alternatives considered: счётчик изменений заголовка кэша (сбрасывается при удалении кэша);
-  хэш всего файла (читать 100 МБ на каждый запуск).
+- Decision: the fingerprint of the profile history is SHA-256 of the nonces of all cache pages (12 bytes
+  from the reserve of each page; the 001 check reads them too), the page size and the page count. The
+  fingerprint is computed under the account lock. If the fingerprint and the history format version
+  (`history_format`) match the manifest, the history is not rebuilt (FR-007, SC-002). The manifest gets the
+  fingerprint of the copied file (before its changes), so a race with a check by another process causes an
+  extra rebuild, but not a skip.
+- Rationale: the nonce is new on every page write (001, R4), so equal nonces mean equal data; reading 12
+  bytes per page takes milliseconds. The marks, the membership log and the carry-over depend only on the
+  previous history and the profile, so without profile changes their result is the same.
+- Alternatives considered: the change counter in the cache header (it is reset when the cache is deleted);
+  a hash of the whole file (reading 100 MB on every run).
 
-## R4. Перенос прежней истории (FR-006, FR-022 - FR-024, FR-027, FR-032, FR-033)
+## R4. Carry-over of the previous history (FR-006, FR-022 - FR-024, FR-027, FR-032, FR-033)
 
-- Decision (решение реализации): прежняя история подключается к новой (`ATTACH`) и сравнивается с ней.
-  - Контакты прежней истории сопоставляются контактам профиля по `MID`, иначе по `Number`; без них -
-    по тому же `ContactID`, если и у контакта профиля их нет. Несопоставленные контакты переносятся
-    (контакты, удалённые чисткой сообществ, остаются, FR-033).
-  - Чаты: группы и сообщества - по `ChatInfo.Token`; личные - по сопоставленному собеседнику
-    (единственный участник, кроме владельца, у чата без флага группы); иначе - тот же `ChatID` с тем
-    же видом. Несопоставленные чаты переносятся вместе со своими строками `ChatRelation`.
-  - Сообщения сопоставляются по `Token`, без токена - по чату, времени и направлению (как 012 FR-003).
-    Сообщение есть в профиле - строка профиля остаётся (правки, счётчики - как в профиле). Если в
-    профиле оно стало кодом 72 (удалено у всех), а в прежней истории было с содержимым, строка
-    заменяется прежней с тем же `EventID` профиля и получает пометку `everyone`.
-  - Сообщения, которых в профиле нет, переносятся. Пометку `me` со временем обнаружения получает
-    сообщение, которое копия видела в профиле (нет строки `ViberdbOrigin` с `Profile = 0`, 004
-    FR-023), не раньше самого старого сообщения профиля с временем больше 0 (FR-024) и, в сообществе
-    (`ChatInfo.PGType = 3`), не раньше самого старого оставшегося там события, кроме закреплений
-    (код 15) (FR-033). Пустой по сообщениям профиль - пометок нет. Уже помеченное сообщение сохраняет
-    пометку; заглушка кода 72 без содержимого переносится без новой пометки (терять нечего).
-    Сообщение, которое снова появилось в профиле, теряет пометку `me`.
-  - Реакции: в профиле - как в профиле (FR-032); реакции прежней истории переносятся, только если
-    их сообщение перенесено (его нет в профиле). 27.x - события `Type = 3` с токеном цели в
-    `Messages.Body`; 29.x - строки `Reactions` по `MessageToken`.
-  - Идентификаторы: перенесённая строка сохраняет свой `EventID` (`ContactID`, `ChatID`,
-    `ReactionID`), если он свободен в профиле; иначе получает отрицательный номер (-1, -2, ...).
-    Viber выдаёт положительные номера (AUTOINCREMENT), поэтому отрицательные с ними не столкнутся и
-    не меняются от запуска к запуску. Ссылки (`ChatID`, `ContactID` в сообщениях, реакциях, участниках,
-    журнале) переводятся тем же отображением.
-  - В 27.x переносятся сообщения (`Events.Type = 0` с `Messages`) и их реакции; звонки (`Type = 1`)
-    и спутники (`DownloadFile`, `EventsMetaData` и т.п.) прежней истории не переносятся.
-- Rationale: так копия переживает и обычную жизнь профиля (номера стабильны), и переустановку
-  системы, после которой Viber нумерует контакты, чаты и сообщения заново (FR-024): прежние сообщения
-  остаются в своих чатах со своими авторами. Время 0 у части событий сообществ (наблюдалось, 29.7) не
-  должно сдвигать начало периода к 1970 году, иначе все пропажи стали бы удалениями.
-- Alternatives considered: хранить пропавшие сообщения отдельной таблицей viberdb - тогда `messages`
-  и любая программа SQLite их не видели бы (нарушение FR-022: "строка в таблицах Viber - прежняя").
+- Decision (implementation decision): the previous history is attached to the new one (`ATTACH`) and
+  compared with it.
+  - Contacts of the previous history are matched to profile contacts by `MID`, otherwise by `Number`;
+    without them - by the same `ContactID`, if the profile contact also has neither. Unmatched contacts are
+    carried over (contacts deleted by the community cleanup stay, FR-033).
+  - Chats: groups and communities - by `ChatInfo.Token`; one-to-one chats - by the matched peer (the only
+    member other than the owner, in a chat without the group flag); otherwise - the same `ChatID` with the
+    same kind. Unmatched chats are carried over together with their `ChatRelation` rows.
+  - Messages are matched by `Token`; without a token - by chat, time and direction (as in 012 FR-003). If
+    the message is in the profile, the profile row stays (edits, counters - as in the profile). If in the
+    profile it became code 72 (deleted for everyone), but in the previous history it had content, the row is
+    replaced with the previous one with the same profile `EventID` and gets the mark `everyone`.
+  - Messages that are not in the profile are carried over. The mark `me` with the detection time goes to a
+    message that the backup saw in the profile (no `ViberdbOrigin` row with `Profile = 0`, 004 FR-023), not
+    earlier than the oldest profile message with a time greater than 0 (FR-024) and, in a community
+    (`ChatInfo.PGType = 3`), not earlier than the oldest event left there, except pins (code 15) (FR-033).
+    A profile with no messages - no marks. An already marked message keeps its mark; a code 72 stub without
+    content is carried over without a new mark (nothing to lose). A message that appears in the profile
+    again loses the mark `me`.
+  - Reactions: those in the profile - as in the profile (FR-032); reactions of the previous history are
+    carried over only if their message is carried over (it is not in the profile). 27.x - events
+    `Type = 3` with the target token in `Messages.Body`; 29.x - `Reactions` rows by `MessageToken`.
+  - Identifiers: a carried-over row keeps its `EventID` (`ContactID`, `ChatID`, `ReactionID`) if it is free
+    in the profile; otherwise it gets a negative number (-1, -2, ...). Viber issues positive numbers
+    (AUTOINCREMENT), so negative ones do not collide with them and do not change from run to run. References
+    (`ChatID`, `ContactID` in messages, reactions, members, the log) are translated with the same mapping.
+  - In 27.x, messages (`Events.Type = 0` with `Messages`) and their reactions are carried over; calls
+    (`Type = 1`) and companion rows (`DownloadFile`, `EventsMetaData` and so on) of the previous history are
+    not carried over.
+- Rationale: this way the backup survives both the normal life of the profile (numbers are stable) and a
+  system reinstall, after which Viber numbers contacts, chats and messages anew (FR-024): previous messages
+  stay in their chats with their authors. Time 0 on some community events (observed, 29.7) must not move
+  the start of the period to the year 1970, otherwise every loss would become a deletion.
+- Alternatives considered: store lost messages in a separate viberdb table - then `messages` and any SQLite
+  program would not see them (violates FR-022: "the row in the Viber tables is the previous one").
 
-## R5. Таблицы viberdb в истории (FR-023, FR-029, FR-030)
+## R5. viberdb tables in the history (FR-023, FR-029, FR-030)
 
 - Decision: `ViberdbDeleted(EventID, Token, Noticed, DeletedFor)`, `ViberdbOrigin(EventID, Token,
-  Schema, Profile)`, `ViberdbMembers(ChatID, ContactID, Change, Noticed)`; время - мс от эпохи UTC,
-  как `TimeStamp` Viber. `ViberdbOrigin` хранит только исключения: строки нет - сообщение видено в
-  профиле и пришло в схеме истории как его записал Viber; строка есть - перенесено viberdb из схемы
-  `Schema` (перевод 69 -> 83) или (004) получено только из добавленного источника (`Profile = 0`).
-- Rationale: так происхождение есть у каждого сообщения (FR-030), а таблица не растёт на 100 000 строк
-  без нужды. Описание - `docs/{en,ru}/schema.md`.
+  Schema, Profile)`, `ViberdbMembers(ChatID, ContactID, Change, Noticed)`; time - ms since the epoch UTC,
+  like the Viber `TimeStamp`. `ViberdbOrigin` stores only exceptions: no row - the message was seen in the
+  profile and came in the history schema as Viber wrote it; a row exists - carried over by viberdb from
+  schema `Schema` (migration 69 -> 83) or (004) obtained only from an added source (`Profile = 0`).
+- Rationale: this way every message has an origin (FR-030), and the table does not grow by 100 000 rows for
+  no reason. Description - `docs/{en,ru}/schema.md`.
 
-## R6. Журнал состава групп (FR-029, 008 FR-013 - FR-015)
+## R6. Group membership log (FR-029, 008 FR-013 - FR-015)
 
-- Decision: при перестройке истории для каждого чата, который есть и в прежней истории, и в профиле,
-  список участников прежней истории (`ChatRelation`, после сопоставления контактов) сравнивается со
-  списком профиля; появившиеся - `joined`, пропавшие - `left`, со временем обнаружения. Первая копия и
-  чаты, которых нет в профиле, изменений не дают. `ChatRelation` копии - как в профиле; вышедшие
-  участники остаются в журнале и в `Contact`.
-- Rationale: команда `members` (008) различит текущих и вышедших по журналу без отдельной таблицы
-  "бывших участников".
+- Decision: when the history is rebuilt, for each chat that is both in the previous history and in the
+  profile, the member list of the previous history (`ChatRelation`, after contact matching) is compared with
+  the profile list; new members - `joined`, missing ones - `left`, with the detection time. The first backup
+  and chats that are not in the profile give no changes. The `ChatRelation` of the backup is as in the
+  profile; members who left stay in the log and in `Contact`.
+- Rationale: the `members` command (008) can tell current and former members apart by the log, without a
+  separate table of "former members".
 
-## R7. Файлы сообщений и аватары (FR-005, FR-007, FR-016, FR-020, FR-028)
+## R7. Message files and avatars (FR-005, FR-007, FR-016, FR-020, FR-028)
 
-- Decision: файл сообщения ищется по правилам `attachments` (сохранённый путь, имя в папках загрузок,
-  MD5 и размер среди загрузок), миниатюра - отдельно (`ThumbnailPath`, `<аккаунт>/Thumbnails`).
-  Копируются оба, каждый один раз: ключ в описи - (ключ сообщения, вид `file`/`thumbnail`); при
-  повторном запуске сообщения, у которых файл уже в описи, не ищутся и не читаются. Файл, размер
-  которого не совпадает с `fileInfo.FileSize`, считается недокачанным. MD5 считается при
-  копировании и пишется в опись; MD5 из сообщения (`FileHash`) не обязателен к совпадению (не
-  проверено на живых данных, что он равен MD5 сохранённого файла для всех видов).
-  Аватары: `<аккаунт>/Avatars/<Contact.DownloadID>` и `<аккаунт>/Icons/<ChatInfo.IconID>.jpg`
-  (facts 2026-12-23). Ключ - (контакт или чат, имя источника); если файл с тем же именем в профиле
-  изменился (размер или время изменения), он копируется как новый аватар, прежний остаётся. Аватары
-  ищутся только у контактов и чатов профиля.
-- Rationale: повторный запуск без новых файлов не трогает файловую систему профиля, кроме сообщений
-  без файла в копии (SC-002). Имена не содержат данных переписки (FR-020, 003 FR-006).
+- Decision: a message file is looked up by the `attachments` rules (saved path, name in the download
+  folders, MD5 and size among downloads); the thumbnail is looked up separately (`ThumbnailPath`,
+  `<account>/Thumbnails`). Both are copied, each once: the key in the manifest is (message key, kind
+  `file`/`thumbnail`); on a repeated run, messages whose file is already in the manifest are not looked up
+  and not read. A file whose size does not match `fileInfo.FileSize` is treated as not fully downloaded. MD5
+  is computed during copying and written to the manifest; the MD5 from the message (`FileHash`) does not
+  have to match (not checked on live data that it equals the MD5 of the saved file for all kinds).
+  Avatars: `<account>/Avatars/<Contact.DownloadID>` and `<account>/Icons/<ChatInfo.IconID>.jpg`
+  (facts 2026-12-23). The key is (contact or chat, source name); if the file with the same name in the
+  profile changed (size or modification time), it is copied as a new avatar, and the previous one stays.
+  Avatars are looked up only for contacts and chats of the profile.
+- Rationale: a repeated run without new files does not touch the profile file system, except for messages
+  without a file in the backup (SC-002). Names contain no chat data (FR-020, 003 FR-006).
 
-## R8. Атомарность, блокировка, место
+## R8. Atomicity, lock, space
 
-- Decision: запуск берёт `DIR/.viberdb-backup.lock` (`File::try_lock`); занято - код 1 без изменений.
-  Сначала сверяются кэши всех выбранных аккаунтов (ошибка ключа - код 1, копия не меняется), затем
-  строится план (какие истории перестроить, какие файлы копировать), проверяется свободное место
-  (`statvfs`, `GetDiskFreeSpaceExW`; нужно: размеры кэшей перестраиваемых историй плюс прежние
-  истории плюс файлы плюс 1 МиБ), затем пишутся файлы, истории (`history-<N+1>.db` через временный
-  файл и переименование, `fsync`), опись (временный файл, `fsync`, переименование) и только после
-  неё удаляются прежние поколения. Каталоги 0700, файлы 0600.
-- Rationale: FR-009, FR-011, FR-013, FR-014. На Windows прежнее поколение, открытое читателем, не
-  удаляется - остаётся лишним до следующего запуска или `--repair`.
+- Decision: a run takes `DIR/.viberdb-backup.lock` (`File::try_lock`); if it is taken - exit code 1 without
+  changes. First the caches of all selected accounts are checked (key error - exit code 1, the backup does
+  not change), then a plan is built (which histories to rebuild, which files to copy), the free space is
+  checked (`statvfs`, `GetDiskFreeSpaceExW`; needed: the cache sizes of the histories being rebuilt plus the
+  previous histories plus the files plus 1 MiB), then the files are written, then the histories
+  (`history-<N+1>.db` through a temporary file and a rename, `fsync`), then the manifest (temporary file,
+  `fsync`, rename), and only after it the previous generations are deleted. Directories 0700, files 0600.
+- Rationale: FR-009, FR-011, FR-013, FR-014. On Windows, a previous generation that a reader has open is not
+  deleted - it stays as an extra file until the next run or `--repair`.
 
-## R9. `--check` и `--repair` (FR-019)
+## R9. `--check` and `--repair` (FR-019)
 
-- Decision: `--check` под той же блокировкой проверяет опись, каждую историю (`quick_check`, размер и
-  MD5 по описи), каждый файл описи (наличие, размер, MD5) и лишние файлы: всё в каталогах аккаунтов
-  описи, чего нет в описи, и временные файлы viberdb в корне `DIR`. Чужие файлы в корне `DIR` не
-  считаются. Пути - относительно `DIR`, в stderr. `--repair` удаляет лишние и копирует заново файлы
-  описи из сохранённого в описи пути на машине, если там файл того же размера и MD5. Историю
-  `--repair` не восстанавливает (из профиля пропали бы пометки): она остаётся проблемой.
-- Rationale: в описи есть путь источника, поэтому починка не зависит от профиля и параметров ключа.
+- Decision: `--check`, under the same lock, checks the manifest, each history (`quick_check`, size and MD5
+  from the manifest), each manifest file (presence, size, MD5) and extra files: everything in the account
+  directories of the manifest that is not in the manifest, and the viberdb temporary files in the root of
+  `DIR`. Foreign files in the root of `DIR` are not counted. Paths are relative to `DIR`, in stderr.
+  `--repair` deletes extra files and copies manifest files again from the path on the machine saved in the
+  manifest, if a file of the same size and MD5 is there. `--repair` does not restore a history (the marks
+  would be lost from the profile): it stays a problem.
+- Rationale: the manifest has the source path, so the repair does not depend on the profile and the key
+  parameters.
 
-## R10. Перевод схемы (FR-025, FR-026)
+## R10. Schema migration (FR-025, FR-026)
 
-- Decision: поддерживаемые схемы - 69, 83, 85; 83 и 85 считаются одним семейством (те же таблицы):
-  перенос строк идёт по пересечению столбцов, перевода нет. Профиль 83/85 и копия 69 - прежняя
-  история копируется в `previous/` без изменений, рабочая копия переводится в 83 своими запросами
-  (`src/migrate.rs`, по исследованию `schema-69-83`, приложение A, своими словами; SQL Viber не
-  переносится) и уже затем сливается с профилем. Профиль 69 и копия 83/85 - в 83 переводится копия
-  кэша (в более старую схему копия не переводится). Переводятся только таблицы истории (шаги 73,
-  75 - 83); шаги 72 и 74 (настройки, метаданные чатов) не выполняются. Сообщениям, переведённым
-  viberdb, пишется `ViberdbOrigin.Schema = 69`. Схема профиля новее известных (больше 85) -
-  расшифрованная история профиля копируется в `unsupported/`, запись в опись, код 1; история копии не
-  меняется. Неизвестная более старая схема или нет таблицы `Versions` при её наличии в копии - код 1
-  без записи.
-- Rationale: FR-026 и решение владельца 2026-12-22 (история в последней схеме).
-- Alternatives considered: переводить по шагам Viber - запрещено (014 FR-010).
+- Decision: supported schemas are 69, 83, 85; 83 and 85 are treated as one family (the same tables): rows
+  are carried over by the intersection of columns, with no migration. Profile 83/85 and backup 69 - the
+  previous history is copied to `previous/` unchanged, the working copy is migrated to 83 by our own queries
+  (`src/migrate.rs`, based on the `schema-69-83` research, appendix A, in our own words; Viber SQL is not
+  copied) and only then merged with the profile. Profile 69 and backup 83/85 - the cache copy is migrated to
+  83 (the backup is not migrated to an older schema). Only the history tables are migrated (steps 73, 75 -
+  83); steps 72 and 74 (settings, chat metadata) are not run. Messages migrated by viberdb get
+  `ViberdbOrigin.Schema = 69`. A profile schema newer than the known ones (greater than 85) - the decrypted
+  profile history is copied to `unsupported/`, a manifest entry is written, exit code 1; the backup history
+  does not change. An unknown older schema, or no `Versions` table while the backup has it - exit code 1
+  without writing.
+- Rationale: FR-026 and owner decision 2026-12-22 (history in the latest schema).
+- Alternatives considered: migrating by the Viber steps - forbidden (014 FR-010).
 
-## R11. Чтение копии (`--backup DIR`, FR-003, FR-004, FR-031)
+## R11. Reading the backup (`--backup DIR`, FR-003, FR-004, FR-031)
 
-- Decision: `--backup DIR` читает опись, выбирает аккаунт (`--account`, иначе отмеченный по
-  умолчанию, иначе первый) и открывает его историю только на чтение. Записи сообщений - как с
-  профиля плюс `deleted_in_viber` и `deleted_for` у помеченных. `attachments` и `messages --files`
-  берут файлы только из описи копии (пути внутри копии). `info` выводит сведения описи и счётчики
-  истории выбранного аккаунта. `decrypt`, `watch`, `events` с `--backup` и `backup` с `--backup` или
-  `--plain` - код 1. `--backup` и `--plain` вместе - код 1.
+- Decision: `--backup DIR` reads the manifest, selects an account (`--account`, otherwise the one marked as
+  default, otherwise the first) and opens its history read-only. Message records - as from the profile plus
+  `deleted_in_viber` and `deleted_for` on marked ones. `attachments` and `messages --files` take files only
+  from the backup manifest (paths inside the backup). `info` prints the manifest data and the history
+  counters of the selected account. `decrypt`, `watch`, `events` with `--backup`, and `backup` with
+  `--backup` or `--plain` - exit code 1. `--backup` and `--plain` together - exit code 1.
 
-## Решения при реализации (2026-12-23)
+## Implementation decisions (2026-12-23)
 
-Что уточнено или сделано иначе, чем в R1 - R11 выше.
+What was clarified or done differently from R1 - R11 above.
 
-- Фазы 6 - 8 tasks.md (пометки, журнал состава, реакции) сделаны вместе в `src/history.rs`: у них одно
-  сопоставление контактов, чатов и сообщений.
-- Признак каталога копии: при первом запуске опись (пока без аккаунтов) пишется сразу после того, как
-  сверены кэши всех аккаунтов, поэтому прерванный первый запуск оставляет каталог копии, а не "чужой
-  непустой каталог". Каталог, в котором есть только `.viberdb-backup.lock`, считается пустым. `DIR`
-  получает права 0700 при первом запуске; если сменить права нельзя (каталог чужой), это предупреждение,
-  а не ошибка.
-- Без изменений профиля опись не переписывается, поэтому `updated` - время последнего изменения копии,
-  а не последнего запуска; `state` в сводке - время сверки этого запуска. `bytes` - файлы и истории, без
-  описи и README.
-- Опись хранит путь источника каждого файла на машине (`source`): по нему `--repair` копирует заново, не
-  открывая профиль. Путь может содержать имя файла из переписки; опись доступна только владельцу, как и
-  сама копия.
-- Файлы: копируются и файл, и миниатюра сообщения (ключи `file` и `thumbnail`); у сообщения, файл
-  которого уже в описи, ничего не ищется. Пропавшим (`missing_files`) считается только файл сообщения с
-  `PayloadPath` или `fileInfo.FileName`, не найденный на машине или другого размера, чем `FileSize`.
-  Файлы перенесённых сообщений (которых нет в профиле) не ищутся: они в копии, если были скопированы,
-  пока сообщение было в профиле.
-- Аватары: имя `avatars/contact-<ContactID>-<n>.<расш>` (`.jpg`, если у источника нет расширения),
-  новый файл - при другом имени источника, размере или времени изменения. Идентификатор источника
-  (`DownloadID`, `IconID`) проверяется: только буквы, цифры, `-`, `_`, `.`, не с точки.
-- Перенос: индексы Viber остаются, триггеры удаляются. Если на живой базе вставка перенесённой строки
-  нарушит уникальный индекс Viber, запуск завершится с кодом 1 и копия не изменится - проверить на живых
-  профилях (T033). Правки (события с `Info.edit`) переносятся как сообщения. Чат, которого после
-  переустановки нет в профиле, переносится; его сообщения в периоде профиля получают `me` - это
-  буквальное FR-024 ("история не загрузилась").
-- Журнал состава ведётся для всех чатов профиля, в том числе личных (у них состав почти не меняется).
-- Перевод схемы: представления и триггеры удаляются, недостающие служебные таблицы и столбцы
-  (`Calls`, `LikeRelation`, `DownloadFile`, ...) создаются пустыми, чтобы перевод работал и на урезанной
-  базе. У `Reactions` нет внешнего ключа на `Contact` (внешние ключи всё равно выключены). Профиль
-  старее копии (69 против 83): переводится копия кэша, индексы `Events` и `Reactions` берутся из прежней
-  истории. 83 после 85: в `Versions` истории добавляются строки прежней истории, схема остаётся 85.
-- Неизвестная новая схема: история профиля сохраняется один раз на состояние профиля (отпечаток в
-  описи, `unsupported[].fingerprint`); файлы этого аккаунта в таком запуске не копируются.
-- `--check` и `--repair` берут ту же блокировку, что `backup`: во время запуска `backup` они
-  завершаются с кодом 1, а не видят его файлы лишними. История проверяется размером, MD5 и
-  `quick_check`; `--repair` её не восстанавливает.
-- С `--backup` поля `payload_path` и `thumbnail_path` записей остаются путями Viber; внутрь копии
-  указывают `local_path` (`messages --files`) и `path` у `attachments`.
-- Код функции - каталог-модуль `src/backup/` (просьба координатора: впереди деление кода по слоям);
-  функции `backup` возвращают записи для stdout и строки для stderr, печатает их `main.rs`.
-  Исключение - предупреждение "the data may lag behind" при сверке кэша: его печатает `decrypt_in`
-  (001), как для всех команд.
-- Windows: `fsync` файла истории - через дескриптор, открытый на запись (FlushFileBuffers иначе
-  отказывает).
-- Внешние ключи: встроенная в `rusqlite` SQLite включает их по умолчанию, а Viber объявляет их, но
-  работает без них. При переводе 69 -> 83 `DROP TABLE Events` падал на записях `DownloadFile`,
-  ссылающихся на события (на копии рабочего компьютера их 19527; живая проверка 2026-12-23: "FOREIGN
-  KEY constraint failed"), а каскады могли бы молча удалять строки. Соединения, которые строят и
-  переводят историю, выключают внешние ключи (`PRAGMA foreign_keys = OFF`).
-- Контакты: в схеме Viber уникальны `MID`, `EncryptedMID` и `Number` по отдельности, поэтому
-  контакт прежней истории - тот же человек, если совпал любой из них (в этом порядке); уникальное
-  значение перенесённого контакта, которое профиль уже отдал другому (например, пустой `Number`),
-  не переносится (NULL). Живая проверка нашла столкновение по `EncryptedMID`.
-- Живая проверка 2026-12-23 (лаптоп, Viber 29.7, схема 83; копия того же аккаунта с рабочего
-  компьютера, 27.3, схема 69 - другая установка, нумерация другая): код 0 за 117 с; в описи схема 83,
-  `previous/` совпадает с прежней историей побайтно; `integrity_check` ok, нарушений внешних ключей 0;
-  событий в копии 130974 против 130674 в профиле (300 перенесены, из них 235 с пометкой `me`:
-  189 в 5 сообществах, 40 в 5 личных чатах, 6 в 6 группах; 65 без пометки - вне периода или чистка
-  сообществ); реакций 1913 = 1913; отрицательные номера у 107 событий и 26 контактов; журнал состава:
-  1 вошёл, 1 вышел; `chats --all` копии и профиля: 298 = 298 чатов, расхождений в именах и числах
-  сообщений 0, лишних 0; `backup --check` - код 0.
-- После слияния 013: `watch` и `events` (в том числе `events --wait`) с `--backup` завершаются с кодом 1
-  (002 FR-004, 013 FR-024); `events --wait` с `--plain` по-прежнему отвечает сразу. Журнал удалений
-  013 (`<кэш>/<телефон>.deleted.db`) копия не использует: пометки "удалено в Viber" она ставит сама,
-  сравнивая прежнюю историю с профилем; `uninstall` удаляет журнал вместе с кэшем, каталоги копий не
-  трогает.
-- Не сделано автоматически: SC-002 (замер на базе 100 МБ и 20 000 файлах), SC-005 (20 случайных
-  прерываний) - тестами проверены одно прерывание до фиксации и повторный запуск после него;
-  поведение на живых профилях (quickstart.md) - за владельцем.
+- Phases 6 - 8 of tasks.md (marks, membership log, reactions) are done together in `src/history.rs`: they
+  share one matching of contacts, chats and messages.
+- The backup directory marker: on the first run the manifest (still without accounts) is written right after
+  the caches of all accounts are checked, so an interrupted first run leaves a backup directory, not a
+  "foreign non-empty directory". A directory that holds only `.viberdb-backup.lock` is treated as empty.
+  `DIR` gets mode 0700 on the first run; if the mode cannot be changed (the directory belongs to someone
+  else), this is a warning, not an error.
+- Without profile changes the manifest is not rewritten, so `updated` is the time of the last change of the
+  backup, not of the last run; `state` in the summary is the check time of this run. `bytes` - files and
+  histories, without the manifest and README.
+- The manifest stores the source path of each file on the machine (`source`): `--repair` copies again from
+  it without opening the profile. The path may contain a file name from a chat; the manifest is accessible
+  only to the owner, like the backup itself.
+- Files: both the message file and the thumbnail are copied (keys `file` and `thumbnail`); for a message
+  whose file is already in the manifest, nothing is looked up. Only a message file with `PayloadPath` or
+  `fileInfo.FileName` that is not found on the machine, or has a size other than `FileSize`, counts as
+  missing (`missing_files`). Files of carried-over messages (not in the profile) are not looked up: they are
+  in the backup if they were copied while the message was in the profile.
+- Avatars: name `avatars/contact-<ContactID>-<n>.<ext>` (`.jpg` if the source has no extension); a new file -
+  when the source name, size or modification time differs. The source identifier (`DownloadID`, `IconID`)
+  is checked: only letters, digits, `-`, `_`, `.`, not starting with a dot.
+- Carry-over: the Viber indexes stay, the triggers are deleted. If on a live database inserting a
+  carried-over row violates a Viber unique index, the run ends with exit code 1 and the backup does not
+  change - to be checked on live profiles (T033). Edits (events with `Info.edit`) are carried over as
+  messages. A chat that is not in the profile after a reinstall is carried over; its messages within the
+  profile period get `me` - this is the literal FR-024 ("the history did not load").
+- The membership log is kept for all profile chats, including one-to-one chats (their membership almost
+  never changes).
+- Schema migration: views and triggers are deleted; missing service tables and columns (`Calls`,
+  `LikeRelation`, `DownloadFile`, ...) are created empty, so that the migration also works on a stripped-down
+  database. `Reactions` has no foreign key to `Contact` (foreign keys are off anyway). Profile older than the
+  backup (69 vs 83): the cache copy is migrated, the `Events` and `Reactions` indexes are taken from the
+  previous history. 83 after 85: the rows of the previous history are added to the history `Versions`, the
+  schema stays 85.
+- Unknown new schema: the profile history is saved once per profile state (fingerprint in the manifest,
+  `unsupported[].fingerprint`); the files of this account are not copied in such a run.
+- `--check` and `--repair` take the same lock as `backup`: while `backup` runs, they end with exit code 1
+  instead of seeing its files as extra. The history is checked by size, MD5 and `quick_check`; `--repair`
+  does not restore it.
+- With `--backup`, the fields `payload_path` and `thumbnail_path` of the records stay Viber paths;
+  `local_path` (`messages --files`) and `path` in `attachments` point inside the backup.
+- The code of the feature is the directory module `src/backup/` (the coordinator's request: splitting the
+  code by layers is ahead); the `backup` functions return records for stdout and lines for stderr, and
+  `main.rs` prints them. The exception is the warning "the data may lag behind" during the cache check:
+  `decrypt_in` (001) prints it, as for all commands.
+- Windows: `fsync` of the history file goes through a handle opened for writing (otherwise
+  FlushFileBuffers refuses).
+- Foreign keys: the SQLite built into `rusqlite` turns them on by default, and Viber declares them but works
+  without them. During the migration 69 -> 83, `DROP TABLE Events` failed on `DownloadFile` records that
+  refer to events (there are 19527 of them on the work machine copy; live check 2026-12-23: "FOREIGN KEY
+  constraint failed"), and cascades could silently delete rows. The connections that build and migrate the
+  history turn foreign keys off (`PRAGMA foreign_keys = OFF`).
+- Contacts: in the Viber schema `MID`, `EncryptedMID` and `Number` are each unique on their own, so a
+  contact of the previous history is the same person if any of them matches (in this order); a unique value
+  of a carried-over contact that the profile has already given to another contact (for example, an empty
+  `Number`) is not carried over (NULL). The live check found a collision on `EncryptedMID`.
+- Live check 2026-12-23 (laptop, Viber 29.7, schema 83; a backup of the same account from the work machine,
+  27.3, schema 69 - a different installation, different numbering): exit code 0 in 117 s; schema 83 in the
+  manifest, `previous/` matches the previous history byte for byte; `integrity_check` ok, 0 foreign key
+  violations; events in the backup 130974 vs 130674 in the profile (300 carried over, of them 235 with the
+  mark `me`: 189 in 5 communities, 40 in 5 one-to-one chats, 6 in 6 groups; 65 without a mark - outside the
+  period or community cleanup); reactions 1913 = 1913; negative numbers on 107 events and 26 contacts;
+  membership log: 1 joined, 1 left; `chats --all` of the backup and the profile: 298 = 298 chats, 0
+  differences in names and message counts, 0 extra; `backup --check` - exit code 0.
+- After the merge of 013: `watch` and `events` (including `events --wait`) with `--backup` end with exit
+  code 1 (002 FR-004, 013 FR-024); `events --wait` with `--plain` still answers at once. The backup does not
+  use the 013 deletion log (`<cache>/<phone>.deleted.db`): it sets the "deleted in Viber" marks itself by
+  comparing the previous history with the profile; `uninstall` deletes the log together with the cache and
+  does not touch backup directories.
+- Not done automatically: SC-002 (measurement on a 100 MB database and 20 000 files), SC-005 (20 random
+  interruptions) - the tests check one interruption before the commit and a repeated run after it; the
+  behavior on live profiles (quickstart.md) is up to the owner.

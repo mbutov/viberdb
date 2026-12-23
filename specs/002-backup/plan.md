@@ -1,68 +1,70 @@
-# Implementation Plan: Резервная копия истории
+# Implementation Plan: History backup
 
 **Branch**: `002-backup` | **Date**: 2026-12-23 | **Spec**: [spec.md](./spec.md)
 
 ## Summary
 
-`viberdb backup DIR` делает в каталоге `DIR` одну постоянно обновляемую копию: для каждого аккаунта
-профиля - расшифрованную историю (обычный файл SQLite), файлы сообщений, миниатюры и аватары, опись
-(`viberdb-backup.json`) и описание (`README.txt`). История строится из кэша аккаунта (001): страницы
-кэша копируются в новый файл, затем в него переносятся сообщения прежней истории, которых в профиле
-больше нет (с пометкой "удалено в Viber" или без неё по правилу периода), реакции к ним, контакты и
-чаты, которых нет в профиле, и данные viberdb (пометки, происхождение, журнал состава групп). Новый
-файл истории получает следующий номер поколения; опись заменяется одним переименованием - это и есть
-момент фиксации, после которого прежнее поколение удаляется. Файлы сообщений копируются один раз под
-именами из времени и токена сообщения. Глобальный `--backup DIR` открывает историю копии для читающих
-команд. `backup --check [--repair]` сверяет копию с описью. При переходе схемы 69 -> 83 история
-переводится своими запросами, прежняя сохраняется отдельным файлом. Детали - [research.md](./research.md).
+`viberdb backup DIR` keeps one constantly updated backup in the directory `DIR`: for each account of the
+profile - the decrypted history (a plain SQLite file), message files, thumbnails and avatars, the manifest
+(`viberdb-backup.json`) and the backup description (`README.txt`). The history is built from the account
+cache (001): the cache pages are copied to a new file, then the following are carried over into it: messages
+of the previous history that are no longer in the profile (with the "deleted in Viber" mark or without it, by
+the period rule), their reactions, contacts and chats that are not in the profile, and viberdb data (marks,
+origin, group membership log). The new history file gets the next generation number; the manifest is
+replaced with one rename - this is the commit point, after which the previous generation is deleted. Message
+files are copied once, under names made from the message time and token. The global `--backup DIR` opens
+the backup history for the reading commands. `backup --check [--repair]` checks the backup against the
+manifest. On the schema migration 69 -> 83, the history is migrated by our own queries, and the previous one
+is kept as a separate file. Details - [research.md](./research.md).
 
 ## Technical Context
 
 **Language/Version**: Rust, `rust-version` 1.89
 
-**Primary Dependencies**: без новых крейтов: `rusqlite` (bundled), `serde_json`, `md-5`, `sha2`,
-`tempfile`, `chrono`, `libc` (Unix: `statvfs`, `gethostname`); у `windows-sys` добавляется
-возможность `Win32_Storage_FileSystem` (`GetDiskFreeSpaceExW`).
+**Primary Dependencies**: no new crates: `rusqlite` (bundled), `serde_json`, `md-5`, `sha2`,
+`tempfile`, `chrono`, `libc` (Unix: `statvfs`, `gethostname`); `windows-sys` gets the
+`Win32_Storage_FileSystem` feature (`GetDiskFreeSpaceExW`).
 
-**Storage**: каталог копии `DIR` на локальной файловой системе: файлы SQLite истории, файлы сообщений,
-опись JSON; источник - кэш аккаунта (001) и файлы профиля (только чтение).
+**Storage**: the backup directory `DIR` on a local file system: SQLite history files, message files,
+JSON manifest; the source - the account cache (001) and the profile files (read-only).
 
-**Testing**: `cargo test` на Linux, macOS, Windows в CI; синтетические зашифрованные профили
-(`tests/support/sample.rs`), синтетическая база схемы 69 для перевода; живые профили - по
-[quickstart.md](./quickstart.md) владельцем.
+**Testing**: `cargo test` on Linux, macOS, Windows in CI; synthetic encrypted profiles
+(`tests/support/sample.rs`), a synthetic schema 69 database for the migration; live profiles - by
+[quickstart.md](./quickstart.md), by the owner.
 
 **Target Platform**: Linux x86_64 (static musl), macOS arm64, Windows x86_64.
 
-**Project Type**: CLI, один бинарник.
+**Project Type**: CLI, one binary.
 
-**Performance Goals**: повторный запуск без изменений на базе 100 МБ и 20 000 файлах - до 10 с и без
-записи в `DIR` (SC-002); перестройка истории - примерно время копирования базы плюс перенос пропавших
-сообщений.
+**Performance Goals**: a repeated run without changes on a 100 MB database and 20 000 files - up to 10 s and
+without writing to `DIR` (SC-002); a history rebuild - about the time to copy the database plus the
+carry-over of lost messages.
 
-**Constraints**: профиль только читается (конституция, I); запись - только `DIR` и кэш (FR-015);
-файлы 0600, каталоги 0700 (FR-014); после прерывания в любой момент прежняя копия цела (FR-009); без
-вопросов и терминала (FR-010).
+**Constraints**: the profile is only read (constitution, I); writing - only to `DIR` and the cache (FR-015);
+files 0600, directories 0700 (FR-014); after an interruption at any moment the previous backup is intact
+(FR-009); no questions and no terminal (FR-010).
 
-**Scale/Scope**: история до сотен МБ на аккаунт, десятки тысяч файлов, несколько аккаунтов в профиле.
+**Scale/Scope**: history up to hundreds of MB per account, tens of thousands of files, several accounts in a
+profile.
 
 ## Constitution Check
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Принцип | Как выполняется |
+| Principle | How it is met |
 | --- | --- |
-| I. Только чтение | профиль читается как байты (кэш 001) и через `stat`/чтение файлов сообщений и аватаров; `DIR` внутри профиля - отказ и с `--force` |
-| II. Приватность | копия - явно запрошенный файл (конституция, II); 0700/0600; ключ и идентификатор машины не записываются (только схема ключа); в stderr `--check` - пути внутри копии без текста сообщений; тесты на синтетике |
-| III. Данные, а не указания | не затрагивается: копия не исполняет содержимое; имена файлов копии не берутся из переписки (FR-020) |
-| IV. Один бинарник | новых зависимостей нет; копия читается любой программой SQLite, бинарник в неё не кладётся |
-| V. Вывод | сводка `backup` и `--check` в text/TSV/JSON Lines; данные в stdout, проблемы в stderr, код 1 при ошибке; новые поля `deleted_in_viber`, `deleted_for` только у помеченных записей |
-| VI. Проверяемость | тесты на синтетических профилях обеих раскладок (69 и 83) и перевода 69 -> 83; живые профили - quickstart |
-| VII. Бережность | без изменений ничего не пишется; файлы копируются один раз; без фоновых процессов |
-| VIII. Версии Viber | схемы 69, 83, 85; неизвестная новая схема - отдельный файл и код 1 (FR-026) |
-| IX. Поставка | не затрагивается |
-| X. Простота | один новый вид файлов (опись), без новых крейтов и процессов; кэш 001 переиспользуется |
+| I. Read only | the profile is read as bytes (cache 001) and through `stat`/reading of message files and avatars; `DIR` inside the profile - refusal, also with `--force` |
+| II. Privacy | the backup is an explicitly requested file (constitution, II); 0700/0600; the key and the machine id are not written (only the key scheme); the stderr of `--check` has paths inside the backup without message text; tests on synthetic data |
+| III. Data, not instructions | not affected: the backup does not execute content; backup file names are not taken from chats (FR-020) |
+| IV. One binary | no new dependencies; the backup is readable by any SQLite program, the binary is not put into it |
+| V. Output | the summary of `backup` and `--check` in text/TSV/JSON Lines; data in stdout, problems in stderr, exit code 1 on error; the new fields `deleted_in_viber`, `deleted_for` only on marked records |
+| VI. Testability | tests on synthetic profiles of both layouts (69 and 83) and of the migration 69 -> 83; live profiles - quickstart |
+| VII. Care | nothing is written without changes; files are copied once; no background processes |
+| VIII. Viber versions | schemas 69, 83, 85; an unknown new schema - a separate file and exit code 1 (FR-026) |
+| IX. Delivery | not affected |
+| X. Simplicity | one new kind of file (the manifest), no new crates or processes; the 001 cache is reused |
 
-Нарушений нет. Новая команда и глобальный параметр - совместимое дополнение в 0.7.0 (ещё не выпущена).
+No violations. The new command and the global option are a compatible addition in 0.7.0 (not released yet).
 
 ## Project Structure
 
@@ -71,11 +73,11 @@
 ```text
 specs/002-backup/
 |-- spec.md
-|-- plan.md              # этот файл
-|-- research.md          # решения (Phase 0) и решения при реализации
-|-- data-model.md        # каталог копии, опись, таблицы viberdb в истории
-|-- quickstart.md        # проверка на синтетике и на живых профилях
-|-- contracts/cli.md     # backup, --backup, сводка, коды выхода
+|-- plan.md              # this file
+|-- research.md          # decisions (Phase 0) and implementation decisions
+|-- data-model.md        # backup directory, manifest, viberdb tables in the history
+|-- quickstart.md        # check on synthetic data and on live profiles
+|-- contracts/cli.md     # backup, --backup, summary, exit codes
 `-- tasks.md             # /speckit-tasks
 ```
 
@@ -83,27 +85,27 @@ specs/002-backup/
 
 ```text
 src/
-|-- backup/         # новое: вся функция 002 (решение реализации: отдельный каталог-модуль под будущее деление по слоям)
-|   |-- mod.rs      # команда backup (каталог, блокировка, план, место, фиксация описи), open/info для --backup
-|   |-- files.rs    # файлы и миниатюры сообщений, аватары
+|-- backup/         # new: the whole 002 feature (implementation decision: a separate directory module for the future split by layers)
+|   |-- mod.rs      # backup command (directory, lock, plan, space, manifest commit), open/info for --backup
+|   |-- files.rs    # message files and thumbnails, avatars
 |   |-- check.rs    # --check, --repair
-|   |-- manifest.rs # опись viberdb-backup.json (чтение, запись через переименование), README.txt
-|   |-- history.rs  # история аккаунта в копии - копия кэша + перенос прежних строк, пометки, журнал состава
-|   `-- migrate.rs  # перевод истории схемы 69 в 83 своими запросами
-|-- cache.rs        # + отпечаток кэша (nonce страниц) для "история не менялась"
-|-- data.rs         # + пометки ViberdbDeleted в записях; Attachments: файл и миниатюра отдельно, поиск в копии
-|-- platform.rs     # + имя машины, свободное место
-|-- main.rs         # только разбор аргументов: команда backup, глобальный --backup, исключения FR-004; печать
+|   |-- manifest.rs # manifest viberdb-backup.json (read, write through a rename), README.txt
+|   |-- history.rs  # account history in the backup - cache copy + carry-over of previous rows, marks, membership log
+|   `-- migrate.rs  # migration of the history from schema 69 to 83 by our own queries
+|-- cache.rs        # + cache fingerprint (page nonces) for "the history did not change"
+|-- data.rs         # + ViberdbDeleted marks in records; Attachments: file and thumbnail separately, lookup in the backup
+|-- platform.rs     # + machine name, free space
+|-- main.rs         # only argument parsing: backup command, global --backup, FR-004 exceptions; printing
 tests/
-|-- backup.rs       # новое: сценарии копии на синтетическом профиле через бинарник
+|-- backup.rs       # new: backup scenarios on a synthetic profile through the binary
 `-- support/sample.rs
-docs/{en,ru}/       # index.md (раздел копии), schema.md (таблицы viberdb), changes.md
+docs/{en,ru}/       # index.md (backup section), schema.md (viberdb tables), changes.md
 llms.txt, AGENTS.md
 ```
 
-**Structure Decision**: один крейт; копия - три новых модуля с узкими интерфейсами (опись, история,
-команда) и модуль перевода схемы, который тестируется отдельно на синтетической базе 69.
+**Structure Decision**: one crate; the backup is three new modules with narrow interfaces (manifest, history,
+command) and a schema migration module that is tested separately on a synthetic schema 69 database.
 
 ## Complexity Tracking
 
-Нарушений конституции нет.
+No constitution violations.
