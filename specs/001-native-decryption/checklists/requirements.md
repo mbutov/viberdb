@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Собственная расшифровка базы аккаунта
+# Specification Quality Checklist: Native decryption of the account database
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -6,14 +6,14 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs) - формат шифрования в Assumptions - ограничение среды (Viber), а не выбор реализации
+- [x] No implementation details (languages, frameworks, APIs) - the encryption format in Assumptions is a limit of the environment (Viber), not an implementation choice
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are resolved, see Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -27,11 +27,11 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [x] No implementation details leak into specification - см. первый пункт: формат шифрования - ограничение среды
+- [x] No implementation details leak into specification - see the first item: the encryption format is a limit of the environment
 
 ## Notes
 
-- Формат SEE оставлен в Assumptions сознательно: от него зависят проверяемость и границы функции.
-- Все вопросы решены (Clarifications): поведение без согласованного чтения, кэш другого формата создаётся заново, `--refresh`, другие платформы, список команд со сверкой (общее правило читающих команд, FR-006).
-- Журнал удалений и запись метаданных кэша только при изменениях - функция 013; описаны в data-model.md.
-- Проверить на живых профилях: SC-003 и SC-006 (время на базе 100 МБ), SC-004 (доля переписанных страниц).
+- The SEE format is kept in Assumptions on purpose: the testability and the bounds of the feature depend on it.
+- All questions are resolved (Clarifications): the behavior without a consistent read, a cache of another format is created again, `--refresh`, other platforms, the list of commands with a sync (the general rule of reading commands, FR-006).
+- The deletion log and writing the cache metadata only on changes are feature 013; they are described in data-model.md.
+- To check on live profiles: SC-003 and SC-006 (time on a 100 MB database), SC-004 (the share of rewritten pages).

@@ -1,36 +1,36 @@
-# Quickstart: проверка собственной расшифровки
+# Quickstart: checking the native decryption
 
-## Без Viber (синтетические базы)
+## Without Viber (synthetic databases)
 
-1. `cargo test` - тесты создают базы SQLite, шифруют их своим кодом в формате SEE (страницы, WAL с
-   несколькими транзакциями, незавершённый хвост, кадры прошлого поколения) и проверяют:
-   расшифровку, подбор ключа, сверку кэша (переписаны только изменённые страницы), пересоздание
-   после прерванной сверки, ответ по прежнему кэшу при постоянных изменениях.
-2. Обе схемы базы (27.x и 29.x): одна и та же история в раскладке 27.x (`Events` + `Messages`) и
-   29.x (поля сообщения в `Events`, реакции в `Reactions`), как в модуле тестов `schema_tests`
+1. `cargo test` - the tests create SQLite databases, encrypt them with our own code in the SEE format (pages, a WAL with
+   several transactions, an unfinished tail, frames of a past generation) and check:
+   decryption, key search, cache sync (only the changed pages are rewritten), recreation
+   after an interrupted sync, an answer from the previous cache under constant changes.
+2. Both database schemas (27.x and 29.x): the same history in the 27.x layout (`Events` + `Messages`) and
+   the 29.x layout (message fields in `Events`, reactions in `Reactions`), as in the test module `schema_tests`
    (`src/data.rs`).
 
-## С живыми профилями (перед слиянием)
+## With live profiles (before the merge)
 
-Эталон - расшифровка драйвером Viber (релиз 0.6.0, `decrypt -o ref.db`).
+The reference is the decryption by the Viber driver (release 0.6.0, `decrypt -o ref.db`).
 
-| Машина | Viber | Что сделать |
+| Machine | Viber | What to do |
 | --- | --- | --- |
-| рабочий компьютер, Linux | 27.3 | `viberdb decrypt -o new.db`, сравнить с эталоном по таблицам и числу строк |
-| лаптоп, Linux | 29.7 | то же |
-| Mac mini | 29.9.2 | профиль из бэкапа во временном каталоге, `--profile` |
-| виртуалка Windows | 29.9.2 | живой профиль при работающем Viber |
+| work machine, Linux | 27.3 | `viberdb decrypt -o new.db`, compare with the reference by tables and row counts |
+| laptop, Linux | 29.7 | the same |
+| Mac mini | 29.9.2 | a profile from a backup in a temporary directory, `--profile` |
+| Windows VM | 29.9.2 | a live profile while Viber runs |
 
-Ожидается: `integrity_check` = ok, совпадают список таблиц и число строк (SC-002).
+Expected: `integrity_check` = ok, the list of tables and the row counts match (SC-002).
 
-## Производительность и диск (SC-003, SC-004, SC-006)
+## Performance and disk (SC-003, SC-004, SC-006)
 
-- `--refresh chats` на базе 100 МБ - не больше 1 с; повторный `chats` без изменений - не больше
-  0,2 с.
-- Отправить одно сообщение (виртуалка -> лаптоп), выполнить `info`: в отчёте сверки переписано не
-  больше 1% страниц.
+- `--refresh chats` on a 100 MB database - no more than 1 s; a repeated `chats` without changes - no more than
+  0.2 s.
+- Send one message (VM -> laptop), run `info`: in the sync report, no more than 1% of the pages
+  are rewritten.
 
-## Во время переписки (SC-005)
+## During a chat (SC-005)
 
-- 100 запусков `messages <чат> --last 5` подряд, пока из виртуалки идут сообщения: все завершаются
-  с кодом 0, Viber работает без ошибок.
+- 100 runs of `messages <chat> --last 5` in a row while messages come from the VM: all finish
+  with exit code 0, Viber works without errors.
