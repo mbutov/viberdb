@@ -3,7 +3,7 @@
 //! synthetic encrypted profile for `events` with waiting, cancellation and the end of stdin.
 
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -201,7 +201,7 @@ const MACHINE_ID: &str = "0123456789abcdef0123456789abcdef";
 
 /// A profile with the encrypted history of schema 83.
 #[cfg(target_os = "linux")]
-fn profile(dir: &Path) -> PathBuf {
+fn profile(dir: &Path) -> std::path::PathBuf {
     let profile = dir.join("ViberPC");
     let account = profile.join(PHONE);
     std::fs::create_dir_all(&account).unwrap();
