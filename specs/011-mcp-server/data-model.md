@@ -4,7 +4,8 @@
 
 - The source of the start: `SourceSpec` (profile, `--backup`, `--plain`, machine id, user, key,
   downloads, `--phones`, `--account` as the default, `--refresh` once).
-- The negotiated era: modern (2026-07-28, per request) or legacy (one revision after `initialize`).
+- The revision: only 2026-07-28, named in the `_meta` of each request; nothing negotiated, no state
+  between requests.
 - Calls in flight: request id -> cancel flag; threads joined at the end.
 
 ## Tool (`mcp::tools::Tool`)

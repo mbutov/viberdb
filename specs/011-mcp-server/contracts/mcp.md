@@ -16,12 +16,14 @@ cannot be changed by tools (FR-008). Claude Code: `claude mcp add viberdb -- vib
 ## Protocol
 
 - stdio, JSON-RPC 2.0, one message per line.
-- Modern 2026-07-28: `server/discover`; every request with
-  `_meta["io.modelcontextprotocol/protocolVersion"]`; other versions: error -32022 with
-  `data.supported`.
-- Legacy 2025-11-25, 2025-06-18, 2025-03-26, 2024-11-05: `initialize` -> the version the client asked
-  for (or 2025-11-25), `capabilities.tools`, `serverInfo`, `instructions`.
-- `ping`, `tools/list`, `tools/call`, `notifications/cancelled`.
+- Only the revision 2026-07-28: every request with
+  `_meta["io.modelcontextprotocol/protocolVersion"]`; without it: error -32602; other versions:
+  error -32022 with `data.supported` and `data.requested`.
+- `server/discover` -> `supportedVersions`, `capabilities.tools`,
+  `_meta["io.modelcontextprotocol/serverInfo"]`, `instructions`; every result has `resultType` and the
+  server info in its `_meta`.
+- `initialize` (2025-11-25 and earlier): error -32602 that names 2026-07-28 (`data.supported`).
+- `server/discover`, `tools/list`, `tools/call`, `notifications/cancelled`; no `ping`.
 
 ## Tools
 

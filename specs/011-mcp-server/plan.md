@@ -75,7 +75,7 @@ specs/011-mcp-server/
 src/
 |-- mcp/
 |   |-- mod.rs      # the server: read stdin, dispatch, threads, cancellation, the end with stdin
-|   |-- protocol.rs # JSON-RPC: initialize, server/discover, ping, tools/list, tools/call; versions
+|   |-- protocol.rs # JSON-RPC: server/discover, tools/list, tools/call; the version; initialize refused
 |   |-- tools.rs    # tools from the clap Params: schemas, arguments -> argv -> Params, the account
 |   `-- sink.rs     # the sink of a call: a page of records, notes, cursor, cancellation
 |-- cmd/mod.rs      # Accepts::mcp; accepts by command name

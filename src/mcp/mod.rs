@@ -2,7 +2,8 @@
 //! 011). An entry of the program beside `cli`: stdout carries only the messages of the protocol, a call is the
 //! same `Command::run` the command line makes, with a sink that collects a page of records.
 //!
-//! The main thread reads stdin and answers everything but `tools/call`; each call runs in a thread of its own
+//! The main thread reads stdin and answers everything but `tools/call` (`initialize` of the earlier revisions
+//! with an error that names the revision the server speaks); each call runs in a thread of its own
 //! and can be cancelled; the end of stdin cancels the calls, waits for them and ends the server.
 
 mod protocol;
@@ -95,19 +96,18 @@ impl Server {
             self.notification(&r);
             return None;
         };
-        let modern = match protocol::modern(&r) {
-            Ok(m) => m,
-            Err(e) => {
-                self.send(&e);
-                return None;
-            }
-        };
+        if r.method == "initialize" {
+            self.send(&protocol::refuse_initialize(&r));
+            return None;
+        }
+        if let Err(e) = protocol::check_version(&r) {
+            self.send(&e);
+            return None;
+        }
         let result = match r.method.as_str() {
-            "initialize" => protocol::initialize(&r.params),
             "server/discover" => protocol::discover(),
-            "ping" => complete(json!({}), modern),
-            "tools/list" => protocol::tools_list(&tools::list(), modern),
-            "tools/call" => return Some(self.start_call(id, r.params, modern)),
+            "tools/list" => protocol::tools_list(&tools::list()),
+            "tools/call" => return Some(self.start_call(id, r.params)),
             m => {
                 self.send(&error(&id, protocol::METHOD_NOT_FOUND, &format!("no method {m}"), None));
                 return None;
@@ -127,12 +127,12 @@ impl Server {
         }
     }
 
-    fn start_call(self: &Arc<Self>, id: Value, params: Map<String, Value>, modern: bool) -> JoinHandle<()> {
+    fn start_call(self: &Arc<Self>, id: Value, params: Map<String, Value>) -> JoinHandle<()> {
         let cancel = Arc::new(AtomicBool::new(false));
         lock(&self.calls).insert(id.to_string(), cancel.clone());
         let server = Arc::clone(self);
         thread::spawn(move || {
-            let result = server.call(&params, &cancel, modern);
+            let result = server.call(&params, &cancel);
             lock(&server.calls).remove(&id.to_string());
             // a cancelled call gets no answer (the client no longer waits for it)
             if !cancel.load(Ordering::Relaxed) {
@@ -142,7 +142,7 @@ impl Server {
     }
 
     /// The result of `tools/call`.
-    fn call(&self, params: &Map<String, Value>, cancel: &Arc<AtomicBool>, modern: bool) -> Value {
+    fn call(&self, params: &Map<String, Value>, cancel: &Arc<AtomicBool>) -> Value {
         let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
         let args = match params.get("arguments") {
             Some(Value::Object(m)) => m.clone(),
@@ -150,7 +150,7 @@ impl Server {
         };
         let (command, call) = match tools::parse(name, &args) {
             Ok(c) => c,
-            Err(e) => return tool_error(&e.to_string(), modern),
+            Err(e) => return tool_error(&e.to_string()),
         };
         let mut source = self.source.clone();
         if call.account.is_some() {
@@ -164,10 +164,10 @@ impl Server {
         let mut page = Page::new(call.offset, call.page, cancel.clone());
         let ran = checked.and_then(|()| command.run(&ctx, &mut page));
         match ran {
-            Ok(Status::Ok) => result(name, &page, &call, false, modern),
-            Ok(Status::Failed) => result(name, &page, &call, true, modern),
-            Err(e) if e.is_stop() => result(name, &page, &call, false, modern),
-            Err(e) => protocol::command_error(&e.to_string(), modern),
+            Ok(Status::Ok) => result(name, &page, &call, false),
+            Ok(Status::Failed) => result(name, &page, &call, true),
+            Err(e) if e.is_stop() => result(name, &page, &call, false),
+            Err(e) => protocol::command_error(&e.to_string()),
         }
     }
 }
@@ -184,7 +184,7 @@ fn next(name: &str, page: &Page, call: &tools::Call) -> Value {
 
 /// The result of a call (research R5): the notice first, outside the records; the records structured and as
 /// JSON Lines; the notes of the command.
-fn result(name: &str, page: &Page, call: &tools::Call, failed: bool, modern: bool) -> Value {
+fn result(name: &str, page: &Page, call: &tools::Call, failed: bool) -> Value {
     let mut s = Map::new();
     let mut content = Vec::new();
     if name == "docs" {
@@ -206,5 +206,5 @@ fn result(name: &str, page: &Page, call: &tools::Call, failed: bool, modern: boo
         s.insert("cursor".into(), page.cursor.clone().map_or(Value::Null, Value::from));
     }
     s.insert("next".into(), next(name, page, call));
-    complete(json!({"content": content, "structuredContent": s, "isError": failed}), modern)
+    complete(json!({"content": content, "structuredContent": s, "isError": failed}))
 }

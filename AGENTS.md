@@ -191,8 +191,9 @@ Layers in detail:
   turned into `cmd::SourceSpec`), stdout and stderr, exit codes, broken
   pipe; with `mcp` the only layers that print.
 * `mcp/` - `viberdb mcp` (spec 011), an entry beside `cli`: `protocol.rs`
-  (JSON-RPC lines, both eras of MCP: 2026-07-28 with `server/discover`, and
-  `initialize` of 2024-11-05 to 2025-11-25; the rules and the notice),
+  (JSON-RPC lines, only MCP 2026-07-28: the version in `_meta` of each
+  request, `server/discover` with the rules; `initialize` is refused with
+  -32602; the notice),
   `tools.rs` (the tools and their input schemas from the clap `Params` of the
   commands; the arguments of a call -> argv -> the same `Params`), `sink.rs`
   (the sink of a call: a page of records, notes, the cursor; a full page

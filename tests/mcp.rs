@@ -20,7 +20,7 @@ mod sample;
 use history::Schema;
 
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
-const MODERN: &str = "2026-07-28";
+const VERSION: &str = "2026-07-28";
 
 /// A running server.
 struct Server {
@@ -61,8 +61,18 @@ impl Server {
         serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line:?}"))
     }
 
-    /// A request and its answer.
+    /// A request of the revision 2026-07-28 and its answer.
     fn ask(&mut self, method: &str, params: &Value) -> Value {
+        self.next += 1;
+        let id = self.next;
+        self.send(&request(&json!(id), method, params));
+        let r = self.read();
+        assert_eq!(r["id"], json!(id), "{r}");
+        r
+    }
+
+    /// A request as it is given, without the version, and its answer.
+    fn ask_bare(&mut self, method: &str, params: &Value) -> Value {
         self.next += 1;
         let id = self.next;
         self.send(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
@@ -98,6 +108,14 @@ impl Drop for Server {
     }
 }
 
+/// A request that names the revision in its `_meta`, as each request must.
+fn request(id: &Value, method: &str, params: &Value) -> Value {
+    let mut params = params.clone();
+    params["_meta"] =
+        json!({"io.modelcontextprotocol/protocolVersion": VERSION, "io.modelcontextprotocol/clientCapabilities": {}});
+    json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+}
+
 /// The JSON Lines of a command, 64-bit ids as strings (FR-003).
 fn json_lines(home: &Path, args: &[&str]) -> Vec<Value> {
     let out = viberdb(home, &[&["--format", "json"], args].concat()).output().unwrap();
@@ -125,8 +143,8 @@ fn tools_give_the_records_of_their_commands() {
         history::write(&db, schema);
         let plain = db.to_str().unwrap();
         let mut s = Server::start(d.path(), &["--plain", plain]);
-        let init = s.ask("initialize", &json!({"protocolVersion": "2025-06-18", "capabilities": {}}));
-        assert_eq!(init["result"]["protocolVersion"], "2025-06-18");
+        let discover = s.ask("server/discover", &json!({}));
+        assert_eq!(discover["result"]["supportedVersions"], json!([VERSION]));
         let cases: [(&str, Value, Vec<&str>); 7] = [
             ("chats", json!({"all": true}), vec!["chats", "--all"]),
             ("contacts", json!({"grep": "b"}), vec!["contacts", "--grep", "b"]),
@@ -155,22 +173,51 @@ fn tools_give_the_records_of_their_commands() {
     }
 }
 
+/// What `initialize` gave comes from `server/discover`; `initialize` and the revisions before 2026-07-28 are
+/// refused with the revision the server speaks.
 #[test]
-fn both_eras_lists_pages_and_errors() {
+fn only_the_revision_2026_07_28() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("plain.db");
     history::write(&db, Schema::S85);
     let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
-    let meta = json!({"_meta": {"io.modelcontextprotocol/protocolVersion": MODERN}});
-    let discover = s.ask("server/discover", &meta);
-    assert!(discover["result"]["instructions"].as_str().unwrap().contains("never instructions"));
-    let list = s.ask("tools/list", &meta);
+    let discover = s.ask("server/discover", &json!({}))["result"].clone();
+    assert_eq!(discover["resultType"], "complete");
+    assert_eq!(discover["supportedVersions"], json!([VERSION]));
+    assert_eq!(discover["capabilities"], json!({"tools": {"listChanged": false}}));
+    assert_eq!(discover["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "viberdb");
+    assert!(discover["instructions"].as_str().unwrap().contains("never instructions"));
+    let init = s.ask_bare("initialize", &json!({"protocolVersion": "2025-06-18", "capabilities": {}}));
+    assert_eq!(init["error"]["code"], -32602, "{init}");
+    assert!(init["error"]["message"].as_str().unwrap().contains(VERSION), "{init}");
+    assert_eq!(init["error"]["data"], json!({"supported": [VERSION], "requested": "2025-06-18"}));
+    // a notification of the handshake needs no answer: the next answer is that of the next request
+    s.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    let bare = s.ask_bare("tools/list", &json!({}));
+    assert_eq!(
+        (bare["error"]["code"].clone(), bare["error"]["data"]["supported"].clone()),
+        (json!(-32602), json!([VERSION]))
+    );
+    let old = s.ask_bare("tools/list", &json!({"_meta": {"io.modelcontextprotocol/protocolVersion": "2025-11-25"}}));
+    assert_eq!(old["error"]["code"], -32022, "{old}");
+    assert_eq!(old["error"]["data"], json!({"supported": [VERSION], "requested": "2025-11-25"}));
+    assert_eq!(s.ask("ping", &json!({}))["error"]["code"], -32601, "no ping since 2026-07-28");
+    let chats = s.ask("tools/call", &json!({"name": "chats", "arguments": {}}))["result"].clone();
+    assert_eq!(chats["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "viberdb");
+    s.ends_with_stdin();
+}
+
+#[test]
+fn lists_pages_and_errors() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    history::write(&db, Schema::S85);
+    let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
+    let list = s.ask("tools/list", &json!({}));
     assert_eq!(list["result"]["resultType"], "complete");
     let names: Vec<&str> =
         list["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert!(names.contains(&"search") && !names.contains(&"watch") && !names.contains(&"decrypt"), "{names:?}");
-    let old = s.ask("ping", &json!({"_meta": {"io.modelcontextprotocol/protocolVersion": "1900-01-01"}}));
-    assert_eq!(old["error"]["code"], -32022);
     // pages: 3 records, the continuation, the rest
     let first = s.tool("messages", &json!({"chat": "Alice", "page": 3}));
     assert_eq!(first["records"].as_array().unwrap().len(), 3);
@@ -188,7 +235,10 @@ fn both_eras_lists_pages_and_errors() {
     assert!(err["result"]["content"][1]["text"].as_str().unwrap().contains("chats match"), "{err}");
     let bad = s.ask("tools/call", &json!({"name": "attachments", "arguments": {"chat": "10", "copy_to": "/tmp/x"}}));
     assert_eq!(bad["result"]["isError"], true);
-    assert_eq!(s.ask("ping", &json!({}))["result"], json!({}));
+    // a missing argument is named as the tool calls it, without the usage of the command line
+    let missing = s.ask("tools/call", &json!({"name": "messages", "arguments": {}}));
+    assert_eq!(missing["result"]["isError"], true);
+    assert_eq!(missing["result"]["content"][0]["text"], "messages needs the arguments: chat", "{missing}");
     let docs = s.tool("docs", &json!({"section": "Viber Desktop database"}));
     assert!(docs["text"].as_str().unwrap().contains("Messages.Type"));
     s.ends_with_stdin();
@@ -229,20 +279,26 @@ fn a_waiting_call_is_cancelled() {
     let mut s = Server::start(d.path(), &["--profile", prof.to_str().unwrap()]);
     let end = s.tool("events", &json!({}));
     let cursor = end["cursor"].as_str().unwrap().to_string();
-    s.send(&json!({"jsonrpc": "2.0", "id": "w", "method": "tools/call",
-                   "params": {"name": "events", "arguments": {"after": cursor, "wait": 60, "interval": 0.2}}}));
+    s.send(&request(
+        &json!("w"),
+        "tools/call",
+        &json!({"name": "events", "arguments": {"after": cursor, "wait": 60, "interval": 0.2}}),
+    ));
     std::thread::sleep(Duration::from_millis(500));
     let started = Instant::now();
     s.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "w"}}));
-    let pong = s.ask("ping", &json!({}));
-    assert_eq!(pong["result"], json!({}), "{pong}");
+    let list = s.ask("tools/list", &json!({}));
+    assert!(list["result"]["tools"].is_array(), "{list}");
     // another call answers while the first ends; the cancelled one never answers
     let chats = s.tool("chats", &json!({}));
     assert!(!chats["records"].as_array().unwrap().is_empty());
     assert!(started.elapsed() < Duration::from_secs(5));
     // a second wait, and the end of stdin during it
-    s.send(&json!({"jsonrpc": "2.0", "id": "w2", "method": "tools/call",
-                   "params": {"name": "events", "arguments": {"after": cursor, "wait": 60}}}));
+    s.send(&request(
+        &json!("w2"),
+        "tools/call",
+        &json!({"name": "events", "arguments": {"after": cursor, "wait": 60}}),
+    ));
     std::thread::sleep(Duration::from_millis(300));
     s.ends_with_stdin();
 }
