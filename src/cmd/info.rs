@@ -98,8 +98,8 @@ fn counts(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
     let one = |sql: &str| -> Result<Value> { Ok(c.query_row(sql, [], |r| r.get_ref(0).map(sqlite::json))?) };
     let mut m = Map::new();
     match &o.origin {
-        Origin::Live { account, .. } => {
-            m.insert("account".into(), Value::from(account.id.clone()));
+        Origin::Live(l) => {
+            m.insert("account".into(), Value::from(l.account.id.clone()));
         }
         Origin::Backup { entry, .. } => {
             m.insert("account".into(), Value::from(entry.id.clone()));
@@ -107,7 +107,8 @@ fn counts(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
         Origin::Plain => {}
     }
     m.insert("decrypted".into(), Value::from(show(&o.db)));
-    if let Origin::Live { decrypted: d, .. } = &o.origin {
+    if let Origin::Live(l) = &o.origin {
+        let d = &l.decrypted;
         let r = &d.report;
         m.insert("key_scheme".into(), Value::from(d.key_scheme));
         m.insert("cache".into(), Value::from(show(d.path())));
