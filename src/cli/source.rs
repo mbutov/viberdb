@@ -36,6 +36,9 @@ pub struct Source {
     /// build the cache of the account anew instead of syncing it page by page
     #[arg(long, global = true)]
     pub refresh: bool,
+    /// also print the phones of people who are not in the owner's address book
+    #[arg(long, global = true)]
+    pub phones: bool,
 }
 
 impl Source {
@@ -55,6 +58,7 @@ impl Source {
             key: self.key,
             downloads: self.downloads,
             refresh: self.refresh,
+            phones: self.phones,
         }
     }
 }

@@ -1,3 +1,3 @@
 time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	forwarded	hit	block	match
-2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby	+375000000003	text	"tab	here, ""quoted"""	1010								false	true	true		text
+2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby		text	"tab	here, ""quoted"""	1010								false	true	true		text
 2025-12-06 06:05:40	1765001140000	20	Family	true	me		pin		1019								false	false	true		pin

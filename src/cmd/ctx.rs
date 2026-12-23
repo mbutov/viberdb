@@ -34,6 +34,8 @@ pub struct SourceSpec {
     pub key: Option<String>,
     pub downloads: Option<String>,
     pub refresh: bool,
+    /// print the phones of people outside the owner's address book too (spec 005 FR-019)
+    pub phones: bool,
 }
 
 /// What every command gets.
@@ -145,7 +147,7 @@ impl Ctx {
     /// The history, opened after `ready`.
     pub fn open(&self, sink: &mut dyn Sink) -> Result<Opened> {
         let r = self.ready(sink)?;
-        let data = Data::open(&r.db, r.owner.as_deref())?;
+        let data = Data::open(&r.db, r.owner.as_deref())?.with_phones(self.source.phones);
         Ok(Opened { data, db: r.db, origin: r.origin })
     }
 

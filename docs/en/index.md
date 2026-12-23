@@ -110,7 +110,13 @@ the chat name, the phone of the other person and the names and phones of group m
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
 `--machine-id ID|FILE`, `--user NAME`, `--key HEX`, `--downloads DIR`, `--plain FILE` (an already
 decrypted copy), `--backup DIR` (a [backup copy](#backup-copy)), `--refresh` (build the decrypted copy
-anew instead of syncing it).
+anew instead of syncing it), `--phones` (also the phones of people outside your address book).
+
+The phone of a person who is not in your address book (a group member, someone who wrote first) is
+shown only with `--phones`: without it `sender_phone` and the `phone` of `contacts` are null, `chats`
+leaves it out of `phones`, and such a person without a name is `contact N`. Your own phone and those
+of your address book are always shown; `--grep` finds such a person by the phone anyway (`match`:
+`phone`).
 Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors, a wrong option included.
 
 ### Search

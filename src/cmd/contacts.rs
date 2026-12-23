@@ -30,8 +30,9 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         if c.name.is_empty() && c.phone.is_empty() {
             continue;
         }
-        let mut text = format!("{:>6}  {:16}  {}", c.id, c.phone, c.name);
-        let mut json = c.json();
+        let phone = o.data.shown_phone(&c);
+        let mut text = format!("{:>6}  {:16}  {}", c.id, phone.unwrap_or_default(), c.name);
+        let mut json = c.json(phone);
         if let Some(m) = matched {
             text += &format!("  [{m}]");
             json.insert("match".into(), m.into());

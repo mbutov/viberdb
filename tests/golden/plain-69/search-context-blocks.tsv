@@ -1,7 +1,7 @@
 time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	forwarded	hit	block	match
-2025-12-06 05:58:40	1765000720000	30	+375000000004	false	+375000000004	+375000000004	text	yo	1012								false	true	true	1	text
-2025-12-06 06:00:40	1765000840000	30	+375000000004	false	+375000000004	+375000000004	text	yo!	1014								999	false	false	true	1	text
-2025-12-06 06:01:40	1765000900000	30	+375000000004	false	+375000000004	+375000000004	deleted		1015								false		false	1	
+2025-12-06 05:58:40	1765000720000	30	contact 4	false	contact 4		text	yo	1012								false	true	true	1	text
+2025-12-06 06:00:40	1765000840000	30	contact 4	false	contact 4		text	yo!	1014								999	false	false	true	1	text
+2025-12-06 06:01:40	1765000900000	30	contact 4	false	contact 4		deleted		1015								false		false	1	
 2025-12-06 05:50:40	1765000240000	10	Alice	false	Alice	+375000000002	link	https://example.org/a	1004								false	false	false	2	
 2025-12-06 05:51:40	1765000300000	10	Alice	false	Alice	+375000000002	photo	look	1005			photo.jpg	5	5ae0c1c8a5260bc7b6648f6fbd115c35	/elsewhere/photo.jpg	/elsewhere/thumb-5.jpg	false	false	true	2	text
 2025-12-06 05:52:40	1765000360000	10	Alice	false	Alice	+375000000002	file		1006			report.pdf	7	734526549aa5456d071139d61e90b9c0	/elsewhere/report.pdf		false	false	false	2	

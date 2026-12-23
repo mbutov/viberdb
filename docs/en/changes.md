@@ -85,6 +85,10 @@ Other changes:
 * Message records of every command (`messages`, `search`, `watch`, `events`) have `forwarded` after
   `edited`: true when Viber keeps a mark of a forward (`Info.generalFwdInfo`, bit 23 of the message
   flag, client flag 4 of an own message), null for a message whose content Viber erased (spec 005).
+* Incompatible: the phone of a person who is not in the owner's address book (no `Contact.Name`) is
+  shown only with the new global `--phones`: without it `sender_phone` (messages, search, events) and
+  the `phone` of `contacts` are null, `chats` leaves it out of `phones`, and such a person without a
+  Viber name is `contact N` instead of the phone. `--grep` still finds them by phone (spec 005).
 
 ## 0.6.0 (2026-12-22)
 

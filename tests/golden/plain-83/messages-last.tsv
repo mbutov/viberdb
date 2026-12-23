@@ -1,3 +1,3 @@
 time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edit_of	edited	forwarded
-2025-12-06 06:00:40	1765000840000	30	+375000000004	false	+375000000004	+375000000004	text	yo!	1014								999	false	false
-2025-12-06 06:01:40	1765000900000	30	+375000000004	false	+375000000004	+375000000004	deleted		1015								false	
+2025-12-06 06:00:40	1765000840000	30	contact 4	false	contact 4		text	yo!	1014								999	false	false
+2025-12-06 06:01:40	1765000900000	30	contact 4	false	contact 4		deleted		1015								false	

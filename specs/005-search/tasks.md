@@ -107,10 +107,10 @@ records, FR-017).
 
 ## Phase 7: FR-019 - `--phones`
 
-- [ ] T027 `src/cli/source.rs`, `src/cmd/ctx.rs`: the global `--phones`; `Data` knows it
-- [ ] T028 `src/history/`: the shown phone (`sender_phone`, `contacts.phone`, `chats.phones`), the name
+- [x] T027 `src/cli/source.rs`, `src/cmd/ctx.rs`: the global `--phones`; `Data` knows it
+- [x] T028 `src/history/`: the shown phone (`sender_phone`, `contacts.phone`, `chats.phones`), the name
   without the phone as fallback (R12); `--grep`, `--from` still find by phone
-- [ ] T029 golden outputs with and without `--phones`; docs, `changes.md`
+- [x] T029 golden outputs with and without `--phones`; docs, `changes.md`
 
 ## Phase 8: Checks on the owner's machines (left open for the owner)
 

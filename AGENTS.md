@@ -98,7 +98,9 @@ Ambiguous names fail with the list of candidates; then use the id.
 ## Message records
 
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
-`sender` (`me` for own messages), `sender_phone`, `type`, `text`, `token`,
+`sender` (`me` for own messages), `sender_phone` (null for a person outside
+the owner's address book, an empty `Contact.Name`, unless the global
+`--phones`; `contacts` and `chats` hide the same phones), `type`, `text`, `token`,
 `reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
 `payload_path`, `thumbnail_path`, `edited`, `forwarded` (a mark of a forward:
 `Info.generalFwdInfo`, bit 23 of the message flag, client flag 4 of an own

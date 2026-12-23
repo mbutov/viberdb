@@ -27,7 +27,8 @@ pub struct Message {
     pub chat: String,
     pub outgoing: bool,
     pub sender: String,
-    pub sender_phone: String,
+    /// None when it is hidden (spec 005 FR-019)
+    pub sender_phone: Option<String>,
     /// text, photo, ... reaction, typeN, unknown (`type` in the record)
     pub kind: String,
     pub text: Value,
@@ -59,7 +60,7 @@ impl Message {
         m.insert("chat".into(), Value::from(self.chat.clone()));
         m.insert("outgoing".into(), Value::Bool(self.outgoing));
         m.insert("sender".into(), Value::from(self.sender.clone()));
-        m.insert("sender_phone".into(), Value::from(self.sender_phone.clone()));
+        m.insert("sender_phone".into(), self.sender_phone.clone().map_or(Value::Null, Value::from));
         m.insert("type".into(), Value::from(self.kind.clone()));
         m.insert("text".into(), self.text.clone());
         m.insert("token".into(), self.token.clone());

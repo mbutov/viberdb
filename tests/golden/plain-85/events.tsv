@@ -8,12 +8,12 @@ message	6.0.0	2025-12-06 05:52:40	1765000360000	10	Alice	false	Alice	+3750000000
 message	7.0.0	2025-12-06 05:53:40	1765000420000	10	Alice	false	Alice	+375000000002	deleted		1007								false		
 message	8.0.0	2025-12-06 05:54:40	1765000480000	10	Alice	false	Alice	+375000000002	type99		1008								false		
 message	9.0.0	2025-12-06 05:55:40	1765000540000	10	Alice	false	Alice	+375000000002	unknown	no type	1009								false		
-message	10.0.0	2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby	+375000000003	text	"tab	here, ""quoted"""	1010								false		
+message	10.0.0	2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby		text	"tab	here, ""quoted"""	1010								false		
 message	11.0.0	2025-12-06 05:57:40	1765000660000	20	Family	true	me		sticker		1011								false		
-message	12.0.0	2025-12-06 05:58:40	1765000720000	30	+375000000004	false	+375000000004	+375000000004	text	yo	1012								false		
+message	12.0.0	2025-12-06 05:58:40	1765000720000	30	contact 4	false	contact 4		text	yo	1012								false		
 edited	13.0.0	2025-12-06 05:59:40	1765000780000	10	Alice	true	me		text	hello! / second line	1013								true	1002	
-edited	14.0.0	2025-12-06 06:00:40	1765000840000	30	+375000000004	false	+375000000004	+375000000004	text	yo!	1014								true	999	
-message	15.0.0	2025-12-06 06:01:40	1765000900000	30	+375000000004	false	+375000000004	+375000000004	deleted		1015								false		
+edited	14.0.0	2025-12-06 06:00:40	1765000840000	30	contact 4	false	contact 4		text	yo!	1014								true	999	
+message	15.0.0	2025-12-06 06:01:40	1765000900000	30	contact 4	false	contact 4		deleted		1015								false		
 message	16.0.0	2025-12-06 06:02:40	1765000960000	20	Family	false	Alice	+375000000002	service		1016								false		
 message	17.0.0	2025-12-06 06:03:40	1765001020000	10	Alice	false	Alice	+375000000002	call		1017								false		
 message	18.0.0	2025-12-06 06:04:40	1765001080000	10	Alice	true	me		voice		1018								false		
