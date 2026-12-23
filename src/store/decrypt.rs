@@ -1,5 +1,5 @@
 //! The account database for the commands (spec 001): the key that opens viber.db (research R2), the
-//! cache brought up to the live database (cache.rs) and the copy `decrypt -o` writes (research R8).
+//! cache brought up to the live database (cache/) and the copy `decrypt -o` writes (research R8).
 
 use std::env;
 use std::fs::{self, File};
@@ -38,7 +38,7 @@ impl Decrypted {
 /// Finds the key of the account and brings its cache to the state of viber.db; `refresh` builds the
 /// cache anew. When Viber kept writing, the previous cache answers (`Decrypted::lag`).
 /// Commands open their SQLite connection to the cache only after this: a sync must not run while this
-/// process has the cache open (cache.rs, write_changes).
+/// process has the cache open (cache/update.rs, write_changes).
 pub fn decrypt(profile: &Profile, account: &Account, explicit_key: Option<&str>, refresh: bool) -> Result<Decrypted> {
     decrypt_in(&crate::store::cache::default_dir(), profile, account, explicit_key, refresh)
 }
@@ -81,7 +81,7 @@ impl Session {
     }
 
     /// Brings the cache to the state of viber.db; a stale answer is only in the report (no warning).
-    /// The caller must not have the cache or its journal open (cache.rs, write_changes).
+    /// The caller must not have the cache or its journal open (cache/update.rs, write_changes).
     pub fn sync(&self, refresh: bool) -> Result<SyncReport> {
         cache::sync(&self.cache, &Source { db: &self.db, key: &self.key, scheme: self.scheme }, refresh)
     }

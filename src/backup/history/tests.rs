@@ -1,0 +1,404 @@
+use super::*;
+use crate::base::json::field;
+use crate::history::{Data, Query};
+use crate::viber::codes::{COMMUNITY, DELETED_FOR_EVERYONE, PIN};
+use serde_json::{Map, Value};
+
+const T0: i64 = 1_765_000_000_000;
+const MIN: i64 = 60_000;
+const NOW: i64 = 1_766_000_000_000;
+
+/// A message: id, minute, direction, chat, contact, token, code, body.
+type Row = (i64, i64, i64, i64, i64, i64, i64, &'static str);
+
+/// A history: contacts (id, name, number, mid), chats (id, name, token, flags, PGType), members,
+/// messages (id, minute, direction, chat, contact, token, code, body), reactions (id, minute, chat,
+/// contact, token, liked token).
+#[derive(Clone, Default)]
+struct Hist {
+    contacts: Vec<(i64, &'static str, &'static str, &'static str)>,
+    chats: Vec<(i64, &'static str, i64, i64, i64)>,
+    members: Vec<(i64, i64)>,
+    messages: Vec<Row>,
+    reactions: Vec<(i64, i64, i64, i64, i64, i64)>,
+}
+
+#[allow(clippy::too_many_lines, reason = "one scenario checked step by step")]
+fn make(path: &Path, split: bool, h: &Hist) {
+    let con = Connection::open(path).unwrap();
+    con.execute_batch(
+        "create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+         create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
+         create table ChatRelation(ChatID INTEGER, ContactID INTEGER);
+         create table Versions(VersionNumber TEXT, TimeStamp INT);
+         create table Settings(Title TEXT, Value TEXT);",
+    )
+    .unwrap();
+    if split {
+        con.execute_batch(
+            "insert into Versions values ('69.0.0.0', 1);
+             create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INT, Direction INT, Type INT,
+                                 ChatID INT, ContactID INT, Token INT);
+             create table Messages(EventID INTEGER PRIMARY KEY, Type INT, Body TEXT, Info TEXT, PayloadPath TEXT,
+                                   ThumbnailPath TEXT);
+             create trigger remove_event after delete on Events begin
+                 delete from Messages where EventID = old.EventID; end;",
+        )
+        .unwrap();
+    } else {
+        con.execute_batch(
+            "insert into Versions values ('83.0.0.0', 1);
+             create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INT, Direction INT, ChatID INT,
+                                 ContactID INT, Token INT, MessageType INT, Body TEXT, Info TEXT, PayloadPath TEXT,
+                                 ThumbnailPath TEXT);
+             create table Reactions(ReactionID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INT, ChatID INT,
+                                    ContactID INT, Token INT, MessageToken INT, ReactionType TEXT,
+                                    UNIQUE (ChatID, MessageToken, ContactID));",
+        )
+        .unwrap();
+    }
+    for (id, name, number, mid) in &h.contacts {
+        con.execute("insert into Contact values (?1, ?2, '', ?3, ?4)", rusqlite::params![id, name, number, mid])
+            .unwrap();
+    }
+    for (id, name, token, flags, pg) in &h.chats {
+        let token = (*token != 0).then_some(*token);
+        con.execute("insert into ChatInfo values (?1, ?2, ?3, ?4, ?5)", rusqlite::params![id, name, token, flags, pg])
+            .unwrap();
+    }
+    for (chat, contact) in &h.members {
+        con.execute("insert into ChatRelation values (?1, ?2)", [chat, contact]).unwrap();
+    }
+    for (id, min, dir, chat, contact, token, code, body) in &h.messages {
+        let ts = T0 + min * MIN;
+        let body = (code != &DELETED_FOR_EVERYONE).then_some(*body);
+        if split {
+            con.execute(
+                "insert into Events values (?1, ?2, ?3, 0, ?4, ?5, ?6)",
+                rusqlite::params![id, ts, dir, chat, contact, token],
+            )
+            .unwrap();
+            con.execute("insert into Messages values (?1, ?2, ?3, null, '', '')", rusqlite::params![id, code, body])
+                .unwrap();
+        } else {
+            con.execute(
+                "insert into Events values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, null, '', '')",
+                rusqlite::params![id, ts, dir, chat, contact, token, code, body],
+            )
+            .unwrap();
+        }
+    }
+    for (id, min, chat, contact, token, liked) in &h.reactions {
+        let ts = T0 + min * MIN;
+        if split {
+            con.execute(
+                "insert into Events values (?1, ?2, 0, 3, ?3, ?4, ?5)",
+                rusqlite::params![id, ts, chat, contact, token],
+            )
+            .unwrap();
+            con.execute(
+                "insert into Messages values (?1, null, ?2, null, '', '')",
+                rusqlite::params![id, liked.to_string()],
+            )
+            .unwrap();
+        } else {
+            con.execute(
+                "insert into Reactions values (?1, ?2, ?3, ?4, ?5, ?6, '1')",
+                rusqlite::params![id, ts, chat, contact, token, liked],
+            )
+            .unwrap();
+        }
+    }
+}
+
+/// The owner (1) and Alice (2) in a direct chat (10), Bob (3) with them in a group (20), a community
+/// (30) with a pin and four posts.
+fn first() -> Hist {
+    Hist {
+        contacts: vec![
+            (1, "Me", "+375000000001", "mid-me"),
+            (2, "Alice", "+375000000002", "mid-alice"),
+            (3, "Bob", "+375000000003", "mid-bob"),
+            (4, "Carol", "+375000000004", "mid-carol"),
+        ],
+        chats: vec![(10, "", 0, 0, 255), (20, "Family", 7001, 4, 255), (30, "News", 7002, 4, COMMUNITY)],
+        members: vec![(10, 1), (10, 2), (20, 1), (20, 2), (20, 3), (30, 1)],
+        messages: vec![
+            (1, 0, 0, 10, 2, 101, 1, "hi"),
+            (2, 1, 1, 10, 1, 102, 1, "hello"),
+            (3, 2, 0, 10, 2, 103, 1, "secret"),
+            (4, 3, 0, 20, 3, 104, 1, "family news"),
+            (5, 1, 0, 30, 4, 105, PIN, "pinned"),
+            (6, 2, 0, 30, 4, 106, 1, "post 1"),
+            (7, 3, 0, 30, 4, 107, 1, "post 2"),
+            (8, 4, 0, 30, 4, 108, 1, "post 3"),
+            (9, 5, 0, 30, 4, 109, 1, "post 4"),
+        ],
+        reactions: vec![(51, 6, 10, 2, 201, 102), (52, 7, 20, 2, 202, 104)],
+    }
+}
+
+struct Run {
+    _dir: tempfile::TempDir,
+    history: PathBuf,
+    built: Built,
+}
+
+use std::path::PathBuf;
+
+/// Builds the history of `profile` with `previous` (a history built the same way) carried over.
+fn run(split: bool, previous: Option<&Path>, profile: &Hist) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    let history = dir.path().join("history.db");
+    make(&history, split, profile);
+    let built = build(&history, previous, "375000000001", NOW).unwrap();
+    Run { _dir: dir, history, built }
+}
+
+fn records(path: &Path, chat: i64, reactions: bool) -> Vec<Map<String, Value>> {
+    let data = Data::open(path, Some("375000000001")).unwrap();
+    let mut out = Vec::new();
+    data.messages(&Query { chat_ids: Some(&[chat]), reactions, ..Default::default() }, |m| {
+        out.push(m.json());
+        Ok(())
+    })
+    .unwrap();
+    out
+}
+
+/// (text, deleted_for) of the messages of a chat.
+fn texts(path: &Path, chat: i64) -> Vec<(String, String)> {
+    records(path, chat, false)
+        .iter()
+        .map(|m| (field(m, "text").to_string(), field(m, "deleted_for").to_string()))
+        .collect()
+}
+
+fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+fn both(check: impl Fn(bool, &str)) {
+    for (split, name) in [(true, "27.x"), (false, "29.x")] {
+        check(split, name);
+    }
+}
+
+#[test]
+fn the_first_history_is_the_profile() {
+    both(|split, name| {
+        let r = run(split, None, &first());
+        assert_eq!((r.built.messages, r.built.new_messages, r.built.deleted), (9, 9, 0), "{name}");
+        let con = Connection::open(&r.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from sqlite_master where type = 'trigger'").unwrap(), 0, "{name}");
+        assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 0, "{name}: nothing noticed yet");
+    });
+}
+
+#[test]
+fn deleted_messages_stay_with_a_mark() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        // 103 deleted for me (gone), 102 deleted for everyone (code 72, text cleared), a new message
+        later.messages.retain(|m| m.5 != 103);
+        later.messages[1] = (2, 1, 1, 10, 1, 102, DELETED_FOR_EVERYONE, "");
+        later.messages.push((10, 8, 0, 10, 2, 110, 1, "new"));
+        let two = run(split, Some(&one.history), &later);
+        assert_eq!((two.built.messages, two.built.new_messages, two.built.deleted), (10, 1, 2), "{name}");
+        assert_eq!(
+            texts(&two.history, 10),
+            pairs(&[("hi", ""), ("hello", "everyone"), ("secret", "me"), ("new", "")]),
+            "{name}"
+        );
+        let m = &records(&two.history, 10, false)[2];
+        assert_eq!(m["deleted_in_viber"], serde_json::json!(crate::history::ts_local(&NOW.into())), "{name}");
+        assert_eq!(field(&records(&two.history, 10, false)[0], "sender"), "Alice", "{name}");
+
+        // the next run keeps the marks as they were; a message back in the profile loses its mark
+        let mut back = later.clone();
+        back.messages.push((3, 2, 0, 10, 2, 103, 1, "secret"));
+        let dir = tempfile::tempdir().unwrap();
+        let history = dir.path().join("h.db");
+        make(&history, split, &back);
+        build(&history, Some(&two.history), "375000000001", NOW + 1000).unwrap();
+        assert_eq!(
+            texts(&history, 10),
+            pairs(&[("hi", ""), ("hello", "everyone"), ("secret", ""), ("new", "")]),
+            "{name}"
+        );
+        let con = Connection::open(&history).unwrap();
+        assert_eq!(
+            count(&con, "select Noticed from ViberdbDeleted").unwrap(),
+            NOW,
+            "{name}: the first time it was noticed"
+        );
+    });
+}
+
+#[test]
+fn a_profile_restored_in_part_keeps_the_older_history_unmarked() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        // a new installation: other ids for everybody, only the messages from minute 2 on came back
+        let fresh = Hist {
+            contacts: vec![(1, "Me", "+375000000001", "mid-me"), (7, "Alice", "+375000000002", "mid-alice")],
+            chats: vec![(5, "", 0, 0, 255)],
+            members: vec![(5, 1), (5, 7)],
+            messages: vec![(1, 2, 0, 5, 7, 103, 1, "secret"), (2, 9, 0, 5, 7, 111, 1, "after")],
+            reactions: vec![],
+        };
+        let two = run(split, Some(&one.history), &fresh);
+        assert_eq!(
+            texts(&two.history, 5),
+            pairs(&[("hi", ""), ("hello", ""), ("secret", ""), ("after", "")]),
+            "{name}"
+        );
+        let senders: Vec<String> =
+            records(&two.history, 5, false).iter().map(|m| field(m, "sender").to_string()).collect();
+        assert_eq!(senders, ["Alice", "me", "Alice", "Alice"], "{name}");
+        // within the period of the profile the chats that did not come back count as deleted (FR-024)
+        assert_eq!(two.built.deleted, 5, "{name}");
+        // the chats the profile lost stay, with their members and messages
+        let data = Data::open(&two.history, Some("375000000001")).unwrap();
+        let family = data.resolve_chat("Family").unwrap();
+        assert_eq!((family.members, family.messages), (3, 1), "{name}");
+        assert!(family.id < 0 || family.id == 20, "{name}: {}", family.id);
+    });
+}
+
+#[test]
+fn the_cleanup_of_a_community_is_not_a_deletion() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        // Viber kept the pin and the last posts: post 1 went with the cleanup, post 3 was deleted
+        later.messages.retain(|m| ![106, 108].contains(&m.5));
+        later.contacts.retain(|c| c.0 != 4);
+        let two = run(split, Some(&one.history), &later);
+        assert_eq!(
+            texts(&two.history, 30),
+            pairs(&[("pinned", ""), ("post 1", ""), ("post 2", ""), ("post 3", "me"), ("post 4", "")]),
+            "{name}"
+        );
+        let data = Data::open(&two.history, Some("375000000001")).unwrap();
+        assert!(data.contact(4).is_some_and(|c| c.name == "Carol"), "{name}: the contact stays");
+    });
+}
+
+#[test]
+fn a_profile_without_messages_marks_nothing() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let empty = Hist { messages: vec![], reactions: vec![], ..first() };
+        let two = run(split, Some(&one.history), &empty);
+        assert_eq!((two.built.messages, two.built.deleted), (9, 0), "{name}");
+    });
+}
+
+#[test]
+fn reactions_follow_the_profile_except_on_messages_it_lost() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        later.reactions.clear(); // both taken back...
+        later.messages.retain(|m| m.5 != 102); // ...and the message of the first deleted
+        let two = run(split, Some(&one.history), &later);
+        let liked: Vec<String> = records(&two.history, 10, true)
+            .iter()
+            .filter(|m| field(m, "type") == "reaction")
+            .map(|m| field(m, "text").to_string())
+            .collect();
+        assert_eq!(liked, ["reaction to message 102"], "{name}");
+        assert!(records(&two.history, 20, true).iter().all(|m| field(m, "type") != "reaction"), "{name}");
+    });
+}
+
+#[test]
+fn the_journal_of_members() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        later.members.retain(|m| *m != (20, 3));
+        later.members.push((20, 4));
+        later.contacts.retain(|c| c.0 != 3);
+        let two = run(split, Some(&one.history), &later);
+        let con = Connection::open(&two.history).unwrap();
+        let mut st =
+            con.prepare("select ChatID, ContactID, Change, Noticed from ViberdbMembers order by Change").unwrap();
+        let rows: Vec<(i64, i64, String, i64)> = st
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .map(|x| x.unwrap())
+            .collect();
+        assert_eq!(rows, [(20, 4, "joined".into(), NOW), (20, 3, "left".into(), NOW)], "{name}");
+        let data = Data::open(&two.history, Some("375000000001")).unwrap();
+        assert!(data.contact(3).is_some_and(|c| c.name == "Bob"), "{name}: who left stays");
+        assert_eq!(data.resolve_chat("Family").unwrap().members, 3, "{name}: the members are the profile's");
+        // the journal is carried over
+        let three = run(split, Some(&two.history), &later);
+        let con = Connection::open(&three.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 2, "{name}");
+    });
+}
+
+#[test]
+fn a_profile_older_than_the_copy_is_translated_up() {
+    // the copy is in 83; the profile came back in 69 (an older Viber): the history stays in 83
+    let one = run(false, None, &first());
+    let mut older = first();
+    older.messages.retain(|m| m.5 != 103);
+    older.reactions.clear();
+    let two = run(true, Some(&one.history), &older);
+    assert_eq!((two.built.schema, two.built.messages, two.built.deleted), (Some(83), 9, 1));
+    assert_eq!(texts(&two.history, 10), pairs(&[("hi", ""), ("hello", ""), ("secret", "me")]));
+    let con = Connection::open(&two.history).unwrap();
+    assert_eq!(count(&con, "select count(*) from ViberdbOrigin where Schema = 69").unwrap(), 8, "translated");
+    assert_eq!(count(&con, "select count(*) from sqlite_master where name = 'Messages'").unwrap(), 0);
+}
+
+#[test]
+fn schemas_of_the_same_tables_keep_the_newer() {
+    let one = run(false, None, &first());
+    Connection::open(&one.history).unwrap().execute_batch("insert into Versions values ('85.0.0.0', 2)").unwrap();
+    let two = run(false, Some(&one.history), &first());
+    assert_eq!(two.built.schema, Some(85), "83 after 85: the history stays in 85");
+    assert!(meeting(Some(90), Some(83)).is_err());
+    assert!(meeting(None, Some(83)).is_err());
+    assert!(matches!(meeting(None, None), Ok(Meeting::Same)));
+}
+
+#[test]
+fn the_same_profile_again_gives_the_same_history() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        // a new installation: ids taken, chats and contacts lost, a message deleted for everyone
+        let fresh = Hist {
+            contacts: vec![(1, "Me", "+375000000001", "mid-me"), (2, "Dan", "+375000000009", "mid-dan")],
+            chats: vec![(10, "", 0, 0, 255)],
+            members: vec![(10, 1), (10, 2)],
+            messages: vec![(1, 2, 0, 10, 2, 900, 1, "other"), (3, 3, 0, 10, 2, 901, DELETED_FOR_EVERYONE, "")],
+            reactions: vec![],
+        };
+        let two = run(split, Some(&one.history), &fresh);
+        let three = run(split, Some(&two.history), &fresh);
+        assert_eq!((two.built.new_messages, three.built.new_messages), (2, 0), "{name}");
+        assert_eq!(Built { new_messages: 0, ..two.built.clone() }, three.built, "{name}");
+        let rows = |p: &Path| {
+            crate::sample::dump(p)
+                .into_iter()
+                .filter(|r| !r.starts_with("Versions") && !r.starts_with("sqlite_"))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(&two.history), rows(&three.history), "{name}");
+        let data = Data::open(&three.history, Some("375000000001")).unwrap();
+        assert_eq!(data.resolve_chat("Family").unwrap().messages, 1, "{name}");
+        assert_eq!(records(&three.history, 10, false).len(), 2, "{name}: Dan's chat is not Alice's");
+    });
+}
+
+#[test]
+fn ids_taken_in_the_profile_become_negative_and_stay() {
+    let mut ids = Ids::new([1, 2, 3].into_iter().collect());
+    assert_eq!((ids.take(7), ids.take(2), ids.take(3), ids.take(-1)), (7, -1, -2, -3));
+}

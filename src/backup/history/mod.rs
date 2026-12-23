@@ -1,0 +1,230 @@
+//! The history of an account in a backup copy (spec 002, research R2, R4 - R6): a page copy of the cache
+//! of the account, turned into the history of the copy. Viber's triggers are dropped (the copy is not a
+//! Viber database, and they would change other tables while rows are carried over), the tables of
+//! viberdb are added, and the rows of the previous history that the profile no longer has are carried
+//! over.
+
+mod carry;
+mod merge;
+mod sides;
+#[cfg(test)]
+mod tests;
+
+use std::collections::HashSet;
+use std::path::Path;
+
+use rusqlite::Connection;
+
+use self::merge::{load_messages, merge};
+use crate::base::error::Result;
+use crate::base::sqlite;
+use crate::viber::merge as sql;
+use crate::viber::schema::{Generation, columns, family, version as schema_version, viber_version};
+
+/// Version of the rules that build a history; a history of other rules is built again.
+pub const FORMAT: i64 = 1;
+
+/// The tables of viberdb in a history (docs/en/schema.md, "viberdb tables").
+const TABLES: &str = "
+    CREATE TABLE IF NOT EXISTS ViberdbDeleted (
+        EventID INTEGER PRIMARY KEY, Token INTEGER, Noticed INTEGER NOT NULL, DeletedFor TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS ViberdbOrigin (
+        EventID INTEGER PRIMARY KEY, Token INTEGER, Schema INTEGER, Profile INTEGER NOT NULL DEFAULT 1);
+    CREATE TABLE IF NOT EXISTS ViberdbMembers (
+        ChatID INTEGER NOT NULL, ContactID INTEGER NOT NULL, Change TEXT NOT NULL, Noticed INTEGER NOT NULL);";
+
+/// What a built history holds.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Built {
+    /// messages in the history
+    pub messages: i64,
+    /// messages of the profile the previous history did not have
+    pub new_messages: i64,
+    /// messages marked "deleted in Viber"
+    pub deleted: i64,
+    pub schema: Option<i64>,
+    pub viber_version: Option<String>,
+}
+
+/// The schema and the Viber version of a database file.
+pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
+    let con = sqlite::open_ro(path)?;
+    Ok((schema_version(&con, "main"), viber_version(&con, "main")))
+}
+
+/// Every message of the history (schema 83) as translated by viberdb from `schema`, unless it has an
+/// origin already.
+fn mark_translated(con: &Connection, schema: Option<i64>) -> Result<()> {
+    con.execute(sql::MARK_TRANSLATED, [schema])?;
+    Ok(())
+}
+
+fn drop_triggers(con: &Connection) -> Result<()> {
+    let names: Vec<String> = {
+        let mut st = con.prepare("select name from main.sqlite_master where type = 'trigger'")?;
+        st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for n in names {
+        con.execute_batch(&format!("drop trigger main.\"{}\"", n.replace('"', "\"\"")))?;
+    }
+    Ok(())
+}
+
+fn count(con: &Connection, sql: &str) -> Result<i64> {
+    Ok(con.query_row(sql, [], |r| r.get(0))?)
+}
+
+fn has_table(con: &Connection, db: &str, table: &str) -> Result<bool> {
+    Ok(!columns(con, db, table)?.is_empty())
+}
+
+/// The integers of the first column of a query.
+fn ids(con: &Connection, sql: &str) -> Result<HashSet<i64>> {
+    let mut st = con.prepare(sql)?;
+    let mut rows = st.query([])?;
+    let mut out = HashSet::new();
+    while let Some(r) = rows.next()? {
+        if let Some(i) = sqlite::json(r.get_ref(0)?).as_i64() {
+            out.insert(i);
+        }
+    }
+    Ok(out)
+}
+
+/// Gives out ids for rows carried over whose own id is taken: negative ones, which Viber never uses
+/// (its ids are AUTOINCREMENT), so they stay the same from run to run.
+struct Ids {
+    used: HashSet<i64>,
+    next: i64,
+}
+
+impl Ids {
+    fn new(used: HashSet<i64>) -> Ids {
+        let next = used.iter().copied().min().unwrap_or(0).min(0) - 1;
+        Ids { used, next }
+    }
+
+    /// `own` when it is free, else a new negative id.
+    fn take(&mut self, own: i64) -> i64 {
+        let id = if self.used.contains(&own) {
+            while self.used.contains(&self.next) {
+                self.next -= 1;
+            }
+            self.next
+        } else {
+            own
+        };
+        self.used.insert(id);
+        id
+    }
+}
+
+/// A number of rows as the i64 of the records.
+fn count_of(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+/// How the previous history meets the profile when their schemas differ (research R10).
+enum Meeting {
+    /// the same schema, or two of the same tables
+    Same,
+    /// the profile is older: it is translated up to the history
+    ProfileUp,
+    /// the history is older: a copy of it is translated up to the profile
+    HistoryUp,
+}
+
+fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
+    if profile == history {
+        return Ok(Meeting::Same);
+    }
+    match (profile.and_then(family), history.and_then(family)) {
+        (Some(p), Some(h)) if p == h => Ok(Meeting::Same),
+        (Some(p), Some(h)) if p < h => Ok(Meeting::ProfileUp),
+        (Some(_), Some(_)) => Ok(Meeting::HistoryUp),
+        _ => crate::base::error::fail(format!(
+            "the profile has database schema {} and the backup {}: viberdb cannot bring them together",
+            profile.map_or("unknown".into(), |s| s.to_string()),
+            history.map_or("unknown".into(), |s| s.to_string())
+        )),
+    }
+}
+
+/// Turns `work`, a page copy of the cache of the account `phone`, into the history of the copy, with the
+/// previous history `old` (if any) carried over; `now_ms` is the time deletions are noticed at. When the
+/// schemas differ, the older side is translated first; the history never goes to an older schema.
+pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Result<Built> {
+    let con = Connection::open(work)?;
+    // as Viber: no foreign keys (the bundled SQLite turns them on); rows are carried over in any order,
+    // and a cascade must not delete anything
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
+    drop_triggers(&con)?;
+    con.execute_batch(TABLES)?;
+    let mut new_messages = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
+    if let Some(old) = old {
+        let profile = schema_version(&con, "main");
+        let history = describe(old)?.0;
+        let how = meeting(profile, history)?;
+        let mut source = old.to_path_buf();
+        if let Meeting::ProfileUp = how {
+            crate::viber::migrate::to_83(&con)?;
+            mark_translated(&con, profile)?;
+        }
+        if let Meeting::HistoryUp = how {
+            // the previous history itself stays as it is (it is kept aside, FR-025)
+            source = work.with_extension("previous.part");
+            std::fs::copy(old, &source).map_err(|e| format!("{}: {e}", source.display()))?;
+            let c = Connection::open(&source)?;
+            c.execute_batch(TABLES)?;
+            crate::viber::migrate::to_83(&c)?;
+            mark_translated(&c, history)?;
+        }
+        con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
+        con.execute_batch("begin")?;
+        let merged = merge(&con, phone, now_ms).and_then(|n| {
+            if let Meeting::ProfileUp = how {
+                keep_indexes(&con)?;
+            }
+            if profile.and_then(family) == history.and_then(family) && profile < history {
+                // the same tables, an older schema: the history keeps the newer one
+                con.execute_batch(sql::KEEP_VERSIONS)?;
+            }
+            Ok(n)
+        });
+        match merged {
+            Ok(n) => {
+                new_messages = n;
+                con.execute_batch("commit")?;
+            }
+            Err(e) => {
+                let _ = con.execute_batch("rollback");
+                return Err(e);
+            }
+        }
+        con.execute_batch("detach database old")?;
+        if source != old {
+            let _ = std::fs::remove_file(&source);
+        }
+    }
+    let layout = Generation::of(&con, "main")?;
+    Ok(Built {
+        messages: count_of(load_messages(&con, layout, "main")?.len()),
+        new_messages,
+        deleted: count(&con, "select count(*) from ViberdbDeleted")?,
+        schema: schema_version(&con, "main"),
+        viber_version: viber_version(&con, "main"),
+    })
+}
+
+/// The indexes of the previous history on the tables a translation made anew (a profile older than the
+/// copy); one that cannot be made is left out.
+fn keep_indexes(con: &Connection) -> Result<()> {
+    let sql: Vec<String> = {
+        let mut st = con.prepare(sql::OLD_INDEXES)?;
+        st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for s in sql {
+        let _ = con.execute_batch(&s);
+    }
+    Ok(())
+}

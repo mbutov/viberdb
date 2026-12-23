@@ -1,0 +1,70 @@
+//! Copies of the cache: `decrypt -o`, the page copy of a backup history, and the fingerprint of a copy.
+
+use std::fs::{self, File};
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use super::{Cache, lock_account, persist};
+use crate::base::error::{IoContext, Result};
+use crate::base::paths;
+use crate::store::live;
+use crate::store::see::Layout;
+
+/// Temporary files of `decrypt -o` left by a killed run are removed when they are older than this.
+const OLD_PART: Duration = Duration::from_secs(3600);
+
+/// `decrypt -o`: the cache copied into `out` through a new file next to it (0600 from the first byte),
+/// renamed over `out` when complete. Under the lock of the account, so no sync changes the cache meanwhile.
+/// An interruption (Ctrl+C) deletes the temporary file; ones left by a killed run are removed after an hour.
+pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
+    let _lock = lock_account(cache)?;
+    let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    remove_old_parts(dir);
+    let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
+    let _interrupt = crate::base::interrupt::RemoveOnInterrupt::new(part.path());
+    paths::chmod(part.path(), 0o600).at(part.path())?;
+    let mut from = File::open(&cache.db).at(&cache.db)?;
+    io::copy(&mut from, part.as_file_mut()).at(part.path())?;
+    part.as_file().sync_all().at(part.path())?;
+    persist(part.into_temp_path(), out)
+}
+
+/// The fingerprint of the cache of an account, taken under its lock (no sync changes it meanwhile).
+pub fn fingerprint(cache: &Cache) -> Result<String> {
+    let _lock = lock_account(cache)?;
+    fingerprint_file(&cache.db)
+}
+
+/// The fingerprint of a page copy of viber.db (the cache or a copy of it): SHA-256 over the page size,
+/// the number of pages and the nonce of every page. A nonce is new with every write of a page, so equal
+/// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read.
+pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let file = File::open(path).at(path)?;
+    let mut head = [0u8; 100];
+    crate::store::io::read_at(&file, &mut head, 0).at(path)?;
+    let layout =
+        Layout::from_header(&head).map_err(|e| crate::base::error::Error::Msg(format!("{}: {e}", path.display())))?;
+    let pages = u32::try_from(file.metadata().at(path)?.len() / layout.page_size as u64).unwrap_or(u32::MAX);
+    let mut h = Sha256::new();
+    h.update((layout.page_size as u64).to_le_bytes());
+    h.update(pages.to_le_bytes());
+    for nonce in live::read_nonces(&file, layout, pages).at(path)? {
+        h.update(nonce);
+    }
+    Ok(crate::base::hash::hex(&h.finalize()))
+}
+
+/// `.viberdb-*.part` files in `dir` older than OLD_PART: copies of `decrypt -o` that were killed.
+fn remove_old_parts(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        let old = e.metadata().ok().and_then(|m| m.modified().ok()).and_then(|t| t.elapsed().ok());
+        if name.starts_with(".viberdb-") && name.ends_with(".part") && old.is_some_and(|age| age > OLD_PART) {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
