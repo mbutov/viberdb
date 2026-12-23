@@ -690,3 +690,134 @@ fn a_schema_newer_than_viberdb_knows_is_kept_aside() {
     assert_eq!(fs::read(v.history()).unwrap(), history, "the history of the copy is not changed");
     assert_eq!(check(&v, false), (0, vec![]));
 }
+
+/// A copy made with Viber 27.x: the tables with the foreign keys Viber declares (it runs without them),
+/// a photo with its transfer, a like, a call.
+const COPY_69_FK: &str = "
+    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+    create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
+    create table ChatRelation(ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
+                              PGRole INTEGER);
+    create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER, Direction INTEGER, Type INTEGER,
+                        ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
+                        Token INTEGER);
+    create table Messages(EventID INTEGER PRIMARY KEY REFERENCES Events (EventID), Type INTEGER, Status INTEGER,
+                          Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT, PGIsLiked INTEGER);
+    create table Calls(EventID INTEGER PRIMARY KEY REFERENCES Events (EventID), Type INTEGER, Status INTEGER,
+                       Duration INTEGER);
+    create table LikeRelation(LikeEventID INTEGER REFERENCES Events (EventID) ON DELETE CASCADE, MessageToken INTEGER);
+    create table DownloadFile(EventID INTEGER REFERENCES Events (EventID), Path TEXT);
+    create table EventsMetaData(EventID INTEGER REFERENCES Events (EventID) ON DELETE CASCADE, Value TEXT);
+    create table Versions(VersionNumber TEXT, TimeStamp INT);
+    create table Settings(Title TEXT, Value TEXT);
+    insert into Versions values ('69.0.0.0', 1);
+    insert into Settings values ('ViberVersion', '27.3.0.2');
+    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me'), (2, 'Alice', '', '+375000000002', 'mid-alice'),
+                               (3, 'Bob', '', '+375000000003', 'mid-bob');
+    insert into ChatInfo values (10, '', null, 0, 255), (20, 'Family', 7001, 4, 255);
+    insert into ChatRelation values (10, 1, 1), (10, 2, 1), (20, 1, 2), (20, 2, 1), (20, 3, 1);
+    insert into Events values (1, 1765000000000, 0, 0, 10, 2, 1000), (2, 1765000060000, 0, 0, 10, 2, 1001),
+                              (3, 1765000120000, 1, 0, 10, 1, 1002), (4, 1765000180000, 0, 0, 20, 3, 1003),
+                              (5, 1765000190000, 0, 3, 10, 2, 5000000001), (6, 1764000000000, 0, 1, 10, 2, 1005);
+    insert into Messages values (1, 1, 2, 'Привет', null, '', '', null), (2, 2, 2, '', null, '', '', null),
+                                (3, 1, 2, 'hi', null, '', '', null), (4, 1, 2, 'family news', null, '', '', null),
+                                (5, null, 2, '1002', null, '', '', 1);
+    insert into Calls values (6, 0, 6, 0);
+    insert into LikeRelation values (5, 1002);
+    insert into DownloadFile values (2, 'photo');
+    insert into EventsMetaData values (2, 'x');";
+
+/// The same account after Viber 29.7 (schema 83), numbered anew: Alice 7, Bob 5, Carol 8 joined the family
+/// and Bob left it, the direct chat is 15 and the family 25; "hi" was deleted, a message came.
+const PROFILE_83_ANEW: &str = "
+    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+    create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
+    create table ChatRelation(ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
+                              PGRole INTEGER);
+    create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER NOT NULL, Direction INTEGER NOT NULL,
+                        ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
+                        Token INTEGER NOT NULL, MessageType INTEGER, MessageStatus INTEGER, Body TEXT, Info TEXT,
+                        PayloadPath TEXT, ThumbnailPath TEXT);
+    create table Reactions(ReactionID INTEGER PRIMARY KEY AUTOINCREMENT, ChatID INTEGER NOT NULL,
+                           MessageToken INTEGER NOT NULL, ContactID INTEGER REFERENCES Contact (ContactID) ON DELETE CASCADE,
+                           ReactionType TEXT NOT NULL, TimeStamp INTEGER NOT NULL, Token INTEGER NOT NULL DEFAULT 0,
+                           UNIQUE (ChatID, MessageToken, ContactID));
+    create table DownloadFile(EventID INTEGER REFERENCES Events (EventID), Path TEXT);
+    create table EventsMetaData(EventID INTEGER REFERENCES Events (EventID) ON DELETE CASCADE, Value TEXT);
+    create table Versions(VersionNumber TEXT, TimeStamp INT);
+    create table Settings(Title TEXT, Value TEXT);
+    insert into Versions values ('69.0.0.0', 1), ('83.0.0.0', 2);
+    insert into Settings values ('ViberVersion', '29.7.0.15');
+    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me'), (5, 'Bob', '', '+375000000003', 'mid-bob'),
+                               (7, 'Alice', '', '+375000000002', 'mid-alice'), (8, 'Carol', '', '+375000000004', 'mid-carol');
+    insert into ChatInfo values (15, '', null, 0, 255), (25, 'Family', 7001, 4, 255);
+    insert into ChatRelation values (15, 1, 1), (15, 7, 1), (25, 1, 2), (25, 7, 1), (25, 8, 1);
+    insert into Events values (1, 1765000180000, 0, 25, 5, 1003, 1, 2, 'family news', null, '', ''),
+                              (2, 1765000000000, 0, 15, 7, 1000, 1, 2, 'Привет', null, '', ''),
+                              (3, 1765000060000, 0, 15, 7, 1001, 2, 2, '', null, '', ''),
+                              (4, 1765000240000, 0, 15, 7, 1004, 1, 2, 'новое', null, '', '');
+    insert into Reactions values (1, 15, 1000, 7, '1', 1765000200000, 0);
+    insert into DownloadFile values (3, 'photo');
+    insert into EventsMetaData values (3, 'x');";
+
+#[test]
+fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
+    let mut v = Viber::with_history(COPY_69_FK);
+    let r = &v.backup(&[])[0];
+    assert_eq!(r["messages"].as_i64(), Some(4), "in 27.x a call is not a message");
+    v.replace(PROFILE_83_ANEW);
+    let r = &v.backup(&[])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["new_messages"].as_i64(), r["deleted"].as_i64()),
+        (Some(6), Some(1), Some(1)),
+        "{r}"
+    );
+    let m = v.manifest();
+    let acc = &m["accounts"][0];
+    assert_eq!(acc["schema_version"].as_i64(), Some(83));
+    assert!(v.backup_dir().join(acc["schema_changes"][0]["previous"].as_str().unwrap()).is_file());
+    let con = rusqlite::Connection::open(v.history()).unwrap();
+    let ok: String = con.query_row("pragma integrity_check", [], |r| r.get(0)).unwrap();
+    let broken: i64 = con.query_row("select count(*) from pragma_foreign_key_check", [], |r| r.get(0)).unwrap();
+    let kept: (i64, i64) = con
+        .query_row("select (select count(*) from DownloadFile), (select count(*) from EventsMetaData)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    let members: Vec<(i64, i64, String)> = con
+        .prepare("select ChatID, ContactID, Change from ViberdbMembers order by Change")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect();
+    assert_eq!((ok.as_str(), broken, kept), ("ok", 0, (1, 1)));
+    assert_eq!(members, [(25, 8, "joined".into()), (25, 5, "left".into())]);
+    drop(con);
+    let chats: Vec<(i64, String)> = v
+        .on_copy(&["--format", "json", "chats", "--all"])
+        .iter()
+        .map(|c| (c["id"].as_i64().unwrap(), c["name"].as_str().unwrap().to_string()))
+        .collect();
+    assert_eq!(chats, [(15, "Alice".into()), (25, "Family".into())], "the chats of the profile, nothing else");
+    let alice = v.on_copy(&["--format", "json", "messages", "Alice", "--reactions"]);
+    let got: Vec<(&str, &str, &str)> = alice
+        .iter()
+        .map(|m| {
+            let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("-");
+            (s("type"), s("sender"), s("deleted_for"))
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("call", "Alice", "-"),
+            ("text", "Alice", "-"),
+            ("photo", "Alice", "-"),
+            ("text", "me", "me"),
+            ("reaction", "Alice", "-"),
+            ("reaction", "Alice", "-"),
+            ("text", "Alice", "-")
+        ]
+    );
+}
