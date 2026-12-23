@@ -1,0 +1,76 @@
+# Tasks: MCP server for agents
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md),
+[data-model.md](./data-model.md), [contracts/mcp.md](./contracts/mcp.md)
+
+**Tests**: required (constitution VI): unit tests of the protocol and the tools, `tests/mcp.rs` with the
+server against the commands on the synthetic histories of schemas 69, 83, 85; no real history.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can be done in parallel (other files, no open dependencies)
+- **[Story]**: the user story of spec.md (US1-US3)
+
+Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `AGENTS.md`,
+`docs/{en,ru}/changes.md` under 0.7.0); before it `cargo fmt --check`,
+`cargo clippy --all-targets -- -D warnings`, `VIBERDB_NO_SMOKE=1 cargo test`.
+
+## Phase 1: Plan
+
+- [x] T001 plan.md, research.md, data-model.md, contracts/mcp.md, tasks.md; the spec and its checklist
+  in English; the decisions of the agent in Clarifications
+
+## Phase 2: Foundational
+
+- [ ] T002 `src/cmd/mod.rs`: `Accepts::mcp`, `accepts(name)` for a command by its name, `Command::name`
+- [ ] T003 `src/base/error.rs`: `Error::Stopped` (the reader has what it asked for); `cli` takes it as
+  success
+- [ ] T004 `tests/architecture.rs`: the layer `mcp` (cmd, out, setup, base), `cli` may use `mcp`
+
+## Phase 3: User Story 1 - Reading and searching the history with tools (P1) - MVP
+
+**Goal**: `viberdb mcp` lists the reading tools and answers `tools/call` with the records of the
+command.
+
+**Independent Test**: `tests/mcp.rs`: start `viberdb --plain <history> mcp`, initialize (both eras),
+list the tools, call each with the arguments of a golden case, compare the records with
+`--format json` of the command (ids as strings).
+
+- [ ] T005 [US1] `src/mcp/protocol.rs`: JSON-RPC lines, `initialize`, `server/discover`, `ping`,
+  versions (R1), errors -32600/-32601/-32602/-32022
+- [ ] T006 [US1] `src/mcp/tools.rs`: tools and their input schemas from clap (R2), arguments -> argv
+  -> `Command`, `account`, `page`, `offset`, `copy_to` refused
+- [ ] T007 [US1] `src/mcp/sink.rs`: the page, notes, lines, cursor, ids as strings, `Stopped` (R3-R5)
+- [ ] T008 [US1] `src/mcp/mod.rs`: the loop over stdin, calls in threads, answers under a lock, the end
+  with stdin; `src/cli/mod.rs`: the command `mcp`
+- [ ] T009 [US1] the rules (`instructions`) and the tool descriptions (R7); the notice of results
+- [ ] T010 [US1] `tests/mcp.rs`: both eras, tools/list (only reading tools, `readOnlyHint`), each tool
+  against its command on schemas 69, 83, 85 (SC-001), pages and `next`, an ambiguous chat as a tool
+  error and the server going on, a record with an instruction-like text only inside `text` (SC-005)
+
+## Phase 4: User Story 2 and User Story 3 - New since last time; files (P2, P3)
+
+- [ ] T011 [US2] `src/cmd/follow.rs`: waiting looks at `closed()` every 100 ms; `events` as a tool with
+  `wait`, `cursor` and `next: {"after": ...}` (R4)
+- [ ] T012 [US2] cancellation (`notifications/cancelled`) and concurrent calls; tests: a call with
+  `wait` cancelled returns at once, two calls at once, the end of stdin during a wait
+- [ ] T013 [US3] `attachments` as a tool on a synthetic profile: the paths and states, no file
+  written; `copy_to` refused
+- [ ] T014 `docs --section TITLE` (R8); the tool `docs`
+- [ ] T015 docs: `docs/{en,ru}/index.md` (a section "MCP server": start, client settings, tools,
+  results, rules), `llms.txt`, `AGENTS.md`, `changes.md`
+
+## Phase 5: Checks on the owner's machines (left open for the owner)
+
+- [ ] T016 Claude Code and MCP Inspector on Linux, macOS and Windows: connect, `chats`, `messages`,
+  `search`, `events` with `wait` 30 s while a message is sent from the phone (SC-003, SC-007, SC-008)
+- [ ] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
+  are the same byte for byte, no file outside the cache (SC-002)
+- [ ] T018 10 minutes idle: CPU below 0.1% of a core, no writes; closing stdin ends the process within
+  1 s (SC-004); `chats` within 0.3 s on the largest account (SC-006)
+- [ ] T019 Check which protocol revision each client uses and that both eras work with them (R1)
+
+## Dependencies & Execution Order
+
+- Phase 1 -> Phase 2 -> Phase 3 (MVP) -> Phase 4 -> Phase 5.
+- In Phase 3: T005, T006, T007 in parallel, then T008, T009, T010.
