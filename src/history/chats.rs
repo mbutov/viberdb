@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use super::Data;
 use super::time::ts_local;
@@ -22,6 +22,25 @@ pub struct Chat {
     pub messages: i64,
     pub first: String,
     pub last: String,
+}
+
+impl Chat {
+    /// The record of `chats`; `phones`: the other person of a direct chat.
+    pub fn json(&self) -> Map<String, Value> {
+        let mut d = Map::new();
+        d.insert("id".into(), Value::from(self.id));
+        d.insert("kind".into(), Value::from(self.kind));
+        d.insert("name".into(), Value::from(self.name.clone()));
+        d.insert("members".into(), Value::from(self.members));
+        d.insert("messages".into(), Value::from(self.messages));
+        d.insert("first".into(), Value::from(self.first.clone()));
+        d.insert("last".into(), Value::from(self.last.clone()));
+        d.insert(
+            "phones".into(),
+            Value::from(if self.kind == "direct" { self.phones.join(" ") } else { String::new() }),
+        );
+        d
+    }
 }
 
 impl Data {

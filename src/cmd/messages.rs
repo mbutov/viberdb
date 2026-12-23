@@ -1,11 +1,10 @@
 //! `messages CHAT`: one chat in time order.
 
 use clap::Args;
-use serde_json::Value;
 
 use super::{Ctx, Status, render, time_arg};
 use crate::base::error::Result;
-use crate::history::{Query, has_file};
+use crate::history::Query;
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -55,15 +54,13 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     }
     sink.heading(&format!("# {} (chat {}, {})", chat.name, chat.id, chat.kind));
     for mut m in rows {
-        let path = match &att {
-            Some(att) if has_file(&m) => Some(att.resolve(&m).0),
-            _ => None,
-        };
-        if let Some(p) = &path {
-            m.insert("local_path".into(), Value::from(p.clone()));
+        if let Some(att) = &att
+            && m.has_file()
+        {
+            m.local_path = Some(att.resolve(&m).0);
         }
-        let text = render::message(&m, false, path.as_deref());
-        sink.record(&Row { json: m, text })?;
+        let text = render::message(&m, false, m.local_path.as_deref());
+        sink.record(&Row { json: m.json(), text })?;
     }
     Ok(Status::Ok)
 }

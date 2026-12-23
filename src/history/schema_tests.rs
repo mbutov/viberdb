@@ -1,6 +1,7 @@
 //! The same history in both layouts: Viber 27.x (Events + Messages, reactions as Events.Type 3)
 //! and Viber 29.x (message fields in Events, reactions in Reactions).
 use super::*;
+use crate::base::json::field;
 use serde_json::json;
 
 const T0: i64 = 1765000000000;
@@ -119,10 +120,10 @@ fn both(check: impl Fn(&Data, &str)) {
     }
 }
 
-fn messages(data: &Data, chat: i64, reactions: bool) -> Vec<Message> {
+fn messages(data: &Data, chat: i64, reactions: bool) -> Vec<Map<String, Value>> {
     let mut out = Vec::new();
     data.messages(&Query { chat_ids: Some(&[chat]), reactions, ..Default::default() }, |m| {
-        out.push(m);
+        out.push(m.json());
         Ok(())
     })
     .unwrap();
@@ -166,7 +167,9 @@ fn message_types_and_fields() {
 #[test]
 fn following_the_history() {
     both(|data, layout| {
-        let after = |c: Cursor, chats: Option<&[i64]>| data.after(c, chats, true).unwrap();
+        let after = |c: Cursor, chats: Option<&[i64]>| -> Vec<(Cursor, Map<String, Value>)> {
+            data.after(c, chats, true).unwrap().into_iter().map(|(c, m)| (c, m.json())).collect()
+        };
         let all = after(Cursor::default(), None);
         assert_eq!(all.len(), 13, "{layout}: 11 events (with the edits) and 2 reactions");
         assert_eq!(all.last().unwrap().0, data.cursor().unwrap(), "{layout}: the last cursor is the end");
@@ -181,9 +184,7 @@ fn following_the_history() {
         let family = after(Cursor::default(), Some(&[20]));
         assert!(family.iter().all(|(_, m)| m["chat_id"] == json!(20)), "{layout}");
         assert_eq!(family.len(), 2, "{layout}: a message and a reaction");
-        assert!(
-            data.after(Cursor::default(), None, false).unwrap().iter().all(|(_, m)| field(m, "type") != "reaction")
-        );
+        assert!(data.after(Cursor::default(), None, false).unwrap().iter().all(|(_, m)| m.kind != "reaction"));
     });
 }
 

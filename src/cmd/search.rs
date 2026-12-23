@@ -41,7 +41,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     };
     o.data.messages(&q, |m| {
         let text = render::message(&m, ids.is_none(), None);
-        sink.record(&Row { json: m, text })
+        sink.record(&Row { json: m.json(), text })
     })?;
     Ok(Status::Ok)
 }

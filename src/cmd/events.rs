@@ -109,7 +109,7 @@ fn print(sink: &mut dyn Sink, batch: &Batch) -> Result<Status> {
     }
     sink.columns(crate::history::COLUMNS);
     for r in &batch.records {
-        sink.record(&Row { json: r.clone(), text: render::event(r) })?;
+        sink.record(&Row { json: r.json(), text: render::event(r) })?;
     }
     sink.trailer(&CursorRecord(batch.cursor))?;
     Ok(Status::Ok)

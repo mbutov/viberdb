@@ -8,7 +8,7 @@ use super::follow::{self, Deletions};
 use super::{Ctx, Status, chat_ids, render};
 use crate::base::error::Result;
 use crate::base::paths;
-use crate::history::{Batch, Follow, Since};
+use crate::history::{Batch, Body, Event, Follow, Since};
 use crate::history::{Cursor, Data, Query};
 use crate::out::{Row, Sink};
 use crate::store::cache::Sync;
@@ -90,9 +90,8 @@ fn start(
         Some(Since::Time(t)) => {
             let q = Query { chat_ids: f.chat_ids, since: Some(*t), reactions: f.reactions, ..Default::default() };
             data.messages(&q, |m| {
-                let r = crate::history::record(crate::history::kind(&m), cursor, m);
-                let text = render::event(&r);
-                sink.record(&Row { json: r, text })
+                let e = Event { event: crate::history::kind(&m), cursor, body: Body::Message(Box::new(m)) };
+                sink.record(&Row { json: e.json(), text: render::event(&e) })
             })?;
             Ok(cursor)
         }
@@ -161,7 +160,7 @@ fn print_batch(sink: &mut dyn Sink, batch: &Batch) -> Result<()> {
         sink.note(&format!("viberdb: {w}"));
     }
     for r in &batch.records {
-        sink.record(&Row { json: r.clone(), text: render::event(r) })?;
+        sink.record(&Row { json: r.json(), text: render::event(r) })?;
     }
     Ok(())
 }

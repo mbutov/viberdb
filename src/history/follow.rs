@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use serde_json::Value;
 
 use super::Data;
-use super::message::{Message, field};
+use super::record::{Body, Event, Message};
 use super::time::parse_time;
 use crate::base::error::{Error, Result};
 use crate::base::sqlite;
@@ -78,13 +78,11 @@ impl Data {
                     .collect::<rusqlite::Result<_>>()?;
                 let mut m = self.message(&cols, &names);
                 // new: changed later only by an edit of its own; an edit carries the new text
-                let is_edit = m.contains_key("edit_of");
-                m.insert("edited".into(), Value::Bool(is_edit));
+                m.edited = m.edit_of.is_some();
                 out.push((cols[0].as_i64().unwrap_or(0), m));
             }
             Ok(out)
         };
-        let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
         if self.layout.generation == Generation::V27 {
             // 27.x: reactions are events too, one sequence
             let all = rows(sql::messages(self.layout, reactions.then_some(self.self_id)), after.event)?;
@@ -101,7 +99,7 @@ impl Data {
         let (mut i, mut j, mut at) = (0, 0, after);
         let mut out = Vec::with_capacity(msgs.len() + reacts.len());
         while i < msgs.len() || j < reacts.len() {
-            let take_msg = j >= reacts.len() || (i < msgs.len() && ts(&msgs[i].1) <= ts(&reacts[j].1));
+            let take_msg = j >= reacts.len() || (i < msgs.len() && msgs[i].1.ts_ms() <= reacts[j].1.ts_ms());
             if take_msg {
                 at.event = msgs[i].0;
                 out.push((at, msgs[i].1.clone()));
@@ -168,11 +166,11 @@ pub struct Follow<'a> {
     pub reactions: bool,
 }
 
-/// The kind of an event record.
+/// The kind of the event of a message.
 pub fn kind(m: &Message) -> &'static str {
-    if field(m, "type") == "reaction" {
+    if m.kind == "reaction" {
         "reaction"
-    } else if m.contains_key("edit_of") {
+    } else if m.edit_of.is_some() {
         "edited"
     } else {
         "message"
@@ -182,7 +180,7 @@ pub fn kind(m: &Message) -> &'static str {
 /// What came after a cursor.
 #[derive(Debug, Default)]
 pub struct Batch {
-    pub records: Vec<Message>,
+    pub records: Vec<Event>,
     /// the cursor after the records: the end of the history, or (with a limit) the last record
     pub cursor: Cursor,
     /// for stderr: the cursor was ahead, deletions were dropped from the journal, the cache was rebuilt
@@ -222,7 +220,7 @@ pub struct Noticed {
     pub pos: i64,
     pub noticed: i64,
     pub event: &'static str,
-    pub record: Message,
+    pub record: Body,
 }
 
 /// Messages (with the cursor after each) and records of the journal after `from`, each sequence in its own
@@ -234,33 +232,23 @@ pub fn merge(
     dels: &[Noticed],
     (from, end): (Cursor, Cursor),
     limit: Option<usize>,
-) -> (Vec<Message>, Cursor) {
-    let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
+) -> (Vec<Event>, Cursor) {
     let (mut i, mut j, mut at) = (0, 0, from);
     let mut records = Vec::new();
     while (i < msgs.len() || j < dels.len()) && limit.is_none_or(|n| records.len() < n) {
-        if j >= dels.len() || (i < msgs.len() && ts(&msgs[i].1) <= dels[j].noticed) {
+        if j >= dels.len() || (i < msgs.len() && msgs[i].1.ts_ms() <= dels[j].noticed) {
             let (c, m) = &msgs[i];
             (at.event, at.reaction) = (c.event, c.reaction);
-            records.push(record(kind(m), at, m.clone()));
+            records.push(Event { event: kind(m), cursor: at, body: Body::Message(Box::new(m.clone())) });
             i += 1;
         } else {
             at.deletion = dels[j].pos;
-            records.push(record(dels[j].event, at, dels[j].record.clone()));
+            records.push(Event { event: dels[j].event, cursor: at, body: dels[j].record.clone() });
             j += 1;
         }
     }
     let cursor = if i < msgs.len() || j < dels.len() { at } else { end.max(from) };
     (records, cursor)
-}
-
-/// `m` with `event` and `cursor` in front.
-pub fn record(event: &str, cursor: Cursor, m: Message) -> Message {
-    let mut r = Message::new();
-    r.insert("event".into(), Value::from(event));
-    r.insert("cursor".into(), Value::from(cursor.to_string()));
-    r.extend(m);
-    r
 }
 
 /// A cursor that does not parse, explained.

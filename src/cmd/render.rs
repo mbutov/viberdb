@@ -1,7 +1,7 @@
 //! The text of the records many commands share: a message, an event.
 
 use crate::base::json::{plain, truthy};
-use crate::history::{Message, field};
+use crate::history::{Body, Event, Message};
 
 /// The first n characters (not bytes).
 pub fn chars(s: &str, n: usize) -> String {
@@ -9,39 +9,33 @@ pub fn chars(s: &str, n: usize) -> String {
 }
 
 pub fn message(m: &Message, with_chat: bool, path: Option<&str>) -> String {
-    let mut head = format!("{} ", field(m, "time"));
+    let mut head = format!("{} ", m.time);
     if with_chat {
-        head += &format!("[{}] ", field(m, "chat"));
+        head += &format!("[{}] ", m.chat);
     }
-    head += field(m, "sender");
-    let mut body = plain(&m["text"]);
-    let kind = field(m, "type");
-    if kind != "text" {
-        let mut label = kind.to_string();
-        if truthy(&m["file_name"]) {
-            label += &format!(": {}", plain(&m["file_name"]));
+    head += &m.sender;
+    let mut body = plain(&m.text);
+    if m.kind != "text" {
+        let mut label = m.kind.clone();
+        if truthy(&m.file_name) {
+            label += &format!(": {}", plain(&m.file_name));
         }
         body = format!("[{label}] {body}").trim_end().to_string();
     }
     if let Some(p) = path.filter(|p| !p.is_empty()) {
         body += &format!("  <{p}>");
     }
-    if truthy(&m["reply_text"]) {
-        body = format!("(reply to: {}) {body}", chars(&plain(&m["reply_text"]), 60));
+    if truthy(&m.reply_text) {
+        body = format!("(reply to: {}) {body}", chars(&plain(&m.reply_text), 60));
     }
     format!("{head}: {}", body.replace('\n', "\n    "))
 }
 
 /// An event record of watch/events as text.
-pub fn event(r: &Message) -> String {
-    match field(r, "event") {
-        "deleted" => format!(
-            "{} [{}] a message was deleted (for {})",
-            field(r, "time"),
-            field(r, "chat"),
-            field(r, "deleted_for")
-        ),
-        "edited" => format!("{} (edited)", message(r, true, None)),
-        _ => message(r, true, None),
+pub fn event(e: &Event) -> String {
+    match &e.body {
+        Body::Deleted(d) => format!("{} [{}] a message was deleted (for {})", d.time, d.chat, d.deleted_for),
+        Body::Message(m) if e.event == "edited" => format!("{} (edited)", message(m, true, None)),
+        Body::Message(m) => message(m, true, None),
     }
 }

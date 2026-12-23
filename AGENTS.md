@@ -198,7 +198,9 @@ are in `specs/015-code-structure`:
       --wait`), the checks of `decrypt -o`.
 * `history/` - reading a decrypted copy, whatever its schema: `mod.rs`
   (`Data::open`, contacts), `chats.rs` (names, kinds, CHAT by id, name or
-  phone), `message.rs` (the query and the record of a message), `search.rs`
+  phone), `record.rs` (the records: `Message`, `Deleted`, `Event`, each with
+  its `json()`; fields stored by Viber stay JSON values), `message.rs` (the
+  query, a row as a `Message`), `search.rs`
   (case folding beyond ASCII in SQL), `files.rs` (`Attachments`: files of
   messages by given folders or by the files of a copy), `follow.rs` (`Cursor`:
   last EventID, 29.x last ReactionID, position in the deletion journal - all

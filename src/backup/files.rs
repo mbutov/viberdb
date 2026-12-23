@@ -12,7 +12,7 @@ use crate::base::error::{IoContext, Result};
 use crate::base::json::truthy;
 use crate::base::paths::{self, extension, show};
 use crate::base::sqlite;
-use crate::history::{Attachments, Data, Message, Query, field, file_size, has_file, message_key};
+use crate::history::{Attachments, Data, Message, Query, text_of};
 use crate::store::profile::{Account, Profile};
 
 /// A file to copy: from the machine to `entry.path` (size and md5 are filled in by the copy).
@@ -36,11 +36,11 @@ fn stamp(p: &Path) -> Option<(u64, i64)> {
 /// its key, with a safe extension of the source file or of the original name; never other data of the
 /// conversation, and the same on every run.
 fn message_file_name(m: &Message, key: &str, thumbnail: bool, from: &Path) -> String {
-    let ts = m.get("ts").and_then(Value::as_i64).unwrap_or(0);
+    let ts = m.ts_ms();
     let t = chrono::DateTime::from_timestamp_millis(ts).unwrap_or_default();
     let source = show(from);
     let ext = match extension(&source) {
-        "" => extension(field(m, "file_name")),
+        "" => extension(text_of(&m.file_name)),
         e => e,
     };
     format!(
@@ -88,19 +88,19 @@ pub(super) fn plan_message_files(
     let (mut copies, mut missing) = (Vec::new(), 0);
     let mut planned = HashSet::new();
     data.messages(&Query::default(), |m| {
-        if !has_file(&m) {
+        if !m.has_file() {
             return Ok(());
         }
-        let key = message_key(&m);
-        let owner = Owner { id: &acc.id, key: &key, token: m["token"].clone() };
-        let wants_file = truthy(&m["payload_path"]) || truthy(&m["file_name"]);
+        let key = m.key();
+        let owner = Owner { id: &acc.id, key: &key, token: m.token.clone() };
+        let wants_file = truthy(&m.payload_path) || truthy(&m.file_name);
         if wants_file && !have.contains(&(key.as_str(), "file")) && planned.insert((key.clone(), "file")) {
             // a file of another size than the message says is still being downloaded
-            let found = att.find_file(&m).filter(|f| file_size(&m).is_none_or(|n| stamp(f).is_some_and(|s| s.0 == n)));
+            let found = att.find_file(&m).filter(|f| m.file_bytes().is_none_or(|n| stamp(f).is_some_and(|s| s.0 == n)));
             match found {
                 Some(from) => {
                     let rel = message_file_name(&m, &key, false, &from);
-                    let name = match field(&m, "file_name") {
+                    let name = match text_of(&m.file_name) {
                         "" => from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                         n => n.to_string(),
                     };
@@ -109,7 +109,7 @@ pub(super) fn plan_message_files(
                 None => missing += 1,
             }
         }
-        if truthy(&m["thumbnail_path"])
+        if truthy(&m.thumbnail_path)
             && !have.contains(&(key.as_str(), "thumbnail"))
             && planned.insert((key.clone(), "thumbnail"))
             && let Some(from) = att.find_thumbnail(&m)

@@ -718,7 +718,9 @@ fn keep_indexes(con: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::history::{Data, Message, Query, field};
+    use crate::base::json::field;
+    use crate::history::{Data, Query};
+    use serde_json::{Map, Value};
 
     const T0: i64 = 1_765_000_000_000;
     const MIN: i64 = 60_000;
@@ -877,11 +879,11 @@ mod tests {
         Run { _dir: dir, history, built }
     }
 
-    fn records(path: &Path, chat: i64, reactions: bool) -> Vec<Message> {
+    fn records(path: &Path, chat: i64, reactions: bool) -> Vec<Map<String, Value>> {
         let data = Data::open(path, Some("375000000001")).unwrap();
         let mut out = Vec::new();
         data.messages(&Query { chat_ids: Some(&[chat]), reactions, ..Default::default() }, |m| {
-            out.push(m);
+            out.push(m.json());
             Ok(())
         })
         .unwrap();
