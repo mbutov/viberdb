@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.7.0 (not released yet)
+## 0.7.0 (2026-12-24)
 
 viberdb decrypts the database of Viber itself: Viber, its libraries and `viberdb-unsee` are no longer
 needed (spec 001).
