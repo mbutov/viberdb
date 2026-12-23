@@ -40,8 +40,10 @@
 - Слои `cli` и `cmd` используют `setup` (обновление старого бинарника при запуске, install).
 - Имена таблиц Viber вне `src/viber/`: слияние истории копии (`backup/history.rs`) и README копии
   (`backup/manifest.rs`) - исключения с причиной в `tests/architecture.rs`.
-- Длинные функции копии 002 (`merge`, `run`, `check`, `load_side`, аргументы `plan`/`carry`) - с
-  `#[expect(..., reason)]`; файлы больше 500 строк кода: `store/cache.rs`, `backup/history.rs`.
+- Длинные функции копии 002 (`merge`, `run`, `check`, `load_side`, аргументы `plan`/`carry`) были с
+  `#[expect(..., reason)]`. Решено (#99): они разделены на шаги, аргументы `plan` и `carry` собраны в
+  структуры `Scope` и `Carry`; `#[expect]` по порогам `clippy.toml` в коде нет.
+- Файлы больше 500 строк кода: `store/cache.rs`, `backup/history.rs`.
 - JSON события `edited` записи звонка: `edit_of` теперь перед `edited`, как у остальных правок
   (R7, единственное изменение вывода).
 

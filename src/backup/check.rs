@@ -7,7 +7,8 @@ use std::path::Path;
 use serde_json::Map;
 
 use super::files::copy_file;
-use super::{Outcome, lock, manifest};
+use super::manifest::{self, AccountEntry};
+use super::{Outcome, lock};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::abspath;
 use crate::base::sqlite;
@@ -46,80 +47,125 @@ fn history_sound(path: &Path) -> bool {
 /// `backup --check [--repair] DIR` (FR-019, research R9): the histories, the files of the manifest and
 /// the files that are not in it. Problems go to stderr as paths inside the copy, without any text of
 /// the history.
-#[expect(clippy::too_many_lines, reason = "002 code: split when it is changed next (spec 015, open)")]
 pub fn check(dir: &Path, repair: bool) -> Result<Outcome> {
     let dir = abspath(dir);
     let m = manifest::load(&dir)?;
     let _lock = lock(&dir)?;
+    let mut c = Checker { dir: &dir, repair, notes: Vec::new() };
+    let mut failed = c.leftovers()?;
     let mut rows = Vec::new();
-    let mut failed = false;
-    let mut notes = Vec::new();
-    let mut say = |rel: &str, what: &str| notes.push(format!("{rel}: {what}"));
-    // temporary files of an interrupted run at the top of DIR (other files there are not ours)
-    for e in fs::read_dir(&dir).at(&dir)?.flatten() {
-        let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with(".viberdb-") && name.ends_with(".part") {
-            if repair && fs::remove_file(e.path()).is_ok() {
-                say(&name, "extra, removed");
-            } else {
-                say(&name, "extra (not in the manifest)");
-                failed = true;
-            }
-        }
-    }
     for a in &m.accounts {
-        let (mut problems, mut removed, mut restored) = (0, 0, 0);
-        if !a.history.is_empty() {
-            let path = manifest::path_in(&dir, &a.history);
-            let what = file_problem(&path, a.history_size, &a.history_md5)
-                .or_else(|| (!history_sound(&path)).then_some("damaged (SQLite integrity check)"));
-            if let Some(what) = what {
-                say(&a.history, what);
-                problems += 1;
-            }
-        }
-        for k in a.schema_changes.iter().chain(&a.unsupported) {
-            if let Some(what) = file_problem(&manifest::path_in(&dir, &k.path), k.size, &k.md5) {
-                say(&k.path, what);
-                problems += 1;
-            }
-        }
-        for f in &a.files {
-            let path = manifest::path_in(&dir, &f.path);
-            let Some(what) = file_problem(&path, f.size, &f.md5) else { continue };
-            let source = Path::new(&f.source);
-            let again = repair
-                && file_problem(source, f.size, &f.md5).is_none()
-                && copy_file(source, &path).is_ok_and(|(size, md5)| size == f.size && md5 == f.md5);
-            if again {
-                say(&f.path, &format!("{what}, restored from the machine"));
-                restored += 1;
-            } else {
-                say(&f.path, what);
-                problems += 1;
-            }
-        }
-        let known: HashSet<&str> = a.known_paths().into_iter().collect();
-        let mut present = Vec::new();
-        files_under(&dir, &dir.join(&a.id), &mut present);
-        present.sort();
-        for rel in present.iter().filter(|r| !known.contains(r.as_str())) {
-            if repair && fs::remove_file(manifest::path_in(&dir, rel)).is_ok() {
-                say(rel, "extra, removed");
-                removed += 1;
-            } else {
-                say(rel, "extra (not in the manifest)");
-                problems += 1;
-            }
-        }
-        failed |= problems > 0;
+        let n = c.account(a);
+        failed |= n.problems > 0;
         let mut r = Map::new();
         r.insert("account".into(), a.id.clone().into());
         r.insert("files".into(), a.files.len().into());
-        r.insert("problems".into(), problems.into());
-        r.insert("removed".into(), removed.into());
-        r.insert("restored".into(), restored.into());
+        r.insert("problems".into(), n.problems.into());
+        r.insert("removed".into(), n.removed.into());
+        r.insert("restored".into(), n.restored.into());
         rows.push(r);
     }
-    Ok(Outcome { rows, notes, failed })
+    Ok(Outcome { rows, notes: c.notes, failed })
+}
+
+/// A check of DIR under way: the lines for stderr so far.
+struct Checker<'a> {
+    dir: &'a Path,
+    repair: bool,
+    notes: Vec<String>,
+}
+
+/// What the check found in the part of one account.
+#[derive(Default)]
+struct Counts {
+    problems: i64,
+    removed: i64,
+    restored: i64,
+}
+
+impl Checker<'_> {
+    fn say(&mut self, rel: &str, what: &str) {
+        self.notes.push(format!("{rel}: {what}"));
+    }
+
+    /// Temporary files of an interrupted run at the top of DIR (other files there are not ours); true when
+    /// one stays.
+    fn leftovers(&mut self) -> Result<bool> {
+        let mut failed = false;
+        for e in fs::read_dir(self.dir).at(self.dir)?.flatten() {
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name.starts_with(".viberdb-") && name.ends_with(".part") {
+                if self.repair && fs::remove_file(e.path()).is_ok() {
+                    self.say(&name, "extra, removed");
+                } else {
+                    self.say(&name, "extra (not in the manifest)");
+                    failed = true;
+                }
+            }
+        }
+        Ok(failed)
+    }
+
+    fn account(&mut self, a: &AccountEntry) -> Counts {
+        let mut n = Counts::default();
+        self.histories(a, &mut n);
+        self.files(a, &mut n);
+        self.extra(a, &mut n);
+        n
+    }
+
+    /// The history, the histories kept before a change of schema and those of an unknown schema.
+    fn histories(&mut self, a: &AccountEntry, n: &mut Counts) {
+        if !a.history.is_empty() {
+            let path = manifest::path_in(self.dir, &a.history);
+            let what = file_problem(&path, a.history_size, &a.history_md5)
+                .or_else(|| (!history_sound(&path)).then_some("damaged (SQLite integrity check)"));
+            if let Some(what) = what {
+                self.say(&a.history, what);
+                n.problems += 1;
+            }
+        }
+        for k in a.schema_changes.iter().chain(&a.unsupported) {
+            if let Some(what) = file_problem(&manifest::path_in(self.dir, &k.path), k.size, &k.md5) {
+                self.say(&k.path, what);
+                n.problems += 1;
+            }
+        }
+    }
+
+    /// The files of messages and avatars; with `repair` a damaged one is copied again from the machine.
+    fn files(&mut self, a: &AccountEntry, n: &mut Counts) {
+        for f in &a.files {
+            let path = manifest::path_in(self.dir, &f.path);
+            let Some(what) = file_problem(&path, f.size, &f.md5) else { continue };
+            let source = Path::new(&f.source);
+            let again = self.repair
+                && file_problem(source, f.size, &f.md5).is_none()
+                && copy_file(source, &path).is_ok_and(|(size, md5)| size == f.size && md5 == f.md5);
+            if again {
+                self.say(&f.path, &format!("{what}, restored from the machine"));
+                n.restored += 1;
+            } else {
+                self.say(&f.path, what);
+                n.problems += 1;
+            }
+        }
+    }
+
+    /// Files in the directory of the account the manifest does not name; `repair` removes them.
+    fn extra(&mut self, a: &AccountEntry, n: &mut Counts) {
+        let known: HashSet<&str> = a.known_paths().into_iter().collect();
+        let mut present = Vec::new();
+        files_under(self.dir, &self.dir.join(&a.id), &mut present);
+        present.sort();
+        for rel in present.iter().filter(|r| !known.contains(r.as_str())) {
+            if self.repair && fs::remove_file(manifest::path_in(self.dir, rel)).is_ok() {
+                self.say(rel, "extra, removed");
+                n.removed += 1;
+            } else {
+                self.say(rel, "extra (not in the manifest)");
+                n.problems += 1;
+            }
+        }
+    }
 }

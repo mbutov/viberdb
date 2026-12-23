@@ -164,6 +164,7 @@ enum ChatKey {
 }
 
 /// Contacts and chats of one side (main: the profile, old: the previous history).
+#[derive(Default)]
 struct Side {
     /// ContactID -> the keys that name a person (Viber keeps each unique): MID, EncryptedMID, the digits
     /// of Number, in this order; empty for a contact without any
@@ -183,55 +184,64 @@ fn digits(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
 
-#[expect(clippy::too_many_lines, reason = "002 code: split when it is changed next (spec 015, open)")]
 fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
-    let mut side = Side {
-        contacts: BTreeMap::new(),
-        by_identity: HashMap::new(),
-        chats: BTreeMap::new(),
-        members: HashMap::new(),
-        communities: HashSet::new(),
-    };
+    let mut side = Side::default();
+    let self_id = load_contacts(con, schema, phone, &mut side)?;
+    side.members = load_members(con, schema)?;
+    load_chats(con, schema, self_id, &mut side)?;
+    Ok(side)
+}
+
+/// The contacts of a side and their keys; returns the ContactID of the owner (the contact with the
+/// number of the account, else 1).
+fn load_contacts(con: &Connection, schema: &str, phone: &str, side: &mut Side) -> Result<i64> {
     let cols = columns(con, schema, "Contact")?;
     let mut self_id = 1;
-    {
-        let sql = format!(
-            "select ContactID, {}, {}, {} from {schema}.Contact",
-            column_or_null(&cols, "MID"),
-            column_or_null(&cols, "EncryptedMID"),
-            column_or_null(&cols, "Number")
-        );
-        let mut st = con.prepare(&sql)?;
-        let mut rows = st.query([])?;
-        while let Some(r) = rows.next()? {
-            let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
-            let (mid, encrypted, number) =
-                (sqlite::text(r.get_ref(1)?), sqlite::text(r.get_ref(2)?), digits(&sqlite::text(r.get_ref(3)?)));
-            let keys: Vec<String> = [("m", mid), ("e", encrypted), ("n", number.clone())]
-                .into_iter()
-                .filter(|(_, v)| !v.is_empty())
-                .map(|(k, v)| format!("{k}:{v}"))
-                .collect();
-            if !number.is_empty() && number == digits(phone) {
-                self_id = id;
-            }
-            for k in &keys {
-                side.by_identity.entry(k.clone()).or_insert(id);
-            }
-            side.contacts.insert(id, keys);
+    let sql = format!(
+        "select ContactID, {}, {}, {} from {schema}.Contact",
+        column_or_null(&cols, "MID"),
+        column_or_null(&cols, "EncryptedMID"),
+        column_or_null(&cols, "Number")
+    );
+    let mut st = con.prepare(&sql)?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+        let (mid, encrypted, number) =
+            (sqlite::text(r.get_ref(1)?), sqlite::text(r.get_ref(2)?), digits(&sqlite::text(r.get_ref(3)?)));
+        let keys: Vec<String> = [("m", mid), ("e", encrypted), ("n", number.clone())]
+            .into_iter()
+            .filter(|(_, v)| !v.is_empty())
+            .map(|(k, v)| format!("{k}:{v}"))
+            .collect();
+        if !number.is_empty() && number == digits(phone) {
+            self_id = id;
+        }
+        for k in &keys {
+            side.by_identity.entry(k.clone()).or_insert(id);
+        }
+        side.contacts.insert(id, keys);
+    }
+    Ok(self_id)
+}
+
+/// ChatID -> its members.
+fn load_members(con: &Connection, schema: &str) -> Result<HashMap<i64, BTreeSet<i64>>> {
+    let mut members: HashMap<i64, BTreeSet<i64>> = HashMap::new();
+    let mut st = con.prepare(&format!("select ChatID, ContactID from {schema}.ChatRelation"))?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        if let (Some(chat), Some(contact)) =
+            (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
+        {
+            members.entry(chat).or_default().insert(contact);
         }
     }
-    {
-        let mut st = con.prepare(&format!("select ChatID, ContactID from {schema}.ChatRelation"))?;
-        let mut rows = st.query([])?;
-        while let Some(r) = rows.next()? {
-            if let (Some(chat), Some(contact)) =
-                (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
-            {
-                side.members.entry(chat).or_default().insert(contact);
-            }
-        }
-    }
+    Ok(members)
+}
+
+/// The chats of a side with their keys, and its communities; the members are loaded already.
+fn load_chats(con: &Connection, schema: &str, self_id: i64, side: &mut Side) -> Result<()> {
     let cols = columns(con, schema, "ChatInfo")?;
     let sql = format!(
         "select ChatID, {}, {}, {} from {schema}.ChatInfo",
@@ -250,16 +260,20 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
         }
         let others: Vec<i64> =
             side.members.get(&id).map(|m| m.iter().copied().filter(|&c| c != self_id).collect()).unwrap_or_default();
-        let key = if !token.is_empty() && token != "0" {
-            ChatKey::Token(token)
-        } else if !group && others.len() == 1 {
-            ChatKey::Direct(others[0])
-        } else {
-            ChatKey::Other
-        };
-        side.chats.insert(id, key);
+        side.chats.insert(id, chat_key(token, group, &others));
     }
-    Ok(side)
+    Ok(())
+}
+
+/// A group or community by its token, a direct chat by the only other member.
+fn chat_key(token: String, group: bool, others: &[i64]) -> ChatKey {
+    if !token.is_empty() && token != "0" {
+        ChatKey::Token(token)
+    } else if !group && others.len() == 1 {
+        ChatKey::Direct(others[0])
+    } else {
+        ChatKey::Other
+    }
 }
 
 /// Gives out ids for rows carried over whose own id is taken: negative ones, which Viber never uses
@@ -297,6 +311,13 @@ struct Mapping {
     kept_contacts: BTreeMap<i64, i64>,
     chats: BTreeMap<i64, i64>,
     kept_chats: BTreeMap<i64, i64>,
+}
+
+impl Mapping {
+    /// The id of a chat of the previous history in the new one.
+    fn chat(&self, old: i64) -> i64 {
+        self.chats.get(&old).copied().unwrap_or(old)
+    }
 }
 
 fn map_sides(old: &Side, new: &Side) -> Mapping {
@@ -361,11 +382,20 @@ fn temp_map<'a>(con: &Connection, name: &str, pairs: impl IntoIterator<Item = (&
 /// Columns of Contact that Viber keeps unique.
 const UNIQUE_CONTACT_KEYS: [&str; 3] = ["MID", "EncryptedMID", "Number"];
 
-/// Copies the rows of `old.<table>` whose `key` is in `temp.<pick>` into `main.<table>` with `key` set to
-/// the new id and the columns of `remap` translated through their temporary maps; only the columns both
-/// tables have.
-#[expect(clippy::too_many_arguments, reason = "002 code: split when it is changed next (spec 015, open)")]
-fn carry(con: &Connection, table: &str, key: &str, pick: &str, remap: &[(&str, &str)], ignore: bool) -> Result<usize> {
+/// Rows of a table to carry over: those of `old.<table>` whose `key` is in `temp.<pick>`, with `key` set
+/// to the new id and the columns of `remap` translated through their temporary maps; with `ignore` a row
+/// the profile has already stays as it is.
+struct Carry<'a> {
+    table: &'a str,
+    key: &'a str,
+    pick: &'a str,
+    remap: &'a [(&'a str, &'a str)],
+    ignore: bool,
+}
+
+/// Copies the rows `c` names into `main.<table>`; only the columns both tables have.
+fn carry(con: &Connection, c: &Carry<'_>) -> Result<usize> {
+    let Carry { table, key, pick, remap, ignore } = *c;
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
     if cols.is_empty() {
@@ -411,59 +441,79 @@ enum Fate {
     CarriedOver(i64),
 }
 
-/// Merges the previous history (attached as `old`) into the new one (main, the profile): research R4 - R6.
-/// Returns the messages of the profile the previous history did not have.
-#[expect(
-    clippy::too_many_lines,
-    clippy::cognitive_complexity,
-    reason = "002 code: split when it is changed next (spec 015, open)"
-)]
-fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
-    let (lay_new, lay_old) = (layout(con, "main")?, layout(con, "old")?);
-    if lay_new != lay_old {
-        return crate::base::error::fail(
-            "the previous history has another layout of the tables; it is not carried over",
-        );
-    }
-    let new = load_side(con, "main", phone)?;
-    let old = load_side(con, "old", phone)?;
-    let map = map_sides(&old, &new);
-    let chat_of = |c: i64| map.chats.get(&c).copied().unwrap_or(c);
+/// A message of the previous history and what becomes of it.
+struct Fated {
+    old_id: i64,
+    fate: Fate,
+    mark: Option<Mark>,
+    token: i64,
+}
 
-    let mine = load_messages(con, lay_new, "main")?;
-    let theirs = load_messages(con, lay_old, "old")?;
-    let in_profile: HashMap<Key, (i64, Option<i64>)> = mine.iter().map(|m| (m.key(m.chat), (m.id, m.code))).collect();
-    let before: HashSet<Key> = theirs.iter().map(|m| m.key(chat_of(m.chat))).collect();
-    let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
-    // the period of the profile (FR-024) and of each community (FR-033); time 0 does not count
-    let start = mine.iter().filter(|m| m.ts > 0).map(|m| m.ts).min();
-    let mut community_start: HashMap<i64, i64> = HashMap::new();
-    for m in mine.iter().filter(|m| m.ts > 0 && m.code != Some(PIN) && new.communities.contains(&m.chat)) {
-        let e = community_start.entry(m.chat).or_insert(m.ts);
-        *e = (*e).min(m.ts);
-    }
-    let marks: HashMap<i64, Mark> = if has_table(con, "old", "ViberdbDeleted")? {
-        let mut st = con.prepare("select EventID, Noticed, DeletedFor from old.ViberdbDeleted")?;
-        st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?
-    } else {
-        HashMap::new()
-    };
-    let unseen: HashSet<i64> = if has_table(con, "old", "ViberdbOrigin")? {
-        ids(con, "select EventID from old.ViberdbOrigin where Profile = 0")?
-    } else {
-        HashSet::new()
-    };
+/// The period of the profile (FR-024) and of each community (FR-033): a message before it was not
+/// deleted, the profile just does not reach so far back. Time 0 does not count.
+struct Period {
+    start: Option<i64>,
+    communities: HashMap<i64, i64>,
+}
 
-    let mut event_ids = Ids::new(ids(con, "select EventID from main.Events")?);
-    let mut fates: Vec<(i64, Fate, Option<Mark>, i64)> = Vec::new(); // old id, fate, mark, token
-    for m in &theirs {
-        let chat = chat_of(m.chat);
-        let mark = marks.get(&m.id).cloned();
-        let fate = match in_profile.get(&m.key(chat)) {
+impl Period {
+    fn of(mine: &[Msg], new: &Side) -> Period {
+        let start = mine.iter().filter(|m| m.ts > 0).map(|m| m.ts).min();
+        let mut communities: HashMap<i64, i64> = HashMap::new();
+        for m in mine.iter().filter(|m| m.ts > 0 && m.code != Some(PIN) && new.communities.contains(&m.chat)) {
+            let e = communities.entry(m.chat).or_insert(m.ts);
+            *e = (*e).min(m.ts);
+        }
+        Period { start, communities }
+    }
+
+    fn contains(&self, chat: i64, ts: i64) -> bool {
+        self.start.is_some_and(|s| ts >= s) && self.communities.get(&chat).is_none_or(|&first| ts >= first)
+    }
+}
+
+/// What decides the fate of the messages of the previous history.
+struct Judge {
+    /// the messages of the profile by their key: (EventID, code)
+    in_profile: HashMap<Key, (i64, Option<i64>)>,
+    period: Period,
+    /// the marks of the previous history by EventID
+    marks: HashMap<i64, Mark>,
+    /// messages of the previous history no profile had (translated from another one)
+    unseen: HashSet<i64>,
+    now_ms: i64,
+}
+
+impl Judge {
+    fn new(con: &Connection, mine: &[Msg], new: &Side, now_ms: i64) -> Result<Judge> {
+        let marks: HashMap<i64, Mark> = if has_table(con, "old", "ViberdbDeleted")? {
+            let mut st = con.prepare("select EventID, Noticed, DeletedFor from old.ViberdbDeleted")?;
+            st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?
+        } else {
+            HashMap::new()
+        };
+        let unseen: HashSet<i64> = if has_table(con, "old", "ViberdbOrigin")? {
+            ids(con, "select EventID from old.ViberdbOrigin where Profile = 0")?
+        } else {
+            HashSet::new()
+        };
+        Ok(Judge {
+            in_profile: mine.iter().map(|m| (m.key(m.chat), (m.id, m.code))).collect(),
+            period: Period::of(mine, new),
+            marks,
+            unseen,
+            now_ms,
+        })
+    }
+
+    /// The fate of the message `m` of the previous history, `chat` its chat in the new numbering; a message
+    /// carried over takes its id from `event_ids`.
+    fn fate(&self, m: &Msg, chat: i64, event_ids: &mut Ids) -> Fated {
+        let mark = self.marks.get(&m.id).cloned();
+        let fate = match self.in_profile.get(&m.key(chat)) {
             Some(&(id, code)) if code == Some(DELETED_FOR_EVERYONE) && m.code != Some(DELETED_FOR_EVERYONE) => {
-                let mark = mark.filter(|(_, f)| f == "everyone").unwrap_or((now_ms, "everyone".into()));
-                fates.push((m.id, Fate::Replaced(id), Some(mark), m.token));
-                continue;
+                let mark = mark.filter(|(_, f)| f == "everyone").unwrap_or((self.now_ms, "everyone".into()));
+                return Fated { old_id: m.id, fate: Fate::Replaced(id), mark: Some(mark), token: m.token };
             }
             Some(_) => Fate::Kept,
             None => Fate::CarriedOver(event_ids.take(m.id)),
@@ -472,87 +522,123 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
             Fate::Kept => None,
             _ if mark.is_some() => mark,
             _ => {
-                let in_period =
-                    start.is_some_and(|s| m.ts >= s) && community_start.get(&chat).is_none_or(|&first| m.ts >= first);
-                let seen = !unseen.contains(&m.id);
-                (in_period && seen && m.code != Some(DELETED_FOR_EVERYONE)).then(|| (now_ms, "me".to_string()))
+                let seen = !self.unseen.contains(&m.id);
+                (self.period.contains(chat, m.ts) && seen && m.code != Some(DELETED_FOR_EVERYONE))
+                    .then(|| (self.now_ms, "me".to_string()))
             }
         };
-        fates.push((m.id, fate, mark, m.token));
+        Fated { old_id: m.id, fate, mark, token: m.token }
     }
-    let carried_tokens: HashSet<i64> =
-        fates.iter().filter(|(_, f, _, t)| matches!(f, Fate::CarriedOver(_)) && *t != 0).map(|(.., t)| *t).collect();
+}
 
-    // the reactions of messages carried over stay with them (FR-032); the others are the profile's
-    let mut picked_events: BTreeMap<i64, i64> = BTreeMap::new();
-    let mut picked_reactions: BTreeMap<i64, i64> = BTreeMap::new();
-    if lay_old == Layout::Split {
-        let mut st = con.prepare(
-            "select e.EventID, m.Body from old.Events e left join old.Messages m on m.EventID = e.EventID \
-             where e.Type = 3",
-        )?;
-        let likes: Vec<(i64, String)> =
-            st.query_map([], |r| Ok((r.get(0)?, sqlite::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
-        for (id, target) in likes {
-            if target.trim().parse::<i64>().is_ok_and(|t| carried_tokens.contains(&t)) {
-                picked_events.insert(id, event_ids.take(id));
-            }
-        }
-    } else if has_table(con, "old", "Reactions")? && has_table(con, "main", "Reactions")? {
-        let mut reaction_ids = Ids::new(ids(con, "select ReactionID from main.Reactions")?);
-        let mut st = con.prepare("select ReactionID, MessageToken from old.Reactions")?;
-        let rows: Vec<(i64, i64)> = st
-            .query_map([], |r| Ok((r.get(0)?, sqlite::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?
-            .collect::<rusqlite::Result<_>>()?;
-        for (id, target) in rows {
-            if carried_tokens.contains(&target) {
-                picked_reactions.insert(id, reaction_ids.take(id));
-            }
-        }
+/// The rows of the previous history that go into the new one: old id -> new id.
+#[derive(Default)]
+struct Picked {
+    events: BTreeMap<i64, i64>,
+    reactions: BTreeMap<i64, i64>,
+    /// messages of the profile whose row the previous content replaces
+    replaced: Vec<i64>,
+}
+
+/// The messages carried over or replaced and the reactions of the messages carried over (FR-032: they
+/// stay with them; the others are the profile's).
+fn pick(con: &Connection, lay: Layout, fates: &[Fated], event_ids: &mut Ids) -> Result<Picked> {
+    let carried: HashSet<i64> =
+        fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_)) && f.token != 0).map(|f| f.token).collect();
+    let mut picked = Picked::default();
+    if lay == Layout::Split {
+        picked.events = pick_likes(con, &carried, event_ids)?;
+    } else {
+        picked.reactions = pick_reactions(con, &carried)?;
     }
-
-    let mut replaced = Vec::new();
-    for (old_id, fate, _, _) in &fates {
-        match fate {
+    for f in fates {
+        match f.fate {
             Fate::CarriedOver(to) => {
-                picked_events.insert(*old_id, *to);
+                picked.events.insert(f.old_id, to);
             }
             Fate::Replaced(to) => {
-                picked_events.insert(*old_id, *to);
-                replaced.push(*to);
+                picked.events.insert(f.old_id, to);
+                picked.replaced.push(to);
             }
             Fate::Kept => {}
         }
     }
+    Ok(picked)
+}
+
+/// 27.x: the like events of the previous history on the messages carried over (`carried`: their tokens).
+fn pick_likes(con: &Connection, carried: &HashSet<i64>, event_ids: &mut Ids) -> Result<BTreeMap<i64, i64>> {
+    let mut st = con.prepare(
+        "select e.EventID, m.Body from old.Events e left join old.Messages m on m.EventID = e.EventID \
+         where e.Type = 3",
+    )?;
+    let likes: Vec<(i64, String)> =
+        st.query_map([], |r| Ok((r.get(0)?, sqlite::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
+    let mut picked = BTreeMap::new();
+    for (id, target) in likes {
+        if target.trim().parse::<i64>().is_ok_and(|t| carried.contains(&t)) {
+            picked.insert(id, event_ids.take(id));
+        }
+    }
+    Ok(picked)
+}
+
+/// 29.x: the reactions of the previous history on the messages carried over (`carried`: their tokens).
+fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i64, i64>> {
+    let mut picked = BTreeMap::new();
+    if !has_table(con, "old", "Reactions")? || !has_table(con, "main", "Reactions")? {
+        return Ok(picked);
+    }
+    let mut reaction_ids = Ids::new(ids(con, "select ReactionID from main.Reactions")?);
+    let mut st = con.prepare("select ReactionID, MessageToken from old.Reactions")?;
+    let rows: Vec<(i64, i64)> = st
+        .query_map([], |r| Ok((r.get(0)?, sqlite::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, target) in rows {
+        if carried.contains(&target) {
+            picked.insert(id, reaction_ids.take(id));
+        }
+    }
+    Ok(picked)
+}
+
+/// The maps of ids as temporary tables (dropped by `drop_maps`), the rows the previous content replaces
+/// deleted, then the rows of every table carried over.
+fn copy_rows(con: &Connection, lay: Layout, map: &Mapping, picked: &Picked) -> Result<()> {
     temp_map(con, "vdb_contacts", &map.contacts)?;
     temp_map(con, "vdb_chats", &map.chats)?;
     temp_map(con, "vdb_kept_contacts", &map.kept_contacts)?;
     temp_map(con, "vdb_kept_chats", &map.kept_chats)?;
-    temp_map(con, "vdb_events", &picked_events)?;
-    temp_map(con, "vdb_reactions", &picked_reactions)?;
-    for id in &replaced {
+    temp_map(con, "vdb_events", &picked.events)?;
+    temp_map(con, "vdb_reactions", &picked.reactions)?;
+    for id in &picked.replaced {
         con.execute("delete from main.Events where EventID = ?1", [id])?;
-        if lay_new == Layout::Split {
+        if lay == Layout::Split {
             con.execute("delete from main.Messages where EventID = ?1", [id])?;
         }
     }
-    let people = [("ContactID", "vdb_contacts")];
-    let both = [("ChatID", "vdb_chats"), ("ContactID", "vdb_contacts")];
-    carry(con, "Contact", "ContactID", "vdb_kept_contacts", &[], false)?;
-    carry(con, "ChatInfo", "ChatID", "vdb_kept_chats", &[], false)?;
-    carry(con, "ChatRelation", "ChatID", "vdb_kept_chats", &people, false)?;
-    carry(con, "Events", "EventID", "vdb_events", &both, false)?;
-    if lay_new == Layout::Split {
-        carry(con, "Messages", "EventID", "vdb_events", &[], false)?;
+    let people: &[(&str, &str)] = &[("ContactID", "vdb_contacts")];
+    let both: &[(&str, &str)] = &[("ChatID", "vdb_chats"), ("ContactID", "vdb_contacts")];
+    let kept = |table, key, pick, remap| Carry { table, key, pick, remap, ignore: false };
+    carry(con, &kept("Contact", "ContactID", "vdb_kept_contacts", &[]))?;
+    carry(con, &kept("ChatInfo", "ChatID", "vdb_kept_chats", &[]))?;
+    carry(con, &kept("ChatRelation", "ChatID", "vdb_kept_chats", people))?;
+    carry(con, &kept("Events", "EventID", "vdb_events", both))?;
+    if lay == Layout::Split {
+        carry(con, &kept("Messages", "EventID", "vdb_events", &[]))?;
     } else {
-        carry(con, "Reactions", "ReactionID", "vdb_reactions", &both, true)?;
+        carry(con, &Carry { ignore: true, ..kept("Reactions", "ReactionID", "vdb_reactions", both) })?;
     }
+    Ok(())
+}
 
-    // the marks, the origin of the rows carried over, the journal of members
+/// The marks of the messages carried over or replaced, the origin of the rows carried over and the journal
+/// of members of the previous history, in the new numbering.
+fn carry_viberdb_tables(con: &Connection, fates: &[Fated], picked: &Picked) -> Result<()> {
     let mut st = con.prepare("insert or replace into main.ViberdbDeleted values (?1, ?2, ?3, ?4)")?;
-    for (old_id, _, mark, token) in &fates {
-        if let (Some((noticed, scope)), Some(to)) = (mark, picked_events.get(old_id)) {
-            st.execute(rusqlite::params![to, token, noticed, scope])?;
+    for f in fates {
+        if let (Some((noticed, scope)), Some(to)) = (&f.mark, picked.events.get(&f.old_id)) {
+            st.execute(rusqlite::params![to, f.token, noticed, scope])?;
         }
     }
     if has_table(con, "old", "ViberdbOrigin")? {
@@ -570,11 +656,42 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
                from old.ViberdbMembers o order by o.rowid",
         )?;
     }
-    record_member_changes(con, &old, &new, &map, now_ms)?;
+    Ok(())
+}
+
+fn drop_maps(con: &Connection) -> Result<()> {
     con.execute_batch(
         "drop table temp.vdb_contacts; drop table temp.vdb_chats; drop table temp.vdb_kept_contacts;
          drop table temp.vdb_kept_chats; drop table temp.vdb_events; drop table temp.vdb_reactions;",
     )?;
+    Ok(())
+}
+
+/// Merges the previous history (attached as `old`) into the new one (main, the profile): research R4 - R6.
+/// Returns the messages of the profile the previous history did not have.
+fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
+    let lay = layout(con, "main")?;
+    if layout(con, "old")? != lay {
+        return crate::base::error::fail(
+            "the previous history has another layout of the tables; it is not carried over",
+        );
+    }
+    let new = load_side(con, "main", phone)?;
+    let old = load_side(con, "old", phone)?;
+    let map = map_sides(&old, &new);
+    let mine = load_messages(con, lay, "main")?;
+    let theirs = load_messages(con, lay, "old")?;
+    let before: HashSet<Key> = theirs.iter().map(|m| m.key(map.chat(m.chat))).collect();
+    let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
+
+    let judge = Judge::new(con, &mine, &new, now_ms)?;
+    let mut event_ids = Ids::new(ids(con, "select EventID from main.Events")?);
+    let fates: Vec<Fated> = theirs.iter().map(|m| judge.fate(m, map.chat(m.chat), &mut event_ids)).collect();
+    let picked = pick(con, lay, &fates, &mut event_ids)?;
+    copy_rows(con, lay, &map, &picked)?;
+    carry_viberdb_tables(con, &fates, &picked)?;
+    record_member_changes(con, &old, &new, &map, now_ms)?;
+    drop_maps(con)?;
     Ok(new_messages)
 }
 

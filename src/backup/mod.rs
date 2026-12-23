@@ -158,15 +158,17 @@ fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
     Ok(())
 }
 
-#[expect(clippy::too_many_arguments, reason = "002 code: split when it is changed next (spec 015, open)")]
-fn plan<'a>(
-    dir: &Path,
-    m: &Manifest,
-    profile: &Profile,
-    acc: &'a Account,
-    d: &'a Decrypted,
+/// Where and what a run copies.
+struct Scope<'a> {
+    /// DIR, absolute
+    dir: &'a Path,
+    profile: &'a Profile,
     no_files: bool,
-) -> Result<Plan<'a>> {
+}
+
+/// What the run does for the account `acc` whose cache is synced (`d`), by the manifest `m`.
+fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted) -> Result<Plan<'a>> {
+    let Scope { dir, profile, no_files } = *scope;
     let mut entry = m.account(&acc.id).cloned().unwrap_or_else(|| AccountEntry::new(&acc.id));
     entry.nick = acc.nick.clone();
     entry.default = acc.default;
@@ -338,96 +340,115 @@ fn summary(dir: &Path, p: &Plan<'_>, done: &Done) -> Map<String, Value> {
 }
 
 /// `backup DIR`.
-#[expect(
-    clippy::too_many_lines,
-    clippy::cognitive_complexity,
-    reason = "002 code: split when it is changed next (spec 015, open)"
-)]
 pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let dir = check_dir(&profile.path, o.dir, o.force)?;
     let _lock = lock(&dir)?;
     let before = if manifest::exists(&dir) { Some(manifest::load(&dir)?) } else { None };
     let mut notes = Vec::new();
     let accs = accounts(profile, o.account)?;
-    // every cache first: a key that does not fit or a profile without accounts changes nothing
+    let caches = sync_caches(profile, o, &accs, &mut notes)?;
+    let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
+    let scope = Scope { dir: &dir, profile, no_files: o.no_files };
+    let mut plans = accs.iter().zip(&caches).map(|(acc, d)| plan(&scope, &m, acc, d)).collect::<Result<Vec<_>>>()?;
+    check_space(&dir, &plans)?;
+    let mut dones = Vec::new();
+    let mut failed = false;
+    for p in &mut plans {
+        let (done, unsupported) = carry_out(&dir, p, &mut notes)?;
+        failed |= unsupported;
+        dones.push(done);
+    }
+    update_accounts(&mut m, &accs, &plans, o.account);
+    if before.as_ref().is_none_or(|b| b.accounts != m.accounts) {
+        commit(&dir, &mut m, &plans)?;
+    }
+    manifest::write_readme(&dir)?;
+    let rows = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
+    Ok(Outcome { rows, notes, failed })
+}
+
+/// Every cache first: a key that does not fit or a profile without accounts changes nothing.
+fn sync_caches(
+    profile: &Profile,
+    o: &Options<'_>,
+    accs: &[Account],
+    notes: &mut Vec<String>,
+) -> Result<Vec<Decrypted>> {
     let mut caches = Vec::new();
-    for acc in &accs {
+    for acc in accs {
         let d = decrypt_in(&o.cache_dir, profile, acc, o.key, o.refresh)?;
         notes.extend(d.lag());
         caches.push(d);
     }
-    let mut m = before.clone().unwrap_or_else(|| Manifest {
-        format: manifest::FORMAT,
-        created: now_local(),
-        ..Manifest::default()
-    });
-    if before.is_none() {
-        // the mark of a backup directory comes first: an interrupted first run leaves a backup directory
-        if let Err(e) = paths::chmod(&dir, 0o700) {
-            notes.push(format!("viberdb: could not make {} private: {e}", dir.display()));
-        }
-        manifest::save(&dir, &m)?;
+    Ok(caches)
+}
+
+/// The manifest a run starts from: the one in DIR, else a new one, saved at once.
+fn start_manifest(dir: &Path, before: Option<&Manifest>, notes: &mut Vec<String>) -> Result<Manifest> {
+    if let Some(m) = before {
+        return Ok(m.clone());
     }
-    let mut plans = Vec::new();
-    for (acc, d) in accs.iter().zip(&caches) {
-        plans.push(plan(&dir, &m, profile, acc, d, o.no_files)?);
+    let m = Manifest { format: manifest::FORMAT, created: now_local(), ..Manifest::default() };
+    // the mark of a backup directory comes first: an interrupted first run leaves a backup directory
+    if let Err(e) = paths::chmod(dir, 0o700) {
+        notes.push(format!("viberdb: could not make {} private: {e}", dir.display()));
     }
-    check_space(&dir, &plans)?;
-    let mut rows = Vec::new();
-    let mut dones = Vec::new();
-    let mut failed = false;
-    for p in &mut plans {
-        let mut done = Done { missing: p.missing, ..Done::default() };
-        if p.unsupported {
-            if let Some(fp) = p.rebuild.clone() {
-                keep_unsupported(&dir, p, &fp, &mut done)?;
-            }
-            notes.push(format!(
-                "viberdb: account {}: the database has schema {}, newer than this viberdb knows; the history of \
-                 the profile is kept aside in the backup, the history of the copy is not changed; run `viberdb upgrade`",
-                p.acc.id,
-                p.schema.unwrap_or_default()
-            ));
-            failed = true;
-            dones.push(done);
-            continue;
-        }
-        write_files(&dir, p, &mut done)?;
+    manifest::save(dir, &m)?;
+    Ok(m)
+}
+
+/// Writes what the plan of an account says: its files and its new history, or, for a schema newer than
+/// viberdb knows, the history of the profile kept aside. True in the second case (the run fails).
+fn carry_out(dir: &Path, p: &mut Plan<'_>, notes: &mut Vec<String>) -> Result<(Done, bool)> {
+    let mut done = Done { missing: p.missing, ..Done::default() };
+    if p.unsupported {
         if let Some(fp) = p.rebuild.clone() {
-            write_history(&dir, p, &fp, &mut done)?;
+            keep_unsupported(dir, p, &fp, &mut done)?;
         }
-        dones.push(done);
+        notes.push(format!(
+            "viberdb: account {}: the database has schema {}, newer than this viberdb knows; the history of \
+             the profile is kept aside in the backup, the history of the copy is not changed; run `viberdb upgrade`",
+            p.acc.id,
+            p.schema.unwrap_or_default()
+        ));
+        return Ok((done, true));
     }
-    // accounts that left the profile stay as they are (FR-027)
-    if o.account.is_none_or(str::is_empty) {
+    write_files(dir, p, &mut done)?;
+    if let Some(fp) = p.rebuild.clone() {
+        write_history(dir, p, &fp, &mut done)?;
+    }
+    Ok((done, false))
+}
+
+/// The entries of the planned accounts in the manifest; accounts that left the profile stay as they are
+/// (FR-027).
+fn update_accounts(m: &mut Manifest, accs: &[Account], plans: &[Plan<'_>], account: Option<&str>) {
+    if account.is_none_or(str::is_empty) {
         for a in &mut m.accounts {
             if !accs.iter().any(|acc| acc.id == a.id) {
                 a.in_profile = false;
             }
         }
     }
-    for p in &plans {
+    for p in plans {
         match m.accounts.iter_mut().find(|a| a.id == p.entry.id) {
             Some(a) => *a = p.entry.clone(),
             None => m.accounts.push(p.entry.clone()),
         }
     }
-    let changed = before.as_ref().is_none_or(|b| b.accounts != m.accounts);
-    if changed {
-        m.viberdb = env!("CARGO_PKG_VERSION").to_string();
-        m.updated = now_local();
-        m.machine = platform::hostname();
-        m.platform = platform::name();
-        manifest::save(&dir, &m)?;
-        for p in &plans {
-            remove_old_generations(&dir, &p.entry);
-        }
+}
+
+/// The commit of a run that changed the copy: the manifest replaced, then the earlier generations removed.
+fn commit(dir: &Path, m: &mut Manifest, plans: &[Plan<'_>]) -> Result<()> {
+    m.viberdb = env!("CARGO_PKG_VERSION").to_string();
+    m.updated = now_local();
+    m.machine = platform::hostname();
+    m.platform = platform::name();
+    manifest::save(dir, m)?;
+    for p in plans {
+        remove_old_generations(dir, &p.entry);
     }
-    manifest::write_readme(&dir)?;
-    for (p, done) in plans.iter().zip(&dones) {
-        rows.push(summary(&dir, p, done));
-    }
-    Ok(Outcome { rows, notes, failed })
+    Ok(())
 }
 
 /// `--backup DIR`: the history of the account `--account` names (else the default one) and its entry.
