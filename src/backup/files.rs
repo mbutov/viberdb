@@ -1,0 +1,192 @@
+//! Files of a backup copy (spec 002 FR-005, FR-007, FR-020, FR-028, research R7): files and thumbnails of
+//! messages, avatars of contacts and chats; each is copied once, under a name without data of the chat.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+
+use serde_json::Value;
+
+use super::manifest::{AccountEntry, FileEntry};
+use crate::data::{Attachments, Data, Message, Query, field, file_size, has_file, message_key};
+use crate::db;
+use crate::error::{IoContext, Result};
+use crate::out::truthy;
+use crate::paths::{self, extension, show};
+use crate::profile::{Account, Profile};
+
+/// A file to copy: from the machine to `entry.path` (size and md5 are filled in by the copy).
+pub(super) struct Copy {
+    pub from: PathBuf,
+    pub entry: FileEntry,
+}
+
+/// Size and mtime (ns) of a file, None when it is not a file.
+fn stamp(p: &Path) -> Option<(u64, i64)> {
+    let m = fs::metadata(p).ok().filter(fs::Metadata::is_file)?;
+    let ns = m
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+    Some((m.len(), ns))
+}
+
+/// The name of a file of a message in the copy (FR-020): the month and time of the message in UTC and
+/// its key, with a safe extension of the source file or of the original name; never other data of the
+/// conversation, and the same on every run.
+fn message_file_name(m: &Message, key: &str, thumbnail: bool, from: &Path) -> String {
+    let ts = m.get("ts").and_then(Value::as_i64).unwrap_or(0);
+    let t = chrono::DateTime::from_timestamp_millis(ts).unwrap_or_default();
+    let source = show(from);
+    let ext = match extension(&source) {
+        "" => extension(field(m, "file_name")),
+        e => e,
+    };
+    format!(
+        "files/{}/{}_{key}{}{ext}",
+        t.format("%Y-%m"),
+        t.format("%Y%m%d-%H%M%S"),
+        if thumbnail { "_thumb" } else { "" }
+    )
+}
+
+/// A plan entry of a file found on the machine.
+fn copy_of(id: &str, from: PathBuf, rel: String, kind: &str, key: &str, token: Value, name: String) -> Copy {
+    let (size, mtime) = stamp(&from).unwrap_or_default();
+    let entry = FileEntry {
+        path: format!("{id}/{rel}"),
+        kind: kind.to_string(),
+        key: key.to_string(),
+        token,
+        name,
+        source: show(&from),
+        source_size: size,
+        source_mtime: mtime,
+        ..FileEntry::default()
+    };
+    Copy { from, entry }
+}
+
+/// The files of messages to copy (research R7): each message with a file or a thumbnail that the copy
+/// does not have yet. Messages whose file is in the copy are not looked up at all.
+pub(super) fn plan_message_files(
+    profile: &Profile,
+    acc: &Account,
+    data: &Data,
+    entry: &AccountEntry,
+) -> Result<(Vec<Copy>, i64)> {
+    let have: HashSet<(&str, &str)> = entry.files.iter().map(|f| (f.key.as_str(), f.kind.as_str())).collect();
+    let att = Attachments::new(profile, acc);
+    let (mut copies, mut missing) = (Vec::new(), 0);
+    let mut planned = HashSet::new();
+    data.messages(&Query::default(), |m| {
+        if !has_file(&m) {
+            return Ok(());
+        }
+        let key = message_key(&m);
+        let wants_file = truthy(&m["payload_path"]) || truthy(&m["file_name"]);
+        if wants_file && !have.contains(&(key.as_str(), "file")) && planned.insert((key.clone(), "file")) {
+            // a file of another size than the message says is still being downloaded
+            let found = att.find_file(&m).filter(|f| file_size(&m).is_none_or(|n| stamp(f).is_some_and(|s| s.0 == n)));
+            match found {
+                Some(from) => {
+                    let rel = message_file_name(&m, &key, false, &from);
+                    let name = match field(&m, "file_name") {
+                        "" => from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                        n => n.to_string(),
+                    };
+                    copies.push(copy_of(&acc.id, from, rel, "file", &key, m["token"].clone(), name));
+                }
+                None => missing += 1,
+            }
+        }
+        if truthy(&m["thumbnail_path"])
+            && !have.contains(&(key.as_str(), "thumbnail"))
+            && planned.insert((key.clone(), "thumbnail"))
+            && let Some(from) = att.find_thumbnail(&m)
+        {
+            let rel = message_file_name(&m, &key, true, &from);
+            let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            copies.push(copy_of(&acc.id, from, rel, "thumbnail", &key, m["token"].clone(), name));
+        }
+        Ok(())
+    })?;
+    Ok((copies, missing))
+}
+
+/// A name from the database that may be used as a file name: no separators, not hidden.
+fn safe_name(s: &str) -> bool {
+    !s.is_empty() && !s.starts_with('.') && s.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
+}
+
+/// The avatars to copy (FR-028): `<account>/Avatars/<Contact.DownloadID>` and
+/// `<account>/Icons/<ChatInfo.IconID>.jpg` of the contacts and chats of the profile, when the copy does
+/// not have that file in that state (size and mtime) yet.
+pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> Result<Vec<Copy>> {
+    let mut out = Vec::new();
+    let sources = [
+        ("contact", "Contact", "ContactID", "DownloadID", acc.dir.join("Avatars"), ""),
+        ("chat", "ChatInfo", "ChatID", "IconID", acc.dir.join("Icons"), ".jpg"),
+    ];
+    for (what, table, id_col, name_col, folder, suffix) in sources {
+        let cols: Vec<String> = {
+            let mut st = data.con.prepare(&format!("pragma table_info({table})"))?;
+            st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?
+        };
+        if !cols.iter().any(|c| c == name_col) {
+            continue;
+        }
+        let mut st = data.con.prepare(&format!(
+            "select {id_col}, {name_col} from {table} where coalesce({name_col}, '') <> '' order by {id_col}"
+        ))?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let (Some(id), name) = (db::json(r.get_ref(0)?).as_i64(), db::text(r.get_ref(1)?)) else { continue };
+            if !safe_name(&name) {
+                continue;
+            }
+            let file = format!("{name}{suffix}");
+            let from = folder.join(&file);
+            let Some((size, mtime)) = stamp(&from) else { continue };
+            let key = format!("{what}-{id}");
+            let mine: Vec<&FileEntry> = entry.files.iter().filter(|f| f.kind == "avatar" && f.key == key).collect();
+            if mine.iter().any(|f| f.name == file && f.source_size == size && f.source_mtime == mtime) {
+                continue;
+            }
+            let ext = match extension(&file) {
+                "" => ".jpg",
+                e => e,
+            };
+            let rel = format!("avatars/{key}-{}{ext}", mine.len() + 1);
+            out.push(copy_of(&acc.id, from, rel, "avatar", &key, Value::Null, file));
+        }
+    }
+    Ok(out)
+}
+
+/// Copies a file into the copy through a new private file renamed at the end; returns its size and md5.
+pub(super) fn copy_file(from: &Path, to: &Path) -> Result<(u64, String)> {
+    use md5::{Digest, Md5};
+    use std::io::{Read, Write};
+    let parent = to.parent().unwrap_or(Path::new("."));
+    paths::create_private_dir(parent).at(parent)?;
+    let mut src = File::open(from).at(from)?;
+    let mut tmp = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(parent).at(parent)?;
+    paths::chmod(tmp.path(), 0o600).at(tmp.path())?;
+    let mut h = Md5::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut size = 0u64;
+    loop {
+        let n = src.read(&mut buf).at(from)?;
+        if n == 0 {
+            break;
+        }
+        h.update(&buf[..n]);
+        tmp.write_all(&buf[..n]).at(tmp.path())?;
+        size += n as u64;
+    }
+    tmp.as_file().sync_all().at(tmp.path())?;
+    crate::cache::persist(tmp.into_temp_path(), to)?;
+    Ok((size, crate::keys::hex(&h.finalize())))
+}

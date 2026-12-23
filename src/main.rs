@@ -8,13 +8,10 @@ mod db;
 mod decrypt;
 mod deletions;
 mod error;
-mod history;
 mod interrupt;
 mod journal;
 mod keys;
 mod live;
-mod manifest;
-mod migrate;
 mod net;
 mod out;
 mod paths;
@@ -278,7 +275,7 @@ struct Opened {
     path: PathBuf,
     decrypted: Option<Decrypted>,
     /// --backup: the directory and the account of the copy
-    backup: Option<(PathBuf, manifest::AccountEntry)>,
+    backup: Option<(PathBuf, backup::manifest::AccountEntry)>,
 }
 
 impl Source {
@@ -305,9 +302,7 @@ impl Source {
     fn open(&self) -> Result<Opened> {
         let key = self.key()?;
         if let Some(dir) = self.backup_dir()? {
-            let m = manifest::load(&dir)?;
-            let entry = m.pick(self.account.as_deref())?.clone();
-            let path = manifest::path_in(&dir, &entry.history);
+            let (path, entry) = backup::open(&dir, self.account.as_deref())?;
             let data = Data::open(&path, Some(&entry.id))?;
             return Ok(Opened {
                 data,
@@ -417,14 +412,7 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
     let s = &a.src;
     let mut info = Map::new();
     if let Some(dir) = s.backup_dir()? {
-        let m = manifest::load(&dir)?;
-        info.insert("backup".into(), Value::from(show(&dir)));
-        for (k, v) in [("created", &m.created), ("updated", &m.updated), ("viberdb", &m.viberdb)] {
-            info.insert(k.into(), Value::from(v.clone()));
-        }
-        info.insert("machine".into(), Value::from(m.machine.clone()));
-        info.insert("platform".into(), Value::from(m.platform.clone()));
-        info.insert("accounts".into(), m.accounts.iter().map(backup::account_info).collect());
+        info = backup::info(&dir)?;
     } else if let Some(plain) = &s.plain {
         info.insert("plain".into(), Value::from(show(&abspath(plain))));
     } else {
@@ -1172,6 +1160,9 @@ fn cmd_backup(a: &Cli, out: &mut Out, dir: &str, no_files: bool, force: bool, ch
         };
         backup::run(&prof, &opts)?
     };
+    for line in &outcome.notes {
+        crate::note!("{line}");
+    }
     for r in &outcome.rows {
         out.row(r, &backup::row_text(r))?;
     }
