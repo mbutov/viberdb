@@ -9,6 +9,7 @@ use std::fs::File;
 use std::path::Path;
 
 use crate::error::{Result, fail};
+use crate::fileio::read_some;
 
 pub const HEADER_LEN: usize = 32;
 pub const FRAME_HEADER_LEN: usize = 24;
@@ -146,18 +147,6 @@ impl Wal {
     pub fn commits(&self) -> usize {
         self.commits
     }
-}
-
-/// Reads up to `buf.len()` bytes at `offset`; returns how many there were.
-fn read_some(file: &File, buf: &mut [u8], offset: u64) -> usize {
-    let mut done = 0;
-    while done < buf.len() {
-        match crate::live::read_at_most(file, &mut buf[done..], offset + done as u64) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => done += n,
-        }
-    }
-    done
 }
 
 pub fn be32(data: &[u8], off: usize) -> u32 {

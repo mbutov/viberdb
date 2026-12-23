@@ -1,16 +1,15 @@
 //! The binary installs, upgrades and removes itself; it also runs without installation.
 
 use std::env;
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs::{self};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::error::{IoContext, Result, fail};
 use crate::net;
-use crate::paths::{self, abspath, expand_user, home};
+use crate::paths::{self, abspath, expand_user};
+use crate::platform::home;
 
 pub const REPO: &str = "mbutov/viberdb";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -233,7 +232,7 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
     let tmp = tempfile::Builder::new().prefix("viberdb-upgrade-").tempdir()?;
     let file = tmp.path().join(&asset);
     net::download(&format!("{base}/{asset}"), &file)?;
-    if sha256_file(&file)? != want {
+    if crate::hash::sha256_file(&file)? != want {
         return fail(format!("{asset} of {tag} has a wrong sha256; nothing changed"));
     }
     replace_with(&file, exe)?;
@@ -255,26 +254,6 @@ pub fn uninstall(dir: &Path, cache: &Path, keep_cache: bool) -> Result<Vec<PathB
     }
     let _ = fs::remove_file(target.with_extension("exe.old"));
     Ok(removed)
-}
-
-/// The cache directory the program uses: the decrypted copies of the accounts (and, from versions
-/// before 0.7.0, the helper and Viber libraries).
-pub fn cache() -> PathBuf {
-    paths::cache()
-}
-
-fn sha256_file(path: &Path) -> Result<String> {
-    let mut f = File::open(path).at(path)?;
-    let mut h = Sha256::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf).at(path)?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Ok(crate::keys::hex(&h.finalize()))
 }
 
 #[cfg(test)]

@@ -8,8 +8,11 @@ mod db;
 mod decrypt;
 mod deletions;
 mod error;
+mod fileio;
+mod hash;
 mod interrupt;
 mod journal;
+mod json;
 mod keys;
 mod live;
 mod net;
@@ -34,10 +37,12 @@ use std::process::ExitCode;
 use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
-use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
+use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, parse_time};
 use crate::decrypt::{Decrypted, Session, decrypt};
 use crate::error::{Error, IoContext, Result, fail};
-use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
+use crate::hash::md5_file;
+use crate::json::{plain, truthy};
+use crate::out::{Format, Out, json_line, json_pretty};
 use crate::paths::{abspath, extension, show};
 use crate::profile::{Account, Profile};
 
@@ -1279,7 +1284,7 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         }
         Cmd::Uninstall { dir, keep_cache } => {
             let bin = setup::bin_dir(dir.as_deref());
-            let mut removed = setup::uninstall(&bin, &setup::cache(), *keep_cache)?;
+            let mut removed = setup::uninstall(&bin, &paths::cache(), *keep_cache)?;
             removed.extend(bundle::remove_data(&bundle::data_dir())?);
             for p in &removed {
                 out.line(&format!("removed {}", show(p)))?;

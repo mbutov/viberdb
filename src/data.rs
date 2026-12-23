@@ -2,22 +2,20 @@
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::fs::{self, File};
-use std::io::Read;
+use std::fs::{self};
 use std::path::{Path, PathBuf};
 
 use base64::Engine;
 use chrono::{Local, NaiveDate, NaiveDateTime, TimeZone};
-use md5::{Digest, Md5};
 use rusqlite::Connection;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
-use crate::db::{self, clean};
+use crate::db;
 use crate::error::{Result, fail};
-use crate::keys::hex;
-use crate::out::{plain, truthy};
+use crate::hash::{hex, md5_file};
+use crate::json::{clean, plain, truthy};
 use crate::paths::show;
 use crate::profile::{Account, Profile};
 
@@ -776,20 +774,6 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
             out.push(p);
         }
     }
-}
-
-pub fn md5_file(path: &Path) -> Option<String> {
-    let mut f = File::open(path).ok()?;
-    let mut h = Md5::new();
-    let mut buf = vec![0u8; 1 << 20];
-    loop {
-        let n = f.read(&mut buf).ok()?;
-        if n == 0 {
-            break;
-        }
-        h.update(&buf[..n]);
-    }
-    Some(hex(&h.finalize()))
 }
 
 impl Attachments {

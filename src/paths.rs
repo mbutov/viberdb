@@ -3,10 +3,7 @@
 use std::env;
 use std::path::{Component, Path, PathBuf};
 
-pub fn home() -> PathBuf {
-    let var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
-    env::var_os(var).filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/"), PathBuf::from)
-}
+use crate::platform::home;
 
 /// Unix permissions of a file or directory; on Windows the files of the user are private by default.
 pub fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
