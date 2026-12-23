@@ -84,7 +84,7 @@ pub(super) fn plan_message_files(
     entry: &AccountEntry,
 ) -> Result<(Vec<Copy>, i64)> {
     let have: HashSet<(&str, &str)> = entry.files.iter().map(|f| (f.key.as_str(), f.kind.as_str())).collect();
-    let att = Attachments::new(profile, acc);
+    let att = Attachments::with_dirs(profile.downloads_dirs(), acc.dir.join("Thumbnails"));
     let (mut copies, mut missing) = (Vec::new(), 0);
     let mut planned = HashSet::new();
     data.messages(&Query::default(), |m| {

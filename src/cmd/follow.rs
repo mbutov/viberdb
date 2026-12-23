@@ -16,46 +16,14 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::base::error::{Error, Result, fail};
-use crate::history::{Cursor, Data, Message, field, ts_local};
+use crate::base::error::{Result, fail};
+use crate::history::{Batch, Cursor, Data, Follow, Message, Noticed, merge, not_ahead, ts_local};
 use crate::store::cache::{Cache, Sync, SyncReport};
 use crate::store::journal::{Entry, Journal};
 use crate::store::live::State;
 
 /// A stale cache (the previous one answered) for longer than this is reported once (FR-005).
 const LAG_WARNING: Duration = Duration::from_secs(30);
-
-/// The columns of event records in TSV (records of different kinds share one table).
-pub const COLUMNS: &[&str] = &[
-    "event",
-    "cursor",
-    "time",
-    "ts",
-    "chat_id",
-    "chat",
-    "outgoing",
-    "sender",
-    "sender_phone",
-    "type",
-    "text",
-    "token",
-    "reply_to",
-    "reply_text",
-    "file_name",
-    "file_size",
-    "file_md5",
-    "payload_path",
-    "thumbnail_path",
-    "edited",
-    "edit_of",
-    "deleted_for",
-];
-
-/// What to follow.
-pub struct Follow<'a> {
-    pub chat_ids: Option<&'a [i64]>,
-    pub reactions: bool,
-}
 
 /// Where the deletions come from.
 #[derive(Clone, Copy)]
@@ -64,27 +32,6 @@ pub enum Deletions<'a> {
     Journal(Option<&'a Journal>),
     /// a --plain copy has no journal: the deletion part of a cursor stays as it is
     Plain,
-}
-
-/// The kind of an event record.
-pub fn kind(m: &Message) -> &'static str {
-    if field(m, "type") == "reaction" {
-        "reaction"
-    } else if m.contains_key("edit_of") {
-        "edited"
-    } else {
-        "message"
-    }
-}
-
-/// What came after a cursor.
-#[derive(Debug, Default)]
-pub struct Batch {
-    pub records: Vec<Message>,
-    /// the cursor after the records: the end of the history, or (with a limit) the last record
-    pub cursor: Cursor,
-    /// for stderr: the cursor was ahead, deletions were dropped from the journal, the cache was rebuilt
-    pub warnings: Vec<String>,
 }
 
 /// Runs `f` with the cache and the journal each in one read transaction: a sync by another process
@@ -142,60 +89,8 @@ fn after_in(
         }
         _ => Vec::new(),
     };
-    let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
-    let (mut i, mut j, mut at) = (0, 0, from);
-    let mut records = Vec::new();
-    while (i < msgs.len() || j < dels.len()) && limit.is_none_or(|n| records.len() < n) {
-        if j >= dels.len() || (i < msgs.len() && ts(&msgs[i].1) <= dels[j].noticed) {
-            let (c, m) = &msgs[i];
-            (at.event, at.reaction) = (c.event, c.reaction);
-            records.push(record(kind(m), at, m.clone()));
-            i += 1;
-        } else {
-            at.deletion = dels[j].pos;
-            records.push(record(dels[j].event, at, dels[j].record.clone()));
-            j += 1;
-        }
-    }
-    // everything taken: the end, so that events of chats not followed are not looked at again
-    let cursor = if i < msgs.len() || j < dels.len() { at } else { end.max(from) };
+    let (records, cursor) = merge(&msgs, &dels, (from, end), limit);
     Ok(Batch { records, cursor, warnings })
-}
-
-/// A part of the cursor above the current end (another account, a database restored from an older copy, a
-/// lost journal) is taken as the end, with a warning.
-fn not_ahead(from: Cursor, end: Cursor, warnings: &mut Vec<String>) -> Cursor {
-    let mut ahead = Vec::new();
-    for (name, f, e) in [
-        ("event", from.event, end.event),
-        ("reaction", from.reaction, end.reaction),
-        ("deletion", from.deletion, end.deletion),
-    ] {
-        if f > e {
-            ahead.push(format!("{name} {f} > {e}"));
-        }
-    }
-    if ahead.is_empty() {
-        return from;
-    }
-    warnings.push(format!(
-        "the cursor is ahead of the history ({}): another account or an older database; going on from the \
-         current end",
-        ahead.join(", ")
-    ));
-    Cursor {
-        event: from.event.min(end.event),
-        reaction: from.reaction.min(end.reaction),
-        deletion: from.deletion.min(end.deletion),
-    }
-}
-
-/// A record of the journal as an event: a deletion, or a call record that changed.
-struct Noticed {
-    pos: i64,
-    noticed: i64,
-    event: &'static str,
-    record: Message,
 }
 
 /// The records of the journal after the cursor that the follower may have seen: a message with an EventID
@@ -245,15 +140,6 @@ fn journal_records(
     Ok(out)
 }
 
-/// `m` with `event` and `cursor` in front.
-pub fn record(event: &str, cursor: Cursor, m: Message) -> Message {
-    let mut r = Message::new();
-    r.insert("event".into(), Value::from(event));
-    r.insert("cursor".into(), Value::from(cursor.to_string()));
-    r.extend(m);
-    r
-}
-
 /// A deletion: when it was noticed, the chat, the token; no text.
 fn deleted(data: &Data, e: &Entry) -> Result<Message> {
     let mut m = Message::new();
@@ -265,44 +151,6 @@ fn deleted(data: &Data, e: &Entry) -> Result<Message> {
     m.insert("token".into(), e.token.clone());
     m.insert("deleted_for".into(), Value::from(e.kind.clone()));
     Ok(m)
-}
-
-/// A cursor that does not parse, explained.
-pub fn bad_cursor(s: &str) -> Error {
-    Error::Msg(format!("bad cursor '{s}': a cursor is EVENT.REACTION.DELETION, three numbers from events or watch"))
-}
-
-/// `--after` and `--since`: a cursor of this version or an error.
-pub fn parse_cursor(s: &str) -> Result<Cursor> {
-    Cursor::parse(s).ok_or_else(|| bad_cursor(s))
-}
-
-/// `--since`: a cursor, an age (30s, 10m, 2h, 1d) or a local time.
-#[derive(Debug, PartialEq)]
-pub enum Since {
-    Cursor(Cursor),
-    /// epoch ms
-    Time(i64),
-}
-
-pub fn parse_since(s: &str, now_ms: i64) -> Result<Since> {
-    // digits and dots are a cursor, of this version or not
-    if !s.is_empty() && s.chars().all(|c| c.is_ascii_digit() || c == '.') {
-        return parse_cursor(s).map(Since::Cursor);
-    }
-    let unit = |u: char| match u {
-        's' => Some(1),
-        'm' => Some(60),
-        'h' => Some(3600),
-        'd' => Some(86400),
-        _ => None,
-    };
-    if let Some(u) = s.chars().last().and_then(unit)
-        && let Ok(n) = s[..s.len() - 1].parse::<i64>()
-    {
-        return Ok(Since::Time(now_ms - n * u * 1000));
-    }
-    crate::history::parse_time(s).map(Since::Time)
 }
 
 /// `--interval`: the pause between two looks at viber.db, 0.2-60 s (FR-003).
@@ -370,33 +218,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cursors() {
-        let c = |event, reaction, deletion| Cursor { event, reaction, deletion };
-        assert_eq!(Cursor::parse("12.3.4"), Some(c(12, 3, 4)));
-        assert_eq!(Cursor::parse("0.0.0"), Some(c(0, 0, 0)));
-        for bad in ["12.3", "12", "12.3.", "1.2.3.4", "1h", "-1.0.0", "a.b.c", ""] {
-            assert_eq!(Cursor::parse(bad), None, "{bad}");
-        }
-        assert_eq!(c(5, 7, 9).to_string(), "5.7.9");
-        let err = parse_cursor("5.7").unwrap_err().to_string();
-        assert_eq!(err, "bad cursor '5.7': a cursor is EVENT.REACTION.DELETION, three numbers from events or watch");
-    }
-
-    #[test]
-    fn since_forms() {
-        let now = 1_000_000_000;
-        assert_eq!(parse_since("10m", now).unwrap(), Since::Time(now - 600_000));
-        assert_eq!(parse_since("2h", now).unwrap(), Since::Time(now - 7_200_000));
-        assert_eq!(
-            parse_since("141146.1908.3", now).unwrap(),
-            Since::Cursor(Cursor { event: 141146, reaction: 1908, deletion: 3 })
-        );
-        assert!(parse_since("141146.1908", now).unwrap_err().to_string().starts_with("bad cursor"));
-        assert!(matches!(parse_since("2026-12-22 12:00", now).unwrap(), Since::Time(_)));
-        assert!(parse_since("soon", now).is_err());
-    }
-
-    #[test]
     fn interval_limits() {
         assert_eq!(interval(2.0).unwrap(), Duration::from_secs(2));
         assert_eq!(interval(0.2).unwrap(), Duration::from_millis(200));
@@ -420,17 +241,5 @@ mod tests {
         assert_eq!(lag.update_at(&fresh, t0 + Duration::from_secs(61)).as_deref(), Some("caught up"));
         assert_eq!(lag.update_at(&fresh, t0 + Duration::from_secs(62)), None);
         assert_eq!(lag.update_at(&stale, t0 + Duration::from_secs(70)), None, "a new lag starts over");
-    }
-
-    #[test]
-    fn a_cursor_ahead_is_the_end() {
-        let mut w = Vec::new();
-        let end = Cursor { event: 10, reaction: 5, deletion: 3 };
-        assert_eq!(not_ahead(Cursor { event: 9, reaction: 5, deletion: 0 }, end, &mut w).event, 9);
-        assert!(w.is_empty());
-        let c = not_ahead(Cursor { event: 12, reaction: 1, deletion: 7 }, end, &mut w);
-        assert_eq!(c, Cursor { event: 10, reaction: 1, deletion: 3 });
-        assert_eq!(w.len(), 1);
-        assert!(w[0].contains("event 12 > 10, deletion 7 > 3"), "{}", w[0]);
     }
 }

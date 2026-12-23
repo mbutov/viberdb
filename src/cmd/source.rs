@@ -4,11 +4,11 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 
+use crate::backup;
 use crate::base::error::{Result, fail};
 use crate::base::paths::{self, abspath};
-use crate::history::Data;
+use crate::history::{Attachments, Data};
 use crate::out::Sink;
-use crate::store::backup;
 use crate::store::decrypt::{Decrypted, decrypt};
 use crate::store::profile::{Account, Profile};
 
@@ -55,6 +55,21 @@ pub struct Opened {
     pub decrypted: Option<Decrypted>,
     /// --backup: the directory and the account of the copy
     pub backup: Option<(PathBuf, backup::manifest::AccountEntry)>,
+}
+
+impl Opened {
+    /// Where the files of messages are: next to the profile, in the backup copy; None for a plain copy.
+    pub fn attachments(&self) -> Option<Attachments> {
+        match (&self.profile, &self.account, &self.backup) {
+            (Some(prof), Some(acc), _) => {
+                Some(Attachments::with_dirs(prof.downloads_dirs(), acc.dir.join("Thumbnails")))
+            }
+            (_, _, Some((dir, entry))) => {
+                Some(Attachments::in_copy(backup::manifest::message_files(dir, &entry.files)))
+            }
+            _ => None,
+        }
+    }
 }
 
 impl Source {

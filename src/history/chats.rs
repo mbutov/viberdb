@@ -1,0 +1,139 @@
+//! Chats: names, kinds, members, counts; a chat by id, name or phone.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use super::Data;
+use super::time::ts_local;
+use crate::base::error::{Result, fail};
+use crate::base::json::clean;
+use crate::base::sqlite;
+use crate::viber::codes::GROUP_FLAG;
+use crate::viber::sql;
+
+#[derive(Clone, Debug)]
+pub struct Chat {
+    pub id: i64,
+    pub name: String,
+    pub kind: &'static str,
+    pub members: usize,
+    pub phones: Vec<String>,
+    pub messages: i64,
+    pub first: String,
+    pub last: String,
+}
+
+impl Data {
+    // --- chats --------------------------------------------------------------------------
+    pub fn chats(&self) -> Result<&[Chat]> {
+        if let Some(c) = self.chats.get() {
+            return Ok(c);
+        }
+        let chats = self.load_chats()?;
+        Ok(self.chats.get_or_init(|| chats))
+    }
+
+    fn load_chats(&self) -> Result<Vec<Chat>> {
+        let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
+        {
+            let mut st = self.con.prepare(sql::MEMBERS)?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if let (Some(chat), Some(contact)) =
+                    (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
+                {
+                    members.entry(chat).or_default().push(contact);
+                }
+            }
+        }
+        let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
+        {
+            let mut st = self.con.prepare(&sql::chat_stats(self.layout))?;
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                if let Some(chat) = sqlite::json(r.get_ref(0)?).as_i64() {
+                    stats.insert(chat, (r.get(1)?, sqlite::json(r.get_ref(2)?), sqlite::json(r.get_ref(3)?)));
+                }
+            }
+        }
+        let mut out = Vec::new();
+        // ChatInfo.Flags bit 4 marks a group (checked on 27.x and 29.x: every named chat has it, every
+        // chat without it has exactly two members); groups without a name and with 0-1 members left
+        // have only this mark
+        let mut st = self.con.prepare(&sql::chats(self.layout))?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+            let group_flag = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & GROUP_FLAG != 0);
+            let others: Vec<i64> = members
+                .get(&id)
+                .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
+                .unwrap_or_default();
+            let mut name = clean(&sqlite::text(r.get_ref(1)?));
+            let kind = if group_flag || !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
+            if name.is_empty() {
+                let names: Vec<String> = others.iter().map(|&c| self.contact_name(&Value::from(c))).collect();
+                name = names.join(", ");
+                if name.is_empty() {
+                    name = format!("chat {id}");
+                }
+            }
+            let s = stats.get(&id);
+            out.push(Chat {
+                id,
+                name,
+                kind,
+                members: others.len() + 1,
+                phones: others.iter().filter_map(|&c| self.contact(c)).map(|c| c.phone.clone()).collect(),
+                messages: s.map_or(0, |s| s.0),
+                first: s.map(|s| ts_local(&s.1)).unwrap_or_default(),
+                last: s.map(|s| ts_local(&s.2)).unwrap_or_default(),
+            });
+        }
+        out.sort_by(|a, b| b.last.cmp(&a.last)); // stable: equal times keep the ChatInfo order
+        Ok(out)
+    }
+
+    /// Chat by id, exact name, phone number of a direct chat, or a unique name substring.
+    pub fn resolve_chat(&self, spec: &str) -> Result<Chat> {
+        let chats = self.chats()?;
+        if !spec.is_empty()
+            && spec.chars().all(|c| c.is_ascii_digit())
+            && spec.len() < 9
+            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id))
+        {
+            return Ok(c.clone());
+        }
+        let low = spec.to_lowercase();
+        let exact: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase() == low).collect();
+        if exact.len() == 1 {
+            return Ok(exact[0].clone());
+        }
+        let digits: String = spec.chars().filter(char::is_ascii_digit).collect();
+        if digits.len() >= 7 {
+            let tail = &digits[digits.len().saturating_sub(9)..];
+            let byphone: Vec<&Chat> =
+                chats.iter().filter(|c| c.kind == "direct" && c.phones.iter().any(|p| p.ends_with(tail))).collect();
+            if byphone.len() == 1 {
+                return Ok(byphone[0].clone());
+            }
+        }
+        let part: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase().contains(&low)).collect();
+        if part.len() == 1 {
+            return Ok(part[0].clone());
+        }
+        if part.is_empty() && exact.is_empty() {
+            return fail(format!("no chat matches '{spec}'; see `viberdb chats`"));
+        }
+        let many = if exact.is_empty() { &part } else { &exact };
+        let listing: Vec<String> =
+            many.iter().take(20).map(|c| format!("  {}\t{}\t{} messages", c.id, c.name, c.messages)).collect();
+        fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+    }
+
+    /// The name of a chat (as `chats` shows it).
+    pub fn chat_name(&self, id: i64) -> Result<String> {
+        Ok(self.chats()?.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default())
+    }
+}

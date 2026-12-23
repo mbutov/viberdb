@@ -138,7 +138,7 @@ impl Meta {
     /// Written next to the cache through a new file and a rename, so it is never half there (0600).
     fn save(&self, cache: &Cache) -> Result<()> {
         let mut tmp = private_temp(cache, ".json")?;
-        tmp.write_all(crate::out::json_line(&self.to_json()).as_bytes()).at(tmp.path())?;
+        tmp.write_all(crate::base::json::json_line(&self.to_json()).as_bytes()).at(tmp.path())?;
         tmp.as_file().sync_all().at(tmp.path())?;
         persist(tmp.into_temp_path(), &cache.meta)
     }

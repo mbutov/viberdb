@@ -10,23 +10,13 @@ use clap::ValueEnum;
 use serde_json::{Map, Value};
 
 use crate::base::error::Result;
-use crate::base::json::plain;
+use crate::base::json::{json_line, json_pretty, plain};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Format {
     Text,
     Tsv,
     Json,
-}
-
-/// One JSON line, non-ASCII kept as is.
-pub fn json_line(v: &Value) -> String {
-    v.to_string()
-}
-
-/// Indented JSON for a single object (`info --format json`).
-pub fn json_pretty(v: &Value) -> String {
-    serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
 /// One TSV row; a field with a tab, a quote or a line break is quoted, quotes doubled (as CSV does).

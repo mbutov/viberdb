@@ -3,10 +3,10 @@
 use clap::Args;
 
 use super::{Ctx, Status};
+use crate::backup;
 use crate::base::error::Result;
 use crate::base::paths::{self, abspath};
 use crate::out::{Row, Sink};
-use crate::store::backup;
 
 #[derive(Args)]
 pub struct Params {
