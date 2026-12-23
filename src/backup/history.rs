@@ -771,7 +771,7 @@ mod tests {
         reactions: Vec<(i64, i64, i64, i64, i64, i64)>,
     }
 
-    #[expect(clippy::too_many_lines, reason = "one scenario checked step by step")]
+    #[allow(clippy::too_many_lines, reason = "one scenario checked step by step")]
     fn make(path: &Path, split: bool, h: &Hist) {
         let con = Connection::open(path).unwrap();
         con.execute_batch(
