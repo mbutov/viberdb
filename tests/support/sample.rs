@@ -1,6 +1,6 @@
 //! Synthetic SEE-encrypted databases for tests: a plain SQLite database with 12 reserved bytes per page,
 //! encrypted page by page the way Viber's driver does it (AES-128-OFB, IV = page number LE32 + nonce from
-//! the reserve, bytes 16-27 of page 1 open), and WAL journals with encrypted frames and checksums over the
+//! the reserve, bytes 16-23 of page 1 open), and WAL journals with encrypted frames and checksums over the
 //! ciphertext.
 //!
 //! Self-contained (std, aes, ofb, rusqlite), so that the unit tests (`src/main.rs` includes it) and the
@@ -115,10 +115,10 @@ pub fn encrypt_page_with(key: &[u8; 16], pgno: u32, page: &mut [u8], nonce: [u8;
     let mut iv = [0u8; 16];
     iv[..4].copy_from_slice(&pgno.to_le_bytes());
     iv[4..].copy_from_slice(&nonce);
-    let open: Vec<u8> = page[16..28].to_vec();
+    let open: Vec<u8> = page[16..24].to_vec();
     Ofb::<Aes128>::new(key.into(), &iv.into()).apply_keystream(&mut page[..usable]);
     if pgno == 1 {
-        page[16..28].copy_from_slice(&open);
+        page[16..24].copy_from_slice(&open);
     }
 }
 

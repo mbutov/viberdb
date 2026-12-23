@@ -47,6 +47,13 @@ pub fn username_key(user: &str) -> String {
     hex(format!("aes128:{reversed}").as_bytes())
 }
 
+/// The machine id as Viber for Windows makes it from MachineGuid: without `{`, `}`, `-` and `/`, the case
+/// kept. A value given by the user may still have them (copied from the registry); macOS uses its
+/// IOPlatformUUID with the dashes, so both are tried.
+pub fn without_guid_marks(machine_id: &str) -> String {
+    machine_id.trim().chars().filter(|c| !matches!(c, '{' | '}' | '-' | '/')).collect()
+}
+
 /// (scheme, hexkey) in the order to try.
 pub fn candidates(
     machine_id: &str,
@@ -60,6 +67,10 @@ pub fn candidates(
     }
     if let Some(ts) = timestamp.filter(|ts| !machine_id.is_empty() && !ts.is_empty() && *ts != "0") {
         out.push(("machine-id", machine_id_key(machine_id, ts)));
+        let stripped = without_guid_marks(machine_id);
+        if !stripped.is_empty() && stripped != machine_id.trim() {
+            out.push(("machine-id", machine_id_key(&stripped, ts)));
+        }
     }
     for u in users.iter().filter(|u| !u.is_empty()) {
         let c = ("username", username_key(u));
@@ -86,6 +97,19 @@ mod tests {
             machine_id_key("0123456789abcdef0123456789abcdef", "1700000000"),
             "a8ada8e3c093e42ce6bae39a2bb9ec25ee3a6a1e9f8062971c377be147d84624"
         );
+    }
+
+    #[test]
+    fn a_machine_guid_with_dashes_also_gives_the_key_without_them() {
+        const AS_GIVEN: &str = "69f7cdff19b1b9a634b9dbc385709f72fe198275964ece44562cd7bd685db080";
+        const STRIPPED: &str = "a8ada8e3c093e42ce6bae39a2bb9ec25ee3a6a1e9f8062971c377be147d84624";
+        let keys = |id: &str| -> Vec<String> {
+            candidates(id, Some("1700000000"), &[], None).into_iter().map(|(_, k)| k).collect()
+        };
+        assert_eq!(keys("01234567-89ab-cdef-0123-456789abcdef"), [AS_GIVEN, STRIPPED]);
+        assert_eq!(keys("0123456789abcdef0123456789abcdef"), [STRIPPED]);
+        assert_eq!(keys("{01234567-89ab-cdef-0123-456789abcdef}")[1], STRIPPED);
+        assert_eq!(without_guid_marks(" {0123ABCD-4567/89EF} "), "0123ABCD456789EF", "the case is kept");
     }
 
     #[test]

@@ -2,8 +2,9 @@
 //!
 //! A page is AES-OFB encrypted over its usable part `[0, page_size - reserve)`. The reserve at the end of
 //! the page starts with a 12-byte nonce, stored in the clear and new on every write of the page.
-//! IV = page number (4 bytes, little-endian) + nonce; there is no MAC. On page 1 the bytes 16-27 (page
-//! size, versions, reserve, change counter) stay in the clear, so the layout is known before the key.
+//! IV = page number (4 bytes, little-endian) + nonce; there is no MAC. On page 1 the bytes 16-23 (page
+//! size, versions, reserve, payload fractions) stay in the clear, so the layout is known before the key;
+//! the change counter (24-27) is encrypted like the rest.
 
 use std::fmt;
 use std::ops::Range;
@@ -19,7 +20,7 @@ pub type Nonce = [u8; NONCE_LEN];
 
 pub const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
 /// Bytes of page 1 the codec leaves in the clear.
-pub const PAGE1_OPEN: Range<usize> = 16..28;
+pub const PAGE1_OPEN: Range<usize> = 16..24;
 /// SQLite needs at least this many usable bytes per page.
 const MIN_USABLE: usize = 480;
 
@@ -262,7 +263,9 @@ mod tests {
     }
 
     /// Vectors from the lab implementation (06-see-lab, methods/see_ofb.py) that was checked against the
-    /// SEE driver of Viber in both directions; synthetic key and page.
+    /// SEE driver of Viber in both directions; synthetic key and page. Page 1 with only bytes 16-23 open,
+    /// as the codec in qsqlite.dll (Windows 21.6-27.3) and libqsqlite.so (Linux 29.7) does it
+    /// (old-versions/encryption/see-reserve0-2026-12-23.md, section 6).
     #[test]
     fn matches_the_lab_implementation() {
         let l = layout(512);
@@ -284,7 +287,7 @@ mod tests {
         head.extend_from_slice(&[2, 0, 2, 2, 12, 64, 32, 32, 0, 0, 0, 7]);
         let mut p1 = page(&head);
         key.encrypt_page(1, &mut p1, l, &nonce).unwrap();
-        assert_eq!(sha(&p1), "68ec15466bdc92ac0c68f4ccb1f5d6b86c23738c0e4670fcb5cb7eab71a5a3a2");
+        assert_eq!(sha(&p1), "8d2e3d590b28a46fe10c8f08cfc34cac5c2b02c6299b93ac463d72c151236c58");
         assert!(key.opens(&p1, l));
 
         let mut p5 = page(&[]);
@@ -305,7 +308,7 @@ mod tests {
                 assert_ne!(page[..16], plain[..16]);
                 assert_eq!(l.nonce(&page), nonce);
                 if pgno == 1 {
-                    assert_eq!(page[PAGE1_OPEN], plain[PAGE1_OPEN], "page 1 keeps bytes 16-27 open");
+                    assert_eq!(page[PAGE1_OPEN], plain[PAGE1_OPEN], "page 1 keeps bytes 16-23 open");
                     assert_eq!(Layout::from_header(&page).unwrap(), l);
                     assert!(key.opens(&page, l));
                 }
@@ -313,6 +316,30 @@ mod tests {
                 assert_eq!(page[..l.usable()], plain[..l.usable()], "page {pgno} of {}", l.page_size);
             }
         }
+    }
+
+    /// The codec XORs the whole usable part of page 1 with the stream, then XORs bytes 16-23 once more:
+    /// the change counter (24-27) is encrypted, and after decryption it equals its copy in 92-95.
+    #[test]
+    fn page1_decrypts_the_change_counter() {
+        let key = Key::from_secret(b"aes128:secret").unwrap();
+        let l = layout(4096);
+        let mut plain = plain_page(1, l);
+        plain[24..28].copy_from_slice(&0x0102_0304u32.to_be_bytes());
+        plain[92..96].copy_from_slice(&0x0102_0304u32.to_be_bytes());
+        let nonce: Nonce = [7; NONCE_LEN];
+        let mut stream = vec![0u8; l.usable()];
+        key.apply(1, &nonce, &mut stream);
+        let mut page = plain.clone();
+        page[..l.usable()].iter_mut().zip(&stream).for_each(|(b, s)| *b ^= s);
+        page[16..24].iter_mut().zip(&stream[16..24]).for_each(|(b, s)| *b ^= s);
+        page[l.usable()..l.usable() + NONCE_LEN].copy_from_slice(&nonce);
+        assert_eq!(page[16..24], plain[16..24]);
+        assert_ne!(page[24..28], plain[24..28], "the change counter is encrypted");
+
+        key.decrypt_page(1, &mut page, l).unwrap();
+        assert_eq!(page[24..28], page[92..96]);
+        assert_eq!(page[..l.usable()], plain[..l.usable()]);
     }
 
     #[test]

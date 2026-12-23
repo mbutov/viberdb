@@ -117,7 +117,8 @@ pub fn find_key(profile: &Profile, account: &Account, explicit: Option<&str>) ->
             profile.path.display()
         );
     }
-    let tried: Vec<&str> = candidates.iter().map(|c| c.0).collect();
+    let mut tried: Vec<&str> = candidates.iter().map(|c| c.0).collect();
+    tried.dedup();
     let tried = if tried.is_empty() { "nothing".to_string() } else { tried.join(", ") };
     fail(format!("no key opened {} (tried: {tried}){hint}", account.db.display()))
 }
@@ -248,6 +249,19 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let dir = profile(d.path(), "abc123");
         write(&dir.join("machine-id"), "abc123\n");
+        let (p, a) = open(&dir, None, Some("nobody"));
+        assert_eq!(find_key(&p, &a, None).unwrap().0, "machine-id");
+    }
+
+    /// Viber for Windows keys the database with MachineGuid without dashes; the GUID as the registry shows
+    /// it opens it too.
+    #[test]
+    fn a_machine_guid_with_dashes_opens_the_database() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = profile(d.path(), "0123456789abcdef0123456789abcdef");
+        let (p, a) = open(&dir, Some("01234567-89ab-cdef-0123-456789abcdef"), Some("nobody"));
+        assert_eq!(find_key(&p, &a, None).unwrap().0, "machine-id");
+        write(&dir.join("machine-id"), "{01234567-89ab-cdef-0123-456789abcdef}\n");
         let (p, a) = open(&dir, None, Some("nobody"));
         assert_eq!(find_key(&p, &a, None).unwrap().0, "machine-id");
     }

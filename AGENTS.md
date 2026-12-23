@@ -208,7 +208,7 @@ Layers in detail:
     * `see.rs` - the SEE page format: the AES key from the key bytes
       (`aes128:`/`aes256:` prefix, repeated to the length), AES-OFB with
       IV = page number LE32 + the 12-byte nonce at the start of the reserve;
-      bytes 16-27 of page 1 stay open; a key fits when page 1 starts with
+      bytes 16-23 of page 1 stay open; a key fits when page 1 starts with
       `SQLite format 3`.
     * `wal.rs` - the WAL as SQLite recovers it: salt, checksums over the
       encrypted frames (both byte orders), frames up to the last commit.

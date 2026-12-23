@@ -260,7 +260,8 @@ rsync -a host:.ViberPC/<phone>/Thumbnails/ copy/<phone>/Thumbnails/
 ```
 
 The machine id elsewhere: macOS `ioreg -rd1 -c IOPlatformExpertDevice` (`IOPlatformUUID` as printed),
-Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` without the dashes.
+Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (with or without the dashes: viberdb also
+tries it without them).
 
 ## Privacy
 
