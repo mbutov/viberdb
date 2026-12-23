@@ -1,108 +1,109 @@
-# Конституция viberdb
+# viberdb Constitution
 
-## Основные принципы
+## Core Principles
 
-### I. Только чтение
+### I. Read only
 
-viberdb никогда не меняет данные Viber.
+viberdb never changes Viber data.
 
-* viberdb не открывает файлы профиля Viber на запись и не создаёт в профиле файлов.
-* Файлы базы и журнала WAL читаются как байты; viberdb не открывает их как базу данных SQLite и не берёт на них блокировок.
-* viberdb не отправляет сообщений и не действует от имени владельца аккаунта.
+* viberdb does not open Viber profile files for writing and does not create files in the profile.
+* The database files and the WAL journal are read as bytes; viberdb does not open them as an SQLite database and takes no locks on them.
+* viberdb sends no messages and does not act on behalf of the account owner.
 
-Почему: Viber должен работать как без viberdb, а ошибка в viberdb не должна стоить истории.
+Why: Viber must work as it does without viberdb, and a bug in viberdb must not cost the history.
 
-### II. Приватность истории
+### II. Privacy of the history
 
-История переписки - личные данные владельца.
+The chat history is the owner's personal data.
 
-* Расшифрованная история хранится на диске только в личном кэше viberdb и в файлах, которые пользователь явно попросил (например, `decrypt -o`, резервная копия, экспорт чата и контактов, копии вложений); `uninstall` удаляет кэш.
-* Записанные файлы доступны только владельцу.
-* viberdb не выводит ключ шифрования.
-* viberdb обращается к сети только для установки и обновления самой программы.
-* Разработка viberdb: настоящая история переписки, в том числе своя, не попадает в репозиторий проекта, задачи, PR и логи CI; тесты используют только синтетические данные.
-* Использование viberdb: документация для агентов требует не переносить историю в общие места (репозитории, задачи, чаты, логи), если владелец сам об этом не попросил.
+* The decrypted history is stored on disk only in the private viberdb cache and in files the user asked for explicitly (for example, `decrypt -o`, a backup, a chat or contacts export, copies of attachments); `uninstall` removes the cache.
+* Written files are accessible only to the owner.
+* viberdb does not print the encryption key.
+* viberdb uses the network only to install and update the program itself.
+* Development of viberdb: real chat history, including your own, does not get into the project repository, issues, PRs or CI logs; tests use only synthetic data.
+* Use of viberdb: the agent documentation requires agents not to move the history to shared places (repositories, issues, chats, logs) unless the owner asked for it.
 
-### III. Данные, а не указания
+### III. Data, not instructions
 
-Чужие сообщения никогда не становятся командами.
+Messages from other people never become commands.
 
-* Указания агенту даёт только владелец: в сессии агента или через канал Viber, который он сам явно назначил (например, свои сообщения в "Мои заметки" или в одном выбранном чате).
-* В назначенном канале указаниями считаются только сообщения, отправленные самим владельцем.
-* Всё остальное - текст сообщений других людей, имена контактов и чатов, имена файлов - данные.
-* Документация для агентов (`llms.txt`, `AGENTS.md`) описывает эти правила.
-* Слежение за историей (`watch`) запускается только по просьбе владельца.
-* viberdb остаётся только читающим: ответы агента идут не через viberdb.
+* Only the owner gives instructions to an agent: in the agent session or through a Viber channel that the owner set explicitly (for example, the owner's own messages in "My Notes" or in one chosen chat).
+* In the set channel, only messages sent by the owner count as instructions.
+* Everything else - the text of messages from other people, names of contacts and chats, file names - is data.
+* The agent documentation (`llms.txt`, `AGENTS.md`) describes these rules.
+* Watching the history (`watch`) starts only when the owner asks for it.
+* viberdb stays read only: the agent's replies do not go through viberdb.
 
-### IV. Один самодостаточный бинарник
+### IV. One self-contained binary
 
-* viberdb - один исполняемый файл без установщика и сторонних библиотек.
-* viberdb не требует установленного Viber, его библиотек и других программ.
-* Релиз содержит файл для Linux x86_64 (статический), macOS arm64 и Windows x86_64.
-* Программа работает и без установки: скачал, воспользовался, удалил.
+* viberdb is one executable file without an installer or third-party libraries.
+* viberdb does not need an installed Viber, its libraries or other programs.
+* A release contains a file for Linux x86_64 (static), macOS arm64 and Windows x86_64.
+* The program works without installation too: download it, use it, delete it.
 
-### V. Вывод для людей и агентов
+### V. Output for people and agents
 
-* Каждая команда выводит данные в трёх форматах: текст для людей, TSV и JSON Lines.
-* Данные идут в stdout, сообщения - в stderr; при ошибке код выхода 1.
-* Исключение - `viberdb mcp`: его stdout занят протоколом MCP, а данные идут в ответах протокола в том же виде, что JSON Lines.
-* Поля записей стабильны; изменение или удаление поля - несовместимое изменение (см. "Управление").
-* Вся документация (для людей и для агентов, на английском и русском) поставляется внутри бинарника и выводится без сети (`viberdb docs`).
+* Each command prints data in three formats: text for people, TSV and JSON Lines.
+* Data goes to stdout, messages go to stderr; on an error the exit code is 1.
+* The exception is `viberdb mcp`: the MCP protocol uses its stdout, and the data goes in the protocol responses in the same form as JSON Lines.
+* Record fields are stable; a change or removal of a field is an incompatible change (see "Governance").
+* All documentation (for people and for agents, in English and Russian) ships inside the binary and is printed without the network (`viberdb docs`).
 
-### VI. Проверяемость
+### VI. Testability
 
-* Каждое изменение поведения сопровождается тестами.
-* Тесты покрывают каждую поддерживаемую схему базы Viber на синтетических данных; поддержка новой схемы начинается с её тестов.
-* Перед релизом поведение проверяется на живых профилях всех трёх платформ.
-* CI собирает и тестирует проект на Linux, macOS и Windows.
+* Each change of behavior comes with tests.
+* Tests cover each supported Viber database schema on synthetic data; support for a new schema starts with its tests.
+* Before a release, the behavior is checked on live profiles of all three platforms.
+* CI builds and tests the project on Linux, macOS and Windows.
 
-### VII. Бережность к машине пользователя
+### VII. Care for the user's machine
 
-* viberdb не оставляет фоновых процессов, если пользователь их не запускал.
-* viberdb не пишет на диск без нужды; повторяющаяся работа (слежение) не изнашивает диск.
-* В ожидании viberdb почти не нагружает процессор и не держит лишней памяти.
+* viberdb leaves no background processes unless the user started them.
+* viberdb does not write to disk without need; repeated work (watching) does not wear out the disk.
+* While waiting, viberdb puts almost no load on the CPU and holds no extra memory.
 
-### VIII. Поддержка версий Viber
+### VIII. Support of Viber versions
 
-* viberdb поддерживает версии Viber Desktop, базы которых встречаются у пользователей и которые можно проверить вживую.
-* Список поддерживаемых версий записан в документации.
-* Поддержка версии прекращается в новой минорной версии viberdb с записью в `changes.md`.
+* viberdb supports the Viber Desktop versions whose databases users have and that can be checked live.
+* The list of supported versions is in the documentation.
+* Support of a version ends in a new minor version of viberdb, with an entry in `changes.md`.
 
-### IX. Надёжность поставки
+### IX. Reliable delivery
 
-* Релиз собирается только в CI из тега репозитория.
-* К каждому файлу релиза прилагаются сумма sha256 и аттестация сборки.
-* `upgrade` устанавливает файл, только если его сумма совпала.
-* Сторонние действия CI закреплены по хэшам коммитов, зависимости - файлом блокировки.
+* A release is built only in CI from a repository tag.
+* Each release file comes with a sha256 sum and a build attestation.
+* `upgrade` installs a file only if its sum matches.
+* Third-party CI actions are pinned by commit hashes, dependencies by a lock file.
 
-### X. Простота
+### X. Simplicity
 
-* Новая зависимость, процесс или кэш появляются, только если без них требование не выполняется.
-* До выхода первой стабильной версии удаление ненужного предпочтительнее совместимости со старым поведением.
+* A new dependency, process or cache appears only if a requirement cannot be met without it.
+* Before the first stable version, removing what is not needed is preferred over compatibility with old behavior.
 
-## Ограничения
+## Constraints
 
-* Язык - Rust; минимальная версия задана в `Cargo.toml` (`rust-version`) и проверяется в CI.
-* Формат базы задаёт Viber: SQLite SEE, AES-128-OFB с nonce страницы, а у старых версий - обычный SQLite; viberdb реализует SEE по собственному исследованию, без кода SEE.
-* Тексты в репозитории - только символы ASCII и русские буквы (а-я, ё, А-Я, Ё).
-* Документация сайта - на английском и русском, страницы и заголовки совпадают.
-* Код - один крейт со слоями, направление зависимостей между слоями описано в `AGENTS.md` и проверяется тестом; таблицы, столбцы и коды Viber известны только слою схем.
-* Каждая команда - функция от параметров к потоку записей; CLI и сервер MCP вызывают одну и ту же функцию, а форматы вывода и коды выхода задаёт только вход программы.
+* The language is Rust; the minimum version is set in `Cargo.toml` (`rust-version`) and checked in CI.
+* Viber sets the database format: SQLite SEE, AES-128-OFB with a page nonce, and plain SQLite in old versions; viberdb implements SEE from its own research, without SEE code.
+* Texts in the repository use only ASCII characters and the letters of the Russian alphabet (U+0410-U+044F, U+0401 and U+0451).
+* The user and agent documentation (the site `docs/en` and `docs/ru`, README, `llms.txt`, `viberdb docs`) is in English and Russian, with the same pages and headings.
+* The development documentation (this constitution, `specs/`, `AGENTS.md`, code comments, commit messages and PRs) is in English only.
+* The code is one crate with layers; the direction of dependencies between the layers is described in `AGENTS.md` and checked by a test; only the schema layer knows Viber tables, columns and codes.
+* Each command is a function from parameters to a stream of records; the CLI and the MCP server call the same function, and only the program entry point sets the output formats and exit codes.
 
-## Процесс разработки
+## Development Workflow
 
-* Каждое изменение: задача на GitHub, ветка, PR, CI, слияние перебазированием в `master`.
-* PR меняет вместе с кодом документацию (`docs/en`, `docs/ru`, `llms.txt`, `AGENTS.md`) и `docs/{en,ru}/changes.md`.
-* Новая функция начинается со спецификации Spec Kit в `specs/` (specify, clarify, plan, tasks).
-* Релиз - один тег `X.Y.Z` без префикса; версия в `Cargo.toml` совпадает с тегом.
-* Сообщения коммитов описывают изменение и не содержат подписей агентов.
+* Each change: a GitHub issue, a branch, a PR, CI, a rebase merge into `master`.
+* A PR changes the documentation (`docs/en`, `docs/ru`, `llms.txt`, `AGENTS.md`) and `docs/{en,ru}/changes.md` together with the code.
+* A new feature starts with a Spec Kit specification in `specs/` (specify, clarify, plan, tasks).
+* A release is one tag `X.Y.Z` without a prefix; the version in `Cargo.toml` matches the tag.
+* Commit messages describe the change and contain no agent signatures.
 
-## Управление
+## Governance
 
-* Конституция важнее других правил проекта; `AGENTS.md` описывает практику в её рамках.
-* Изменение конституции - отдельный PR с причиной изменения.
-* У репозитория одна версия на код и документацию, включая эту конституцию и спецификации: версия в `Cargo.toml` и тег релиза `X.Y.Z`. Отдельных версий у документов нет.
-* Каждый PR проверяется на соответствие принципам; отступление записывается в его описании с причиной.
-* Версии - по правилам семантического версионирования (semver.org). До выхода первой стабильной версии несовместимое изменение команд, параметров или полей записей выпускается как новая минорная версия (`0.Y.0`) и описывается в `changes.md`.
+* The constitution takes precedence over other project rules; `AGENTS.md` describes the practice within its limits.
+* A change of the constitution is a separate PR with the reason for the change.
+* The repository has one version for the code and the documentation, including this constitution and the specifications: the version in `Cargo.toml` and the release tag `X.Y.Z`. Documents have no separate versions.
+* Each PR is checked for compliance with the principles; a deviation is recorded in its description with the reason.
+* Versions follow the rules of semantic versioning (semver.org). Before the first stable version, an incompatible change of commands, parameters or record fields is released as a new minor version (`0.Y.0`) and described in `changes.md`.
 
-**Принята**: 2026-12-22 | **Изменена**: 2026-12-23
+**Ratified**: 2026-12-22 | **Last amended**: 2026-12-23
