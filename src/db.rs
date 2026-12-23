@@ -104,6 +104,17 @@ pub fn json(v: ValueRef<'_>) -> Value {
     }
 }
 
+/// Runs `f` inside one read transaction of `con`: its queries see one state of the database, even when
+/// another process syncs it meanwhile (the sync waits for the end of the transaction).
+pub fn snapshot<T>(con: &Connection, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    con.execute_batch("BEGIN")?;
+    let r = f();
+    let end = con.execute_batch(if r.is_ok() { "COMMIT" } else { "ROLLBACK" });
+    let r = r?;
+    end?;
+    Ok(r)
+}
+
 /// A JSON value (a token, an id) as an SQL value to bind: integers stay integers.
 pub fn sql_value(v: &Value) -> rusqlite::types::Value {
     use rusqlite::types::Value as Sql;
