@@ -41,11 +41,18 @@ pub struct Ctx {
     pub source: SourceSpec,
 }
 
+/// The account of a profile whose cache was synced.
+pub struct Live {
+    pub profile: Profile,
+    pub account: Account,
+    pub decrypted: Decrypted,
+}
+
 /// Where a history comes from.
 pub enum Origin {
-    Live { profile: Profile, account: Account, decrypted: Decrypted },
+    Live(Box<Live>),
     Plain,
-    Backup { dir: PathBuf, entry: backup::manifest::AccountEntry },
+    Backup { dir: PathBuf, entry: Box<backup::manifest::AccountEntry> },
 }
 
 /// A history ready to be opened: synced, not opened yet.
@@ -67,8 +74,8 @@ impl Opened {
     /// Where the files of messages are: next to the profile, in the backup copy; None for a plain copy.
     pub fn attachments(&self) -> Option<Attachments> {
         match &self.origin {
-            Origin::Live { profile, account, .. } => {
-                Some(Attachments::with_dirs(profile.downloads_dirs(), account.dir.join("Thumbnails")))
+            Origin::Live(l) => {
+                Some(Attachments::with_dirs(l.profile.downloads_dirs(), l.account.dir.join("Thumbnails")))
             }
             Origin::Backup { dir, entry } => {
                 Some(Attachments::in_copy(backup::manifest::message_files(dir, &entry.files)))
@@ -106,7 +113,11 @@ impl Ctx {
         match &s.at {
             At::Backup(dir) => {
                 let (db, entry) = backup::open(dir, s.account.as_deref())?;
-                Ok(Ready { db, owner: Some(entry.id.clone()), origin: Origin::Backup { dir: dir.clone(), entry } })
+                Ok(Ready {
+                    db,
+                    owner: Some(entry.id.clone()),
+                    origin: Origin::Backup { dir: dir.clone(), entry: Box::new(entry) },
+                })
             }
             // the owner of a plain copy is the contact with the --account phone (default: contact 1)
             At::Plain(path) => Ok(Ready {
@@ -122,7 +133,11 @@ impl Ctx {
                     sink.note(&w);
                 }
                 let db = decrypted.path().to_path_buf();
-                Ok(Ready { db, owner: Some(account.id.clone()), origin: Origin::Live { profile, account, decrypted } })
+                Ok(Ready {
+                    db,
+                    owner: Some(account.id.clone()),
+                    origin: Origin::Live(Box::new(Live { profile, account, decrypted })),
+                })
             }
         }
     }
