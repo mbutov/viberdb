@@ -43,6 +43,15 @@ Other changes:
   `service` (#61).
 * `watch` follows a running Viber (new messages, edits, reactions, deletions) and `events --after
   CURSOR` gives what came since a cursor; several agents at once share one decrypted copy (#61).
+* `watch` and `events` work over the cache and keep nothing of the history in memory (spec 013): every
+  sync, whoever runs it, writes the deleted messages into a deletion journal next to the copy (no text,
+  30 days, at most 100 000 records), so `events --after` reports deletions too; messages Viber removes
+  when it cleans communities are not deletions. Incompatible: the cursor is `EVENT.REACTION.DELETION`
+  (three numbers), a cursor of another form exits with code 1; `time` and `ts` of a `deleted` event are
+  when the deletion was noticed. `events --wait SECONDS` (up to 120) waits for the first event;
+  `--interval` (both commands) takes 0.2-60 seconds. `watch` warns once when the copy lags behind for
+  over 30 s, stops when its reader goes or the cache is removed, and builds the copy anew with
+  `--refresh` only at the start. Events in TSV have the same columns whatever their kind.
 * `sql` only reads: `VACUUM INTO` could write a decrypted copy to any path, and `ATTACH`, temporary
   tables and setting pragmas passed; such statements are refused now (#81).
 

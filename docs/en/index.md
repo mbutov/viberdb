@@ -93,7 +93,7 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 | `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones |
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
-| `events` | what was recorded after a cursor, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`) |
+| `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
 | `docs` | the documentation for agents (`llms.txt`, `--full` the whole site) from the binary, without network |
 | `install`, `upgrade`, `uninstall` | the binary itself |
@@ -123,16 +123,36 @@ prints what came after a cursor and exits, for an agent that looks from time to 
 ```sh
 viberdb watch --format json                       # everything from now on
 viberdb watch --chat "Garages" --since 1h         # one chat, the last hour first
-viberdb events --format json                      # only the current cursor
-viberdb events --after 141146.1908 --format json  # what came since, the new cursor last
+viberdb events --format json                        # only the current cursor
+viberdb events --after 141146.1908.12 --format json  # what came since, the new cursor last
+viberdb events --after 141146.1908.12 --wait 60      # the same, waiting up to a minute for something
 ```
 
 An event is a message record with `event` and `cursor` in front: `message` (new, incoming or
-outgoing), `edited` (the new text, `edit_of` is the token of the edited message), `reaction` (with
-`--reactions`), `deleted` (`deleted_for`: `everyone` or `me`). An event appears 1-5 seconds after Viber
-records it: `watch` looks at the size and time of `viber.db` and its WAL every 2 seconds
-(`--interval`) and syncs the decrypted copy only after a change. Several `watch` and `events` at once
-share one decrypted copy, each with its own cursor.
+outgoing), `edited` (the new text, `edit_of` is the token of the edited message; also a call record
+that changed), `reaction` (with `--reactions`), `deleted` (only `time` and `ts` of when the deletion
+was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; never the text).
+
+* Delay: an event appears 1-5 seconds after Viber records it. `watch` looks at the size and time of
+  `viber.db` and its WAL every 2 seconds (`--interval`, 0.2-60) and syncs the decrypted copy only after
+  a change, at most once per interval while Viber keeps writing. Without changes it writes nothing to
+  disk and barely uses the processor.
+* Several followers: `watch`, `events` and other commands share the decrypted copy; the first one that
+  notices a change syncs it, the others wait for that sync and read its result. Each has its own
+  cursor; viberdb keeps none.
+* Deletions: every sync, whoever runs it, compares the messages on the pages it rewrites and writes
+  the deleted ones into a deletion journal next to the copy (no text; the last 30 days, at most 100 000
+  records). So `events --after` reports deletions too. Messages Viber removes itself when it cleans
+  communities (it keeps the last 100 events of each) are not deletions.
+* The cursor is `EVENT.REACTION.DELETION`: the last event id, reaction id and position in the
+  deletion journal. Another form exits with code 1; a cursor ahead of the history (another account, an
+  older database) warns and goes on from the current end. When the copy was built anew without the old
+  one to compare with, a warning says that deletions before may be missed.
+* `events --wait SECONDS` (up to 120): when nothing came after the cursor, wait for the first event as
+  `watch` does; the MCP tool `events` uses it. With `--plain` it returns at once; `watch` refuses
+  `--plain` (a decrypted copy does not change).
+* `watch` stops on Ctrl+C, when its reader goes (closed pipe) and when the cache is removed
+  (`uninstall`).
 
 ### Attachments
 
