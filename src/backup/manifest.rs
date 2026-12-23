@@ -46,7 +46,7 @@ pub struct AccountEntry {
     pub generation: u64,
     pub history_size: u64,
     pub history_md5: String,
-    /// the rules of crate::history the history was built with
+    /// the rules of backup::history the history was built with
     pub history_format: i64,
     /// the pages of the profile the history was built from (cache::fingerprint)
     pub fingerprint: String,

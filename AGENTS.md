@@ -175,12 +175,16 @@ Rust, `src/`:
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
   `Cursor` (last EventID, 29.x last ReactionID, position in the deletion
   journal - all AUTOINCREMENT), `after()` for following the history.
-* The backup copy (spec `specs/002-backup`, research.md there):
-  * `backup.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
+* The backup copy, `src/backup/` (spec `specs/002-backup`, research.md
+  there); its functions return records and stderr lines, `main.rs` prints:
+  * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
     accounts first, a plan (histories whose profile changed by the
     fingerprint of the cache pages, files not yet in the copy), the free
     space, then files, new history generations, the manifest (the commit)
-    and the removal of the previous generation; `--check`, `--repair`.
+    and the removal of the previous generation; `open` and `info` for
+    `--backup`.
+  * `files.rs` - files and thumbnails of messages, avatars.
+  * `check.rs` - `--check`, `--repair`.
   * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
   * `history.rs` - a history: a page copy of the cache, Viber's triggers
     dropped, the rows of the previous history the profile lost carried over

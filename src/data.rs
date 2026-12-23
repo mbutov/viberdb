@@ -801,11 +801,11 @@ impl Attachments {
     }
 
     /// The files of a backup copy in `dir` (spec 002): only they are found.
-    pub fn in_backup(dir: &Path, files: &[crate::manifest::FileEntry]) -> Attachments {
+    pub fn in_backup(dir: &Path, files: &[crate::backup::manifest::FileEntry]) -> Attachments {
         let mut copy: HashMap<String, CopyFiles> = HashMap::new();
         for f in files {
             let slot = copy.entry(f.key.clone()).or_default();
-            let path = Some(crate::manifest::path_in(dir, &f.path));
+            let path = Some(crate::backup::manifest::path_in(dir, &f.path));
             match f.kind.as_str() {
                 "file" => slot.0 = path,
                 "thumbnail" => slot.1 = path,

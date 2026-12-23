@@ -315,7 +315,7 @@ pub mod tests {
              or type = 'trigger'",
         );
         assert!(gone.is_empty(), "{gone:?}");
-        assert_eq!(crate::history::schema_version(&con, "main"), Some(83));
+        assert_eq!(crate::backup::history::schema_version(&con, "main"), Some(83));
         assert_eq!(
             texts("select EventID || ':' || MessageType from Events order by EventID"),
             ["1:1", "2:4", "3:6", "4:1", "5:8", "6:80", "7:80"]

@@ -655,7 +655,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         let how = meeting(profile, history)?;
         let mut source = old.to_path_buf();
         if let Meeting::ProfileUp = how {
-            crate::migrate::to_83(&con)?;
+            super::migrate::to_83(&con)?;
             mark_translated(&con, profile)?;
         }
         if let Meeting::HistoryUp = how {
@@ -664,7 +664,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
             std::fs::copy(old, &source).map_err(|e| format!("{}: {e}", source.display()))?;
             let c = Connection::open(&source)?;
             c.execute_batch(TABLES)?;
-            crate::migrate::to_83(&c)?;
+            super::migrate::to_83(&c)?;
             mark_translated(&c, history)?;
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
