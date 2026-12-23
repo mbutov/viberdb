@@ -1,63 +1,63 @@
-# Implementation Plan: Слежение поверх кэша
+# Implementation Plan: Watching over the cache
 
 **Branch**: `013-watch-cache` | **Date**: 2026-12-23 | **Spec**: [spec.md](./spec.md)
 
 ## Summary
 
-`watch` и `events` перестают держать свою картину истории в памяти (последние 5000 сообщений для
-сравнения) и работают только с кэшем аккаунта из 001. Удаления замечает сама сверка кэша, кто бы
-её ни выполнил: перед записью изменившихся страниц она берёт из старых версий этих страниц (и из
-страниц, ушедших в список свободных или отрезанных) номера строк, сравнивает эти строки `Events`
-до и после записи и пишет замеченные удаления в журнал удалений рядом с кэшем. Курсор становится
-тройкой `EVENT.REACTION.DELETION`; `events --after` выводит новые сообщения, правки, реакции и
-удаления из журнала, `events --wait` ждёт нового события до 120 с. Детали - в
-[research.md](./research.md).
+`watch` and `events` stop keeping their own picture of the history in memory (the last 5000 messages
+for comparison) and work only with the account cache from 001. The cache sync itself notices
+deletions, whoever runs it: before it writes the changed pages, it takes row numbers from the old
+versions of these pages (and from the pages that went to the free list or were cut off), compares
+these `Events` rows before and after the write and writes the noticed deletions to the deletion
+journal next to the cache. The cursor becomes the triple `EVENT.REACTION.DELETION`; `events --after`
+prints new messages, edits, reactions and deletions from the journal, `events --wait` waits for a
+new event up to 120 s. Details are in [research.md](./research.md).
 
 ## Technical Context
 
 **Language/Version**: Rust, `rust-version` 1.89
 
-**Primary Dependencies**: без новых; `rusqlite` (bundled) для журнала удалений, `libc` (Unix) для
-проверки закрытого stdout.
+**Primary Dependencies**: no new ones; `rusqlite` (bundled) for the deletion journal, `libc` (Unix)
+for the closed stdout check.
 
-**Storage**: кэш аккаунта из 001 (`<cache>/<телефон>.db`, `.db.json`, `.lock`) и новый файл
-журнала удалений `<cache>/<телефон>.deleted.db` (SQLite, обычный журнал отката).
+**Storage**: the account cache from 001 (`<cache>/<phone>.db`, `.db.json`, `.lock`) and a new
+deletion journal file `<cache>/<phone>.deleted.db` (SQLite, normal rollback journal).
 
-**Testing**: `cargo test`; синтетические зашифрованные базы и WAL (`tests/support/sample.rs`) в
-раскладках 27.x и 29.x; CLI-тесты с процессами `watch` и `events --wait`.
+**Testing**: `cargo test`; synthetic encrypted databases and WAL (`tests/support/sample.rs`) in the
+27.x and 29.x layouts; CLI tests with `watch` and `events --wait` processes.
 
 **Target Platform**: Linux x86_64 (static musl), macOS arm64, Windows x86_64.
 
-**Project Type**: CLI, один бинарник.
+**Project Type**: CLI, one binary.
 
-**Performance Goals**: событие за 5 с при интервале 2 с (SC-001); сверка после одного сообщения -
-1-3 страницы и один-два запроса к нескольким сотням строк для удалений; ожидание - один `stat`
-двух файлов за интервал (SC-003).
+**Performance Goals**: an event within 5 s with a 2 s interval (SC-001); a sync after one message -
+1-3 pages and one or two queries to a few hundred rows for deletions; waiting - one `stat` of two
+files per interval (SC-003).
 
-**Constraints**: память `watch` не зависит от размера базы (FR-001); без изменений на диск ничего
-не пишется (FR-006); процесс не сверяет кэш, пока у него открыто соединение к кэшу или журналу
-удалений (блокировки POSIX, 001).
+**Constraints**: the memory of `watch` does not depend on the database size (FR-001); nothing is
+written to disk without changes (FR-006); a process does not sync the cache while it has an open
+connection to the cache or the deletion journal (POSIX locks, 001).
 
-**Scale/Scope**: базы до сотен МБ; журнал удалений до 100 000 записей; несколько наблюдателей
-одного аккаунта.
+**Scale/Scope**: databases up to hundreds of MB; deletion journal up to 100 000 records; several
+watchers of one account.
 
 ## Constitution Check
 
-| Принцип | Как выполняется |
+| Principle | How it is met |
 | --- | --- |
-| I. Только чтение | живые файлы по-прежнему только читаются байтами; журнал удалений - в кэше, не в профиле |
-| II. Приватность | журнал без текста (время, чат, `token`, кому удалено, номер события); 0600, удаляется `uninstall` вместе с кэшем; тесты только синтетические |
-| III. Данные, а не указания | не меняется; документация по-прежнему требует запускать `watch` только по просьбе владельца |
-| IV. Один бинарник | новых зависимостей и процессов нет |
-| V. Вывод | события в трёх форматах; курсор из трёх чисел - несовместимое изменение 0.7.0 (`changes.md`); TSV событий с постоянными столбцами |
-| VI. Проверяемость | тесты удалений на обеих раскладках через настоящую сверку зашифрованной базы; CLI-тесты `events`, `events --wait`, `watch` |
-| VII. Бережность | без изменений - ни байта на диск; журнал пишется только при замеченном удалении или пересборке; ожидание - `stat` раз в интервал; фоновых процессов нет |
-| VIII. Версии Viber | 27.x (схема 69) и 29.x (83, 85): удаление строки и код 72 в обеих раскладках |
-| IX. Поставка | не затрагивается |
-| X. Простота | журнал удалений - единственная новая сущность, требуемая FR-014; в памяти `watch` больше нет копии последних сообщений |
+| I. Read only | the live files are still only read as bytes; the deletion journal is in the cache, not in the profile |
+| II. Privacy | the journal has no text (time, chat, `token`, for whom deleted, event number); 0600, `uninstall` removes it together with the cache; tests are only synthetic |
+| III. Data, not instructions | does not change; the documentation still requires starting `watch` only when the owner asks |
+| IV. One binary | no new dependencies or processes |
+| V. Output | events in three formats; the cursor of three numbers is an incompatible change of 0.7.0 (`changes.md`); TSV of events with fixed columns |
+| VI. Testability | deletion tests on both layouts through a real sync of an encrypted database; CLI tests of `events`, `events --wait`, `watch` |
+| VII. Care | without changes - not a byte to disk; the journal is written only when a deletion is noticed or on a rebuild; waiting - `stat` once per interval; no background processes |
+| VIII. Viber versions | 27.x (schema 69) and 29.x (83, 85): row deletion and code 72 in both layouts |
+| IX. Delivery | not affected |
+| X. Simplicity | the deletion journal is the only new entity, required by FR-014; the memory of `watch` no longer has a copy of the last messages |
 
-Нарушений нет. Курсор `EVENT.REACTION.DELETION` вместо `EVENT.REACTION` - несовместимое изменение
-в ещё не выпущенной 0.7.0, запись в `changes.md`.
+No violations. The cursor `EVENT.REACTION.DELETION` instead of `EVENT.REACTION` is an incompatible
+change in the not yet released 0.7.0, an entry in `changes.md`.
 
 ## Project Structure
 
@@ -79,23 +79,23 @@ specs/013-watch-cache/
 
 ```text
 src/
-|-- deletions.rs    # новое: строки со старых версий изменившихся страниц, сравнение Events до и после, чистка сообществ
-|-- journal.rs      # новое: журнал удалений <телефон>.deleted.db - запись, пределы, чтение после позиции
-|-- cache.rs        # сверка вызывает deletions.rs и пишет журнал; SyncReport.deleted; пересборка - сравнение или разрыв
-|-- data.rs         # Cursor из трёх чисел; Recent и recent() уходят
-|-- watch.rs        # события из кэша и журнала, слияние трёх последовательностей, предупреждения; без Deletions
-|-- decrypt.rs      # Session: ключ найден один раз, сверка без вывода в stderr (для watch и events --wait)
-|-- main.rs         # watch и events: --interval, --wait, проверки --plain, цикл наблюдения
-|-- out.rs          # TSV с заданными столбцами (события разных видов в одной таблице)
-`-- platform.rs     # stdout закрыт читателем (Unix: poll)
+|-- deletions.rs    # new: rows from old versions of changed pages, comparison of Events before and after, community cleanup
+|-- journal.rs      # new: deletion journal <phone>.deleted.db - write, limits, read after a position
+|-- cache.rs        # the sync calls deletions.rs and writes the journal; SyncReport.deleted; rebuild - comparison or gap
+|-- data.rs         # Cursor of three numbers; Recent and recent() go away
+|-- watch.rs        # events from the cache and the journal, merge of three sequences, warnings; without Deletions
+|-- decrypt.rs      # Session: the key is found once, sync without output to stderr (for watch and events --wait)
+|-- main.rs         # watch and events: --interval, --wait, --plain checks, watch loop
+|-- out.rs          # TSV with given columns (events of different kinds in one table)
+`-- platform.rs     # stdout closed by the reader (Unix: poll)
 tests/
-`-- cli.rs          # events с удалениями, курсоры, --wait, watch процессом, несколько наблюдателей
+`-- cli.rs          # events with deletions, cursors, --wait, watch as a process, several watchers
 ```
 
-**Structure Decision**: один крейт; разбор страниц и сравнение строк - в `deletions.rs`, хранение -
-в `journal.rs`, чтобы каждое тестировалось отдельно; `cache.rs` только вызывает их в нужные моменты
-сверки.
+**Structure Decision**: one crate; page parsing and row comparison are in `deletions.rs`, storage is
+in `journal.rs`, so that each is tested separately; `cache.rs` only calls them at the right moments
+of the sync.
 
 ## Complexity Tracking
 
-Нарушений конституции нет.
+No constitution violations.
