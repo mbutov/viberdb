@@ -31,7 +31,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let o = ctx.source.open(sink)?;
+    let o = ctx.open(sink)?;
     let Some(att) = o.attachments() else {
         return fail("attachments need a profile: the files are found next to it (not with --plain)");
     };

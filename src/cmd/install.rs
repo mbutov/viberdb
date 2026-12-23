@@ -4,7 +4,7 @@ use clap::Args;
 
 use super::Status;
 use crate::base::error::Result;
-use crate::base::paths::{self, show};
+use crate::base::paths::show;
 use crate::out::Sink;
 use crate::setup::{self, bundle};
 
@@ -78,7 +78,7 @@ pub fn upgrade(p: &UpgradeParams, sink: &mut dyn Sink) -> Result<Status> {
 
 pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
     let bin = setup::bin_dir(p.dir.as_deref());
-    let mut removed = setup::uninstall(&bin, &paths::cache(), p.keep_cache)?;
+    let mut removed = setup::uninstall(&bin, &crate::store::cache::default_dir(), p.keep_cache)?;
     removed.extend(bundle::remove_data(&bundle::data_dir())?);
     for path in &removed {
         sink.line(&format!("removed {}", show(path)))?;

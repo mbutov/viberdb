@@ -24,7 +24,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let o = ctx.source.open(sink)?;
+    let o = ctx.open(sink)?;
     let ids = match &p.chat {
         Some(c) => Some(vec![o.data.resolve_chat(c)?.id]),
         None => None,

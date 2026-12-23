@@ -82,7 +82,7 @@ fn sql_error(e: rusqlite::Error) -> Error {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let mut o = ctx.source.open(sink)?;
+    let mut o = ctx.open(sink)?;
     read_only_sql(&mut o.data.con)?;
     let mut st = o.data.con.prepare(&p.query).map_err(sql_error)?;
     let cols: Vec<String> = st.column_names().map(str::to_string).collect();

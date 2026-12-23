@@ -13,7 +13,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let o = ctx.source.open(sink)?;
+    let o = ctx.open(sink)?;
     let mut contacts = o.data.contacts.clone();
     contacts.sort_by_key(|c| c.name.to_lowercase());
     for c in contacts {

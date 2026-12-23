@@ -28,7 +28,7 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let o = ctx.source.open(sink)?;
+    let o = ctx.open(sink)?;
     let chat = o.data.resolve_chat(&p.chat)?;
     let att = if p.files { o.attachments() } else { None };
     if p.files && att.is_none() {

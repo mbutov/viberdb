@@ -45,7 +45,7 @@ fn wanted(p: &Params, c: &Chat) -> bool {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let o = ctx.source.open(sink)?;
+    let o = ctx.open(sink)?;
     for (n, c) in o.data.chats()?.iter().filter(|c| wanted(p, c)).enumerate() {
         let d = c.json();
         let phones = field(&d, "phones");
