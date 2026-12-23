@@ -19,7 +19,7 @@ use crate::db;
 use crate::decrypt::{Decrypted, decrypt_in};
 use crate::error::{IoContext, Result, fail};
 use crate::history;
-use crate::manifest::{self, AccountEntry, FileEntry, Manifest};
+use crate::manifest::{self, AccountEntry, FileEntry, Kept, Manifest};
 use crate::out::truthy;
 use crate::paths::{self, abspath, extension, show};
 use crate::platform;
@@ -121,6 +121,10 @@ struct Plan<'a> {
     copies: Vec<Copy>,
     /// files of messages neither in the copy nor on the machine
     missing: i64,
+    /// the schema of the profile
+    schema: Option<i64>,
+    /// the profile is in a schema newer than viberdb knows: its history is only kept aside (FR-026)
+    unsupported: bool,
 }
 
 /// A file to copy: from the machine to `entry.path` (size and md5 are filled in by the copy).
@@ -334,6 +338,20 @@ fn plan<'a>(
     entry.default = acc.default;
     entry.in_profile = true;
     let fingerprint = crate::cache::fingerprint(&d.cache)?;
+    let schema = history::describe(&d.cache.db)?.0;
+    let newest = history::KNOWN_SCHEMAS.iter().max().copied().unwrap_or(0);
+    if schema.is_some_and(|s| s > newest) {
+        let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
+        let rebuild = (!saved).then_some(fingerprint);
+        return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true });
+    }
+    if schema.is_some_and(|s| !history::KNOWN_SCHEMAS.contains(&s)) {
+        return fail(format!(
+            "account {}: the database has schema {}, which viberdb does not support",
+            acc.id,
+            schema.unwrap_or_default()
+        ));
+    }
     let have_history = !entry.history.is_empty() && manifest::path_in(dir, &entry.history).is_file();
     let same = have_history && entry.fingerprint == fingerprint && entry.history_format == history::FORMAT;
     let (mut copies, mut missing) = (Vec::new(), 0);
@@ -342,7 +360,7 @@ fn plan<'a>(
         (copies, missing) = plan_message_files(profile, acc, &data, &entry)?;
         copies.extend(plan_avatars(acc, &data, &entry)?);
     }
-    Ok(Plan { acc, d, entry, rebuild: (!same).then_some(fingerprint), copies, missing })
+    Ok(Plan { acc, d, entry, rebuild: (!same).then_some(fingerprint), copies, missing, schema, unsupported: false })
 }
 
 /// Fails before anything is written when DIR has not room for what the plans write (FR-013).
@@ -352,7 +370,8 @@ fn check_space(dir: &Path, plans: &[Plan<'_>]) -> Result<()> {
     for p in plans.iter().filter(|p| p.rebuild.is_some()) {
         need += size_of(&p.d.cache.db);
         if !p.entry.history.is_empty() {
-            need += size_of(&manifest::path_in(dir, &p.entry.history));
+            // the previous history: read into the new one, maybe translated and kept aside
+            need += 2 * size_of(&manifest::path_in(dir, &p.entry.history));
         }
     }
     match platform::free_space(dir) {
@@ -391,6 +410,25 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let built = history::build(&part, old.as_deref(), &p.acc.id, chrono::Utc::now().timestamp_millis())?;
     File::open(&part).and_then(|f| f.sync_all()).at(&part)?;
+    // a history that changes its schema is kept as it was (FR-025)
+    if let Some(old) = &old
+        && p.entry.schema_version.is_some()
+        && built.schema != p.entry.schema_version
+    {
+        let from = p.entry.schema_version.unwrap_or_default();
+        let rel = format!("{}/previous/history-{from}-{}.db", p.acc.id, chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+        let (size, md5) = copy_file(old, &manifest::path_in(dir, &rel))?;
+        done.bytes += size;
+        p.entry.schema_changes.push(Kept {
+            time: now_local(),
+            from: Some(from),
+            to: built.schema,
+            path: rel,
+            size,
+            md5,
+            ..Kept::default()
+        });
+    }
     let target = adir.join(&name);
     fs::rename(&part, &target).at(&target)?;
     let e = &mut p.entry;
@@ -403,12 +441,34 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     e.state = p.d.report.synced.clone();
     e.viber_version = built.viber_version;
     e.schema_version = built.schema;
-    e.profile_schema_version = built.schema;
+    e.profile_schema_version = p.schema;
     e.key_scheme = p.d.key_scheme.to_string();
     e.messages = built.messages;
     e.deleted = built.deleted;
     done.new_messages = built.new_messages;
     done.bytes += e.history_size;
+    Ok(())
+}
+
+/// The history of a profile in a schema viberdb does not know, kept aside as it is (FR-026).
+fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Done) -> Result<()> {
+    let schema = p.schema.unwrap_or_default();
+    let adir = account_dir(dir, &p.acc.id)?.join("unsupported");
+    paths::create_private_dir(&adir).at(&adir)?;
+    let name = format!("history-{schema}-{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let target = adir.join(&name);
+    crate::cache::copy_to(&p.d.cache, &target)?;
+    let size = size_of(&target);
+    done.bytes += size;
+    p.entry.unsupported.push(Kept {
+        time: now_local(),
+        from: Some(schema),
+        path: format!("{}/unsupported/{name}", p.acc.id),
+        size,
+        md5: crate::data::md5_file(&target).unwrap_or_default(),
+        fingerprint: fingerprint.to_string(),
+        ..Kept::default()
+    });
     Ok(())
 }
 
@@ -472,8 +532,23 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     check_space(&dir, &plans)?;
     let mut rows = Vec::new();
     let mut dones = Vec::new();
+    let mut failed = false;
     for p in &mut plans {
         let mut done = Done { missing: p.missing, ..Done::default() };
+        if p.unsupported {
+            if let Some(fp) = p.rebuild.clone() {
+                keep_unsupported(&dir, p, &fp, &mut done)?;
+            }
+            crate::note!(
+                "viberdb: account {}: the database has schema {}, newer than this viberdb knows; the history of \
+                 the profile is kept aside in the backup, the history of the copy is not changed; run `viberdb upgrade`",
+                p.acc.id,
+                p.schema.unwrap_or_default()
+            );
+            failed = true;
+            dones.push(done);
+            continue;
+        }
         write_files(&dir, p, &mut done)?;
         if let Some(fp) = p.rebuild.clone() {
             write_history(&dir, p, &fp, &mut done)?;
@@ -509,7 +584,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     for (p, done) in plans.iter().zip(&dones) {
         rows.push(summary(&dir, p, done));
     }
-    Ok(Outcome { rows, failed: false })
+    Ok(Outcome { rows, failed })
 }
 
 /// An account of the manifest for `info --backup` (spec FR-031): no files, no fingerprint.
