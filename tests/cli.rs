@@ -333,36 +333,25 @@ fn a_new_message_between_two_runs() {
     assert_eq!(v.texts("Alice").len(), 4);
 }
 
+/// The previous cache answers, with a warning, while another viberdb keeps reading it: deterministic, unlike
+/// a writer racing the reads (the cause "Viber kept writing" is tested in src/cache.rs with hooks).
 #[test]
-fn the_previous_cache_answers_while_viber_keeps_writing() {
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-    use std::time::{Duration, UNIX_EPOCH};
+fn the_previous_cache_answers_while_another_viberdb_reads_it() {
     let mut v = Viber::new(true);
     assert_eq!(v.texts("Alice").len(), 3);
     v.writes(NEW_MESSAGE);
-    let stop = AtomicBool::new(false);
-    let changes = AtomicU64::new(0);
-    let db = v.db();
-    let (rc, out, err) = std::thread::scope(|s| {
-        // Viber writing all the time: the mtime of viber.db changes during every read
-        s.spawn(|| {
-            let f = fs::File::options().write(true).open(&db).unwrap();
-            while !stop.load(Ordering::Relaxed) {
-                let n = changes.fetch_add(1, Ordering::Relaxed) + 1;
-                f.set_modified(UNIX_EPOCH + Duration::from_secs(n)).unwrap();
-            }
-        });
-        // the writer must already be running when viberdb reads (on a loaded machine the thread starts late)
-        while changes.load(Ordering::Relaxed) < 100 {
-            std::thread::yield_now();
-        }
-        let r = v.run(&["--format", "json", "messages", "Alice"]);
-        stop.store(true, Ordering::Relaxed);
-        r
-    });
+    let cache = v.cache().join("viberdb").join(format!("{PHONE}.db"));
+    let reader = rusqlite::Connection::open_with_flags(&cache, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let n: i64 = reader.query_row("select count(*) from Events", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 3);
+    let (rc, out, err) = v.run(&["--format", "json", "messages", "Alice"]);
     assert_eq!(rc, 0, "{err}");
-    assert!(err.starts_with("viberdb: Viber kept writing; the data may lag behind (cache of "), "{err}");
+    let head = "viberdb: another viberdb kept reading the cache; the data may lag behind (cache of ";
+    assert!(err.starts_with(head), "{err}");
     assert_eq!(out.lines().count(), 3, "the previous cache, without the new message");
+    reader.execute_batch("COMMIT").unwrap();
+    drop(reader);
     let (rc, _, err) = v.run(&["chats"]);
     assert_eq!((rc, err.as_str()), (0, ""));
     assert_eq!(v.texts("Alice").len(), 4);
