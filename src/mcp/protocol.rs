@@ -144,6 +144,13 @@ pub fn tool_error(message: &str, modern: bool) -> Value {
     complete(json!({"content": [{"type": "text", "text": message}], "isError": true}), modern)
 }
 
+/// The result of a command that failed: its error may name chats or contacts of the history (an ambiguous
+/// name lists the candidates), so the notice comes first (FR-012).
+pub fn command_error(message: &str, modern: bool) -> Value {
+    let content = [json!({"type": "text", "text": NOTICE}), json!({"type": "text", "text": message})];
+    complete(json!({"content": content, "isError": true}), modern)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

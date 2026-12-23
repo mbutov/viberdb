@@ -167,7 +167,7 @@ impl Server {
             Ok(Status::Ok) => result(name, &page, &call, false, modern),
             Ok(Status::Failed) => result(name, &page, &call, true, modern),
             Err(e) if e.is_stop() => result(name, &page, &call, false, modern),
-            Err(e) => tool_error(&e.to_string(), modern),
+            Err(e) => protocol::command_error(&e.to_string(), modern),
         }
     }
 }
