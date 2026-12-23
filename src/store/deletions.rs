@@ -23,13 +23,9 @@ use serde_json::Value;
 use crate::base::error::Result;
 use crate::store::journal::Gone;
 use crate::store::see::Layout;
+use crate::viber::codes::{DELETED_FOR_EVERYONE, GROUP_FLAG, PIN};
+use crate::viber::sql::{self, Compared};
 
-/// Code of a message deleted for everyone.
-const DELETED_FOR_EVERYONE: i64 = 72;
-/// Code of a call record (29.x).
-const CALL: i64 = 80;
-/// Code of a pin: Viber keeps pins when it cleans communities.
-const PIN: i64 = 15;
 /// Viber 29.x keeps this many of the last events of a community (002 Assumptions).
 const COMMUNITY_KEEPS: i64 = 100;
 /// Ids per `in (...)` list.
@@ -164,63 +160,6 @@ pub fn candidates(
 
 // --- rows ----------------------------------------------------------------------------------------------
 
-/// The layouts of Viber's tables, as far as deletions go.
-struct Schema {
-    /// 29.x: message fields in Events
-    merged: bool,
-    has_events: bool,
-    has_messages: bool,
-    /// 29.x: Events.Duration (of calls)
-    has_duration: bool,
-}
-
-impl Schema {
-    fn of(con: &Connection) -> Result<Schema> {
-        let columns = |table: &str| -> Result<Vec<String>> {
-            let mut st = con.prepare(&format!("pragma table_info({table})"))?;
-            Ok(st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?)
-        };
-        let events = columns("Events")?;
-        Ok(Schema {
-            merged: events.iter().any(|c| c == "MessageType"),
-            has_events: !events.is_empty(),
-            has_messages: !columns("Messages")?.is_empty(),
-            has_duration: events.iter().any(|c| c == "Duration"),
-        })
-    }
-
-    /// The message rows, `where` added to their filter, in EventID order.
-    fn rows_sql(&self, filter: &str) -> String {
-        let edit = |info: &str| {
-            format!(
-                "coalesce({info} like '%\"edit\"%' and json_valid({info}) \
-                 and json_extract({info}, '$.edit.token') is not null, 0)"
-            )
-        };
-        if self.merged {
-            let duration = if self.has_duration { "e.Duration" } else { "''" };
-            format!(
-                "select e.EventID id, coalesce(e.MessageType, 0) code, e.ChatID chat, e.Token token, \
-                 e.TimeStamp ts, {} edit, case when e.MessageType = {CALL} then coalesce(e.Info, '') || '|' || \
-                 coalesce({duration}, '') || '|' || coalesce(e.Body, '') end call \
-                 from Events e where 1{filter} order by e.EventID",
-                edit("e.Info")
-            )
-        } else {
-            let (code, info, join) = if self.has_messages {
-                ("m.Type", edit("m.Info"), "left join Messages m on m.EventID = e.EventID")
-            } else {
-                ("0", "0".to_string(), "")
-            };
-            format!(
-                "select e.EventID id, coalesce({code}, 0) code, e.ChatID chat, e.Token token, e.TimeStamp ts, \
-                 {info} edit, null call from Events e {join} where e.Type = {}{filter} order by e.EventID",
-                crate::history::EVENT_MESSAGE
-            )
-        }
-    }
-}
-
 fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
     let int =
         |i: usize| -> rusqlite::Result<i64> { Ok(crate::base::sqlite::json(r.get_ref(i)?).as_i64().unwrap_or(0)) };
@@ -244,11 +183,11 @@ fn list(ids: &[i64]) -> String {
 }
 
 /// The message rows with these EventIDs, in EventID order.
-fn rows_by_id(con: &Connection, schema: &Schema, ids: &BTreeSet<i64>) -> Result<Vec<Row>> {
+fn rows_by_id(con: &Connection, schema: Compared, ids: &BTreeSet<i64>) -> Result<Vec<Row>> {
     let mut out = Vec::new();
     let ids: Vec<i64> = ids.iter().copied().collect();
     for chunk in ids.chunks(CHUNK) {
-        let mut st = con.prepare(&schema.rows_sql(&format!(" and e.EventID in ({})", list(chunk))))?;
+        let mut st = con.prepare(&schema.rows(&format!(" and e.EventID in ({})", list(chunk))))?;
         out.extend(st.query_map([], row)?.collect::<rusqlite::Result<Vec<_>>>()?);
     }
     Ok(out)
@@ -258,16 +197,15 @@ fn rows_by_id(con: &Connection, schema: &Schema, ids: &BTreeSet<i64>) -> Result<
 /// these row ids.
 pub fn before(cache: &Path, rowids: &BTreeSet<i64>) -> Result<Vec<Row>> {
     let con = open(cache)?;
-    let schema = Schema::of(&con)?;
+    let schema = Compared::of(&con)?;
     if !schema.has_events || rowids.is_empty() {
         return Ok(Vec::new());
     }
     let rowids: Vec<i64> = rowids.iter().copied().collect();
     let mut ids = BTreeSet::new();
-    let tables: &[&str] = if schema.has_messages && !schema.merged { &["Events", "Messages"] } else { &["Events"] };
-    for table in tables {
+    for table in schema.tables() {
         for chunk in rowids.chunks(CHUNK) {
-            let mut st = con.prepare(&format!("select EventID from {table} where rowid in ({})", list(chunk)))?;
+            let mut st = con.prepare(&sql::event_ids_by_rowid(table, &list(chunk)))?;
             for id in st.query_map([], |r| r.get_ref(0).map(crate::base::sqlite::json))? {
                 if let Some(id) = id?.as_i64() {
                     ids.insert(id);
@@ -275,7 +213,7 @@ pub fn before(cache: &Path, rowids: &BTreeSet<i64>) -> Result<Vec<Row>> {
             }
         }
     }
-    rows_by_id(&con, &schema, &ids)
+    rows_by_id(&con, schema, &ids)
 }
 
 /// After a sync wrote: what happened to the rows `before` took, communities cleaned by Viber left out.
@@ -284,29 +222,29 @@ pub fn after(cache: &Path, before: &[Row]) -> Result<Vec<Gone>> {
         return Ok(Vec::new());
     }
     let con = open(cache)?;
-    let schema = Schema::of(&con)?;
+    let schema = Compared::of(&con)?;
     if !schema.has_events {
         return Ok(Vec::new());
     }
     let ids: BTreeSet<i64> = before.iter().map(|r| r.id).collect();
-    let now = rows_by_id(&con, &schema, &ids)?;
+    let now = rows_by_id(&con, schema, &ids)?;
     let gone = diff(before.iter().cloned().map(Ok), now.into_iter().map(Ok))?;
-    without_cleanup(&con, &schema, gone)
+    without_cleanup(&con, schema, gone)
 }
 
 /// A rebuilt cache (`new`, not yet in place) against the old one, every message.
 pub fn compare(old: &Path, new: &Path) -> Result<Vec<Gone>> {
     let (a, b) = (open(old)?, open(new)?);
-    let (sa, sb) = (Schema::of(&a)?, Schema::of(&b)?);
+    let (sa, sb) = (Compared::of(&a)?, Compared::of(&b)?);
     if !sa.has_events || !sb.has_events {
         return Ok(Vec::new());
     }
-    let mut qa = a.prepare(&sa.rows_sql(""))?;
-    let mut qb = b.prepare(&sb.rows_sql(""))?;
+    let mut qa = a.prepare(&sa.rows(""))?;
+    let mut qb = b.prepare(&sb.rows(""))?;
     let rows_a = qa.query_map([], row)?.map(|r| r.map_err(Into::into));
     let rows_b = qb.query_map([], row)?.map(|r| r.map_err(Into::into));
     let gone = diff(rows_a, rows_b)?;
-    without_cleanup(&b, &sb, gone)
+    without_cleanup(&b, sb, gone)
 }
 
 /// Both sides in EventID order: a message that was there and is gone (or has another token now) was deleted
@@ -356,7 +294,7 @@ fn diff(
 /// Viber 29.x keeps the last 100 events of a community and deletes the older ones at every start (002
 /// FR-033): a message gone for oneself is no deletion when its chat is a group that still has at least 100
 /// messages (pins not counted) and it is older than the oldest of them.
-fn without_cleanup(con: &Connection, schema: &Schema, gone: Vec<(i64, Gone)>) -> Result<Vec<Gone>> {
+fn without_cleanup(con: &Connection, schema: Compared, gone: Vec<(i64, Gone)>) -> Result<Vec<Gone>> {
     let mut oldest: HashMap<i64, Option<(i64, i64)>> = HashMap::new();
     let mut out = Vec::with_capacity(gone.len());
     for (ts, g) in gone {
@@ -379,30 +317,23 @@ fn without_cleanup(con: &Connection, schema: &Schema, gone: Vec<(i64, Gone)>) ->
 }
 
 /// For a group with at least COMMUNITY_KEEPS messages that are not pins: the oldest of them (time, id).
-fn community_oldest(con: &Connection, schema: &Schema, chat: i64) -> Result<Option<(i64, i64)>> {
-    let columns = {
-        let mut st = con.prepare("pragma table_info(ChatInfo)")?;
-        st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    if columns.is_empty() {
+fn community_oldest(con: &Connection, schema: Compared, chat: i64) -> Result<Option<(i64, i64)>> {
+    let Some(name_flags) = sql::chat_name_flags(con)? else {
         return Ok(None);
-    }
-    let flags = if columns.iter().any(|c| c == "Flags") { "Flags" } else { "0" };
+    };
     let info: Option<(String, i64)> = con
-        .query_row(&format!("select Name, coalesce({flags}, 0) from ChatInfo where ChatID = ?1"), [chat], |r| {
-            Ok((crate::base::sqlite::text(r.get_ref(0)?), r.get(1)?))
-        })
+        .query_row(&name_flags, [chat], |r| Ok((crate::base::sqlite::text(r.get_ref(0)?), r.get(1)?)))
         .map(Some)
         .or_else(|e| if e == rusqlite::Error::QueryReturnedNoRows { Ok(None) } else { Err(e) })?;
-    let members: i64 =
-        con.query_row("select count(*) from ChatRelation where ChatID = ?1", [chat], |r| r.get(0)).unwrap_or(0);
+    let members: i64 = con.query_row(sql::CHAT_MEMBERS, [chat], |r| r.get(0)).unwrap_or(0);
     // as `chats` tells a group: the flag, a name, or more than two members
-    let group =
-        info.is_some_and(|(name, flags)| flags & 4 != 0 || !crate::base::json::clean(&name).is_empty()) || members > 2;
+    let group = info
+        .is_some_and(|(name, flags)| flags & GROUP_FLAG != 0 || !crate::base::json::clean(&name).is_empty())
+        || members > 2;
     if !group {
         return Ok(None);
     }
-    let kept = format!("({}) k where k.code <> {PIN}", schema.rows_sql(&format!(" and e.ChatID = {chat}")));
+    let kept = format!("({}) k where k.code <> {PIN}", schema.rows(&format!(" and e.ChatID = {chat}")));
     let n: i64 = con.query_row(&format!("select count(*) from {kept}"), [], |r| r.get(0))?;
     if n < COMMUNITY_KEEPS {
         return Ok(None);

@@ -11,7 +11,6 @@ pub mod check;
 mod files;
 pub mod history;
 pub mod manifest;
-mod migrate;
 
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -174,13 +173,13 @@ fn plan<'a>(
     entry.in_profile = true;
     let fingerprint = crate::store::cache::fingerprint(&d.cache)?;
     let schema = history::describe(&d.cache.db)?.0;
-    let newest = history::KNOWN_SCHEMAS.iter().max().copied().unwrap_or(0);
+    let newest = crate::viber::schema::KNOWN.iter().max().copied().unwrap_or(0);
     if schema.is_some_and(|s| s > newest) {
         let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
         let rebuild = (!saved).then_some(fingerprint);
         return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true });
     }
-    if schema.is_some_and(|s| !history::KNOWN_SCHEMAS.contains(&s)) {
+    if schema.is_some_and(|s| !crate::viber::schema::KNOWN.contains(&s)) {
         return fail(format!(
             "account {}: the database has schema {}, which viberdb does not support",
             acc.id,

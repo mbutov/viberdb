@@ -133,16 +133,10 @@ fn safe_name(s: &str) -> bool {
 /// not have that file in that state (size and mtime) yet.
 pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> Result<Vec<Copy>> {
     let mut out = Vec::new();
-    let sources = [
-        ("contact", "Contact", "ContactID", "DownloadID", acc.dir.join("Avatars"), ""),
-        ("chat", "ChatInfo", "ChatID", "IconID", acc.dir.join("Icons"), ".jpg"),
-    ];
-    for (what, table, id_col, name_col, folder, suffix) in sources {
-        let cols: Vec<String> = {
-            let mut st = data.con.prepare(&format!("pragma table_info({table})"))?;
-            st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?
-        };
-        if !cols.iter().any(|c| c == name_col) {
+    let [contacts, chats] = crate::viber::sql::AVATARS;
+    let sources = [(contacts, acc.dir.join("Avatars"), ""), (chats, acc.dir.join("Icons"), ".jpg")];
+    for ((what, table, id_col, name_col), folder, suffix) in sources {
+        if !crate::viber::schema::has_column(&data.con, "main", table, name_col)? {
             continue;
         }
         let mut st = data.con.prepare(&format!(

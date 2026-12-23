@@ -11,6 +11,8 @@ use rusqlite::Connection;
 
 use crate::base::error::Result;
 use crate::base::sqlite;
+use crate::viber::codes::{COMMUNITY, DELETED_FOR_EVERYONE, PIN};
+use crate::viber::schema::{columns, family, version as schema_version, viber_version};
 
 /// Version of the rules that build a history; a history of other rules is built again.
 pub const FORMAT: i64 = 1;
@@ -37,35 +39,10 @@ pub struct Built {
     pub viber_version: Option<String>,
 }
 
-/// The schema of a database (the last row of Versions, 69.0.0.0 -> 69) in `schema` (main, old).
-pub fn schema_version(con: &Connection, schema: &str) -> Option<i64> {
-    let sql = format!("select VersionNumber from {schema}.Versions order by rowid desc limit 1");
-    let v = con.query_row(&sql, [], |r| r.get_ref(0).map(sqlite::text)).ok()?;
-    v.split('.').next().and_then(|n| n.trim().parse().ok())
-}
-
-/// The Viber that wrote last (Settings.ViberVersion).
-pub fn viber_version(con: &Connection, schema: &str) -> Option<String> {
-    let sql = format!("select Value from {schema}.Settings where Title = 'ViberVersion'");
-    con.query_row(&sql, [], |r| r.get_ref(0).map(sqlite::text)).ok()
-}
-
 /// The schema and the Viber version of a database file.
 pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
     let con = sqlite::open_ro(path)?;
     Ok((schema_version(&con, "main"), viber_version(&con, "main")))
-}
-
-/// The schemas of the account database viberdb knows (spec 014 FR-001).
-pub const KNOWN_SCHEMAS: [i64; 3] = [69, 83, 85];
-
-/// Schemas with the same tables: 83 and 85 (research R10); None for a schema viberdb does not know.
-fn family(schema: i64) -> Option<i64> {
-    match schema {
-        69 => Some(69),
-        83 | 85 => Some(83),
-        _ => None,
-    }
 }
 
 /// Every message of the history (Events, schema 83) as translated by viberdb from `schema`, unless it
@@ -86,12 +63,6 @@ enum Layout {
     Split,
 }
 
-fn columns(con: &Connection, schema: &str, table: &str) -> Result<Vec<String>> {
-    let mut st = con.prepare(&format!("pragma {schema}.table_info(\"{table}\")"))?;
-    let names = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<Vec<_>>>()?;
-    Ok(names)
-}
-
 fn layout(con: &Connection, schema: &str) -> Result<Layout> {
     Ok(if columns(con, schema, "Events")?.iter().any(|c| c == "MessageType") { Layout::Merged } else { Layout::Split })
 }
@@ -108,13 +79,6 @@ fn messages_sql(layout: Layout, schema: &str) -> String {
         ),
     }
 }
-
-/// Code of a message deleted for everyone: the row stays, its text and metadata are cleared.
-const DELETED_FOR_EVERYONE: i64 = 72;
-/// Code of a pinned message (kept by the cleanup of communities).
-const PIN: i64 = 15;
-/// ChatInfo.PGType of a community or channel.
-const COMMUNITY: i64 = 3;
 
 /// A message as the history compares it.
 #[derive(Clone, Debug)]
@@ -683,7 +647,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         let how = meeting(profile, history)?;
         let mut source = old.to_path_buf();
         if let Meeting::ProfileUp = how {
-            super::migrate::to_83(&con)?;
+            crate::viber::migrate::to_83(&con)?;
             mark_translated(&con, profile)?;
         }
         if let Meeting::HistoryUp = how {
@@ -692,7 +656,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
             std::fs::copy(old, &source).map_err(|e| format!("{}: {e}", source.display()))?;
             let c = Connection::open(&source)?;
             c.execute_batch(TABLES)?;
-            super::migrate::to_83(&c)?;
+            crate::viber::migrate::to_83(&c)?;
             mark_translated(&c, history)?;
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;

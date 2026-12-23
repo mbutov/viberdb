@@ -1,0 +1,180 @@
+//! SQL over the tables of Viber. Messages and reactions come as one normalized subquery with the same
+//! columns for every schema: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body,
+//! Info, PayloadPath, ThumbnailPath (`MESSAGE_COLUMNS`); the code above it does not see the schema.
+
+use rusqlite::Connection;
+
+use super::codes::{CALL, EVENT_MESSAGE, EVENT_REACTION};
+use super::schema::{Generation, Layout, columns};
+use crate::base::error::Result;
+
+/// The number of columns of `messages`.
+pub const MESSAGE_COLUMNS: usize = 12;
+
+/// The token of the message an edit event changes (Info.edit.token), else null; `e.Info` of `messages`.
+/// Info is checked first: json_extract fails on text that is not JSON.
+pub const EDIT_OF: &str = "case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
+     then json_extract(e.Info, '$.edit.token') end";
+
+/// Not an edit event whose original is in the history (the original shows the new text).
+pub const NOT_A_SHOWN_EDIT: &str = "coalesce(case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
+     then json_extract(e.Info, '$.edit.token') end in (select Token from Events), 0) = 0";
+
+/// Contacts: id, name, client name, phone.
+pub const CONTACTS: &str = "select ContactID, Name, ClientName, Number from Contact";
+/// Members of chats: chat, contact.
+pub const MEMBERS: &str = "select ChatID, ContactID from ChatRelation";
+
+/// Chats: id, name, flags (0 when the database has none).
+pub fn chats(layout: Layout) -> String {
+    let flags = if layout.chat_flags { "Flags" } else { "0" };
+    format!("select ChatID, Name, {flags} from ChatInfo")
+}
+
+/// One row per message (and, with `reactions_of` = the contact of the owner, per reaction) in the columns
+/// of MESSAGE_COLUMNS.
+pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
+    match (layout.generation, reactions_of) {
+        (Generation::V29, Some(owner)) => format!("({} union all {})", messages_29(), reactions_29(owner)),
+        (Generation::V29, None) => format!("({})", messages_29()),
+        (Generation::V27, _) => format!(
+            "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
+             m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
+             from Events e left join Messages m on m.EventID = e.EventID \
+             where e.Type in ({}))",
+            if reactions_of.is_some() {
+                format!("{EVENT_MESSAGE}, {EVENT_REACTION}")
+            } else {
+                EVENT_MESSAGE.to_string()
+            }
+        ),
+    }
+}
+
+/// 29.x: the messages in the columns of `messages`.
+fn messages_29() -> String {
+    format!(
+        "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
+         MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
+    )
+}
+
+/// 29.x: the reactions in the columns of `messages` (EventID is the ReactionID).
+fn reactions_29(owner: i64) -> String {
+    format!(
+        "select ReactionID EventID, TimeStamp, ContactID = {owner} Direction, {EVENT_REACTION} etype, ChatID, \
+         ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath \
+         from Reactions"
+    )
+}
+
+/// 29.x: the reactions alone, as a subquery in the columns of `messages`.
+pub fn reactions(owner: i64) -> String {
+    format!("({})", reactions_29(owner))
+}
+
+/// Per chat: id, messages (edits that are shown by their original left out), first and last time.
+pub fn chat_stats(layout: Layout) -> String {
+    format!(
+        "select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from {} e \
+         where {NOT_A_SHOWN_EDIT} group by ChatID",
+        messages(layout, None)
+    )
+}
+
+/// The tokens of the messages that were edited.
+pub fn edited(layout: Layout) -> String {
+    format!("select {EDIT_OF} t from {} e where t is not null", messages(layout, None))
+}
+
+/// The last event (each part of a cursor only grows).
+pub const LAST_EVENT_ID: &str = "select max(EventID) from Events";
+/// The last reaction (29.x).
+pub const LAST_REACTION_ID: &str = "select max(ReactionID) from Reactions";
+
+/// Counts of `info`.
+pub const COUNT_EVENTS: &str = "select count(*) from Events";
+pub const COUNT_CHATS: &str = "select count(*) from ChatInfo";
+pub const COUNT_CONTACTS: &str = "select count(*) from Contact";
+/// The local time of the last event.
+pub const LAST_EVENT_TIME: &str = "select datetime(max(TimeStamp)/1000,'unixepoch','localtime') from Events";
+
+/// Avatars of a profile: what, table, id column, column of the file name.
+pub const AVATARS: [(&str, &str, &str, &str); 2] =
+    [("contact", "Contact", "ContactID", "DownloadID"), ("chat", "ChatInfo", "ChatID", "IconID")];
+
+/// What the comparison of a sync (spec 013) reads of a database: the message rows by EventID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Compared {
+    pub merged: bool,
+    pub has_events: bool,
+    pub has_messages: bool,
+    /// 29.x: Events.Duration (of calls)
+    pub has_duration: bool,
+}
+
+impl Compared {
+    pub fn of(con: &Connection) -> Result<Compared> {
+        let events = columns(con, "main", "Events")?;
+        Ok(Compared {
+            merged: events.iter().any(|c| c == "MessageType"),
+            has_events: !events.is_empty(),
+            has_messages: !columns(con, "main", "Messages")?.is_empty(),
+            has_duration: events.iter().any(|c| c == "Duration"),
+        })
+    }
+
+    /// The message rows as (id, code, chat, token, ts, edit, call), `filter` added to their condition (it
+    /// names the columns of `e`, Events), in EventID order.
+    pub fn rows(self, filter: &str) -> String {
+        let edit = |info: &str| {
+            format!(
+                "coalesce({info} like '%\"edit\"%' and json_valid({info}) \
+                 and json_extract({info}, '$.edit.token') is not null, 0)"
+            )
+        };
+        if self.merged {
+            let duration = if self.has_duration { "e.Duration" } else { "''" };
+            format!(
+                "select e.EventID id, coalesce(e.MessageType, 0) code, e.ChatID chat, e.Token token, \
+                 e.TimeStamp ts, {} edit, case when e.MessageType = {CALL} then coalesce(e.Info, '') || '|' || \
+                 coalesce({duration}, '') || '|' || coalesce(e.Body, '') end call \
+                 from Events e where 1{filter} order by e.EventID",
+                edit("e.Info")
+            )
+        } else {
+            let (code, info, join) = if self.has_messages {
+                ("m.Type", edit("m.Info"), "left join Messages m on m.EventID = e.EventID")
+            } else {
+                ("0", "0".to_string(), "")
+            };
+            format!(
+                "select e.EventID id, coalesce({code}, 0) code, e.ChatID chat, e.Token token, e.TimeStamp ts, \
+                 {info} edit, null call from Events e {join} where e.Type = {EVENT_MESSAGE}{filter} order by e.EventID"
+            )
+        }
+    }
+
+    /// The tables whose rows hold a message (27.x: Events and Messages).
+    pub fn tables(self) -> &'static [&'static str] {
+        if self.has_messages && !self.merged { &["Events", "Messages"] } else { &["Events"] }
+    }
+}
+
+/// The EventIDs of the rows of `table` (from `Compared::tables`) with these rowids.
+pub fn event_ids_by_rowid(table: &str, rowids: &str) -> String {
+    format!("select EventID from {table} where rowid in ({rowids})")
+}
+
+/// The name and flags of a chat (?1).
+pub fn chat_name_flags(con: &Connection) -> Result<Option<String>> {
+    let cols = columns(con, "main", "ChatInfo")?;
+    if cols.is_empty() {
+        return Ok(None);
+    }
+    let flags = if cols.iter().any(|c| c == "Flags") { "Flags" } else { "0" };
+    Ok(Some(format!("select Name, coalesce({flags}, 0) from ChatInfo where ChatID = ?1")))
+}
+
+/// The number of members of a chat (?1).
+pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID = ?1";
