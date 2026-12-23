@@ -51,14 +51,21 @@ fn message_file_name(m: &Message, key: &str, thumbnail: bool, from: &Path) -> St
     )
 }
 
+/// What a file of the copy belongs to: the account, the key of its message (or avatar) and the token.
+struct Owner<'a> {
+    id: &'a str,
+    key: &'a str,
+    token: Value,
+}
+
 /// A plan entry of a file found on the machine.
-fn copy_of(id: &str, from: PathBuf, rel: String, kind: &str, key: &str, token: Value, name: String) -> Copy {
+fn copy_of(owner: &Owner<'_>, from: PathBuf, rel: &str, kind: &str, name: String) -> Copy {
     let (size, mtime) = stamp(&from).unwrap_or_default();
     let entry = FileEntry {
-        path: format!("{id}/{rel}"),
+        path: format!("{}/{rel}", owner.id),
         kind: kind.to_string(),
-        key: key.to_string(),
-        token,
+        key: owner.key.to_string(),
+        token: owner.token.clone(),
         name,
         source: show(&from),
         source_size: size,
@@ -85,6 +92,7 @@ pub(super) fn plan_message_files(
             return Ok(());
         }
         let key = message_key(&m);
+        let owner = Owner { id: &acc.id, key: &key, token: m["token"].clone() };
         let wants_file = truthy(&m["payload_path"]) || truthy(&m["file_name"]);
         if wants_file && !have.contains(&(key.as_str(), "file")) && planned.insert((key.clone(), "file")) {
             // a file of another size than the message says is still being downloaded
@@ -96,7 +104,7 @@ pub(super) fn plan_message_files(
                         "" => from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
                         n => n.to_string(),
                     };
-                    copies.push(copy_of(&acc.id, from, rel, "file", &key, m["token"].clone(), name));
+                    copies.push(copy_of(&owner, from, &rel, "file", name));
                 }
                 None => missing += 1,
             }
@@ -108,7 +116,7 @@ pub(super) fn plan_message_files(
         {
             let rel = message_file_name(&m, &key, true, &from);
             let name = from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            copies.push(copy_of(&acc.id, from, rel, "thumbnail", &key, m["token"].clone(), name));
+            copies.push(copy_of(&owner, from, &rel, "thumbnail", name));
         }
         Ok(())
     })?;
@@ -159,7 +167,7 @@ pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> 
                 e => e,
             };
             let rel = format!("avatars/{key}-{}{ext}", mine.len() + 1);
-            out.push(copy_of(&acc.id, from, rel, "avatar", &key, Value::Null, file));
+            out.push(copy_of(&Owner { id: &acc.id, key: &key, token: Value::Null }, from, &rel, "avatar", file));
         }
     }
     Ok(out)
