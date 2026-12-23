@@ -3,6 +3,7 @@
 //! `Params`, so a tool takes what the command takes.
 
 use clap::builder::ArgAction;
+use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{ArgMatches, FromArgMatches, Subcommand};
 use serde_json::{Map, Value, json};
 
@@ -235,20 +236,42 @@ pub fn parse(name: &str, given: &Map<String, Value>) -> Result<(Command, Call)> 
         argv.insert(1, format!("--limit={limit}"));
         call.limit = Some(limit);
     }
-    let matches = command_matches(app, argv)?;
-    Ok((Command::from_arg_matches(&matches).map_err(|e| clap_error(&e))?, call))
+    // built, so that its arguments show as clap names them in its errors
+    let mut sub = sub.clone();
+    sub.build();
+    let matches = command_matches(app, argv).map_err(|e| clap_error(&e, &sub))?;
+    Ok((Command::from_arg_matches(&matches).map_err(|e| clap_error(&e, &sub))?, call))
 }
 
 /// The matches of the argv of one command.
-fn command_matches(app: clap::Command, argv: Vec<String>) -> Result<ArgMatches> {
-    let full = std::iter::once("viberdb".to_string()).chain(argv);
-    app.try_get_matches_from(full).map_err(|e| clap_error(&e))
+fn command_matches(app: clap::Command, argv: Vec<String>) -> std::result::Result<ArgMatches, clap::Error> {
+    app.try_get_matches_from(std::iter::once("viberdb".to_string()).chain(argv))
 }
 
-/// The message of clap without its usage lines.
-fn clap_error(e: &clap::Error) -> crate::base::error::Error {
+/// The arguments clap names in a part of the context of its error, as it shows them (`<CHAT>`, `--regex`).
+fn named(e: &clap::Error, kind: ContextKind) -> Vec<String> {
+    match e.get(kind) {
+        Some(ContextValue::String(s)) => vec![s.clone()],
+        Some(ContextValue::Strings(v)) => v.clone(),
+        _ => Vec::new(),
+    }
+}
+
+/// The message of clap in the terms of the tool: its parameters by their names, without the usage lines.
+fn clap_error(e: &clap::Error, sub: &clap::Command) -> crate::base::error::Error {
+    let tool = |shown: &str| {
+        let arg = args(sub).find(|a| a.to_string() == shown || a.get_long().is_some_and(|l| shown == format!("--{l}")));
+        arg.map_or_else(|| shown.to_string(), param_name)
+    };
+    if e.kind() == ErrorKind::MissingRequiredArgument {
+        let missing: Vec<String> = named(e, ContextKind::InvalidArg).iter().map(|s| tool(s)).collect();
+        return format!("{} needs the arguments: {}", sub.get_name(), missing.join(", ")).into();
+    }
     let text = e.render().to_string();
-    let first = text.lines().next().unwrap_or_default().trim_start_matches("error: ").to_string();
+    let mut first = text.lines().next().unwrap_or_default().trim_start_matches("error: ").to_string();
+    for shown in [ContextKind::InvalidArg, ContextKind::PriorArg].into_iter().flat_map(|k| named(e, k)) {
+        first = first.replace(&format!("'{shown}'"), &tool(&shown));
+    }
     first.into()
 }
 
@@ -297,10 +320,12 @@ mod tests {
         let (_, call) = parse("events", &obj(json!({"after": "1.0.0", "page": 10, "limit": 50}))).unwrap();
         assert_eq!(call.limit, Some(10), "the page of events is its limit");
         let err = |name: &str, v: Value| parse(name, &obj(v)).err().unwrap().to_string();
-        assert!(err("messages", json!({})).contains("required"), "{}", err("messages", json!({})));
+        assert_eq!(err("messages", json!({})), "messages needs the arguments: chat");
+        assert_eq!(err("sql", json!({})), "sql needs the arguments: query");
         assert!(err("attachments", json!({"chat": "1", "copy_to": "/tmp"})).contains("no parameter copy_to"));
         assert!(err("watch", json!({})).contains("no tool watch"));
-        assert!(err("search", json!({"text": "x", "regex": true, "forms": true})).contains("cannot be used"));
+        let both = err("search", json!({"text": "x", "regex": true, "forms": true}));
+        assert!(both.contains("cannot be used") && !both.contains("--"), "{both}");
         assert!(err("chats", json!({"profile": "/x"})).contains("no parameter profile"), "FR-008");
     }
 }
