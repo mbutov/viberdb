@@ -156,7 +156,8 @@ was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; n
   one to compare with, a warning says that deletions before may be missed.
 * `events --wait SECONDS` (up to 120): when nothing came after the cursor, wait for the first event as
   `watch` does; the MCP tool `events` uses it. With `--plain` it returns at once; `watch` refuses
-  `--plain` (a decrypted copy does not change).
+  `--plain` (a decrypted copy does not change). `watch` and `events` refuse `--backup` (exit code 1):
+  they follow a running Viber.
 * `watch` stops on Ctrl+C, when its reader goes (closed pipe) and when the cache is removed
   (`uninstall`).
 

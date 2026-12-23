@@ -328,6 +328,7 @@ fn commands_that_need_the_profile_refuse_a_copy() {
         &["--backup", dir, "decrypt"][..],
         &["--backup", dir, "watch"],
         &["--backup", dir, "events"],
+        &["--backup", dir, "events", "--after", "1.0.0", "--wait", "60"],
         &["--backup", dir, "backup", dir],
         &["--plain", plain, "backup", dir],
         &["--backup", dir, "--plain", plain, "chats"],
@@ -335,6 +336,9 @@ fn commands_that_need_the_profile_refuse_a_copy() {
         let (rc, out, err) = v.run(args);
         assert_eq!((rc, out.as_str()), (1, ""), "{args:?}");
         assert!(err.starts_with("viberdb: "), "{args:?}: {err}");
+        if args.contains(&"watch") || args.contains(&"events") {
+            assert!(err.contains("works with a Viber profile, not with a backup copy"), "{args:?}: {err}");
+        }
     }
     let (rc, _, err) = v.bare(&["--backup", v.dir.path().to_str().unwrap(), "chats"]);
     assert_eq!(rc, 1);
