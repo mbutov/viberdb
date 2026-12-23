@@ -76,8 +76,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   texts) and narrow the query.
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
   out.
-- `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that
-  writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...) is refused.
+- `sql QUERY` - one reading statement on the decrypted copy (tables, codes and schemas: `viberdb docs
+  schema`); anything that writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...)
+  is refused. `info` gives the schema of each account (`schema_version`; `schema_described` false: the
+  documentation does not describe it).
 - `watch [--chat CHAT]... [--reactions] [--since CURSOR|10m|TIME] [--interval S]` - follow a running
   Viber: one event per line as it is recorded, until stopped (`--interval` 0.2-60 s, default 2).
 - `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N] [--wait S]` - what was recorded
@@ -94,8 +96,9 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
-- `docs [--full] [--section TITLE]` - this text (or the whole documentation, or one section of it, for
-  example `--section "Viber Desktop database"` for the tables of `sql`) from the binary, without network.
+- `docs [schema] [--full] [--section TITLE]` - this text (or the database for `sql` in full: tables,
+  codes, Viber versions and schemas; or the whole documentation, or one section of it, for example
+  `--section "Message types"`) from the binary, without network.
 - `mcp` - an MCP server on stdin/stdout for agents (see "MCP server" below); the user starts it from the
   settings of their agent.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
@@ -147,7 +150,9 @@ client that sends `initialize` gets an error. Setup: `claude mcp add viberdb -- 
 
 - [Documentation](https://mbutov.github.io/viberdb/): installation, commands, profiles and copies from other machines (also [in Russian](https://mbutov.github.io/viberdb/ru/))
 - [The key](https://mbutov.github.io/viberdb/keys/): how the key is derived on each system
-- [The database](https://mbutov.github.io/viberdb/schema/): tables and codes of the Viber database
+- [The database](https://mbutov.github.io/viberdb/schema/): the tables of the Viber database for `sql`
+- [Codes](https://mbutov.github.io/viberdb/codes/): message types, statuses, flags, roles, calls, reactions
+- [Viber versions](https://mbutov.github.io/viberdb/versions/): the supported Viber versions, the schemas and the transitions between them
 - [llms-full.txt](https://mbutov.github.io/viberdb/llms-full.txt): the whole documentation in one file
 - [AGENTS.md](https://github.com/mbutov/viberdb/blob/master/AGENTS.md): for agents that change the code
 - [Releases](https://github.com/mbutov/viberdb/releases)

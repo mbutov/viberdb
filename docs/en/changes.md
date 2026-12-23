@@ -94,6 +94,13 @@ Other changes:
   with `wait` and cancellation, the rules of the history at connection and a notice in every result;
   only the revision 2026-07-28 (`server/discover`, no `initialize`). `docs --section TITLE` gives
   one section of the documentation.
+* The documentation of the database has pages of its own: the tables of schemas 69, 83 and 85 with
+  their columns, units and links, `config.db` and what `sql` reads (Database); the codes and flags
+  with their sources (Codes); the supported Viber versions, the old schemas from Viber 13.9
+  (`13.9.0.2`, 18, 40, 48, 51, 59, 60, 67) and every transition between them up to 85 (Viber
+  versions). `viberdb docs schema` prints them, `docs --full` and the MCP tool `docs` (`topic`) have
+  them. `info` shows the string schema of Viber 13.9 as `"13.9.0.2"` (it read as 13), and
+  `schema_described` is true for every schema the documentation describes (spec 014, 016).
 * Code 66 is the group service message "a member was added", not a deleted message: its `type` is
   `service` (was `deleted`), and `--deleted` and `--type deleted` no longer find it; 67 (several
   members added) and 69 (a member removed) are `service` too (were `type67`, `type69`) (spec 014).

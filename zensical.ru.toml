@@ -13,7 +13,7 @@ repo_name = "mbutov/viberdb"
 edit_uri = "edit/master/docs/ru/"
 docs_dir = "docs/ru"
 site_dir = "local/site/ru"
-nav = [{ "Главная" = "index.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }]
+nav = [{ "Главная" = "index.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }, { "Коды" = "codes.md" }, { "Версии Viber" = "versions.md" }]
 
 [project.extra]
 # the language selector; the workflow rewrites https://mbutov.github.io/viberdb/ for the /dev/ build

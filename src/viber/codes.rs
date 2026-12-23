@@ -112,6 +112,43 @@ mod tests {
         assert!(!t.add("reaction") && !t.add("bogus") && !t.add("type2"), "type2 is photo");
     }
 
+    /// The part of a page from the heading that starts with one of `headings` to the next heading of its level.
+    fn section<'a>(page: &'a str, headings: [&str; 2]) -> &'a str {
+        let start =
+            headings.iter().find_map(|h| page.find(&format!("\n{h}"))).unwrap_or_else(|| panic!("{headings:?}"));
+        let rest = &page[start + 1..];
+        rest.find("\n## ").map_or(rest, |end| &rest[..end])
+    }
+
+    /// Spec 014 FR-006: every code viberdb prints as a word or uses in its queries is in
+    /// docs/{en,ru}/codes.md, in its table.
+    #[test]
+    fn the_documentation_names_every_code() {
+        for page in [include_str!("../../docs/en/codes.md"), include_str!("../../docs/ru/codes.md")] {
+            for code in 0..=CODES_UP_TO {
+                if let Some(word) = message_type(code) {
+                    assert!(
+                        page.contains(&format!("\n| {code} | `{word}` |")),
+                        "codes.md: no row | {code} | `{word}` |"
+                    );
+                }
+            }
+            let row = |headings: [&str; 2], value: String| {
+                let part = section(page, headings);
+                assert!(part.contains(&format!("\n| {value} |")), "codes.md, {}: no row of {value}", headings[0]);
+            };
+            let events = ["## Events.Type", "## Events.Type"];
+            row(events, EVENT_MESSAGE.to_string());
+            row(events, EVENT_REACTION.to_string());
+            row(["## Chat flags", "## Флаги чата"], format!("{GROUP_FLAG:#x}"));
+            row(["## Chat kind", "## Вид чата"], COMMUNITY.to_string());
+            row(["## Client flag", "## Флаг клиента"], format!("{FORWARDED_CLIENT_FLAG:#x}"));
+            let flag = section(page, ["## Message flag", "## Флаг сообщения"]);
+            assert!(flag.contains(&format!("| {FORWARDED_FLAG:#x} |")), "codes.md: no bit {FORWARDED_FLAG:#x}");
+            assert!(page.contains(&format!("| `{FORWARD_INFO}` |")), "codes.md: no key {FORWARD_INFO}");
+        }
+    }
+
     #[test]
     fn group_service_messages_are_not_deleted_ones() {
         for code in SERVICE {

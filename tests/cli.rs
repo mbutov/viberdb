@@ -55,6 +55,29 @@ fn info_with_plain_copy_needs_no_profile() {
     assert!(info.get("error").is_none());
 }
 
+/// The schema of `info`: a number for `N.0.0.0`, the string of the string schema of Viber 13.9 (spec 014
+/// FR-008), and whether the documentation describes it.
+#[test]
+fn info_shows_the_schema_as_viber_wrote_it() {
+    for (versions, shown, described) in [
+        ("create table Versions(VersionNumber TEXT, TimeStamp INT); insert into Versions values ('69.0.0.0', 0)",
+         serde_json::json!(69), true),
+        ("create table Versions(VersionID INTEGER PRIMARY KEY, VersionNumber TEXT, TimeStamp INT, Status INT, Title TEXT);
+          insert into Versions(VersionNumber, TimeStamp, Status, Title) values ('13.9.0.2', 0, 3, 'Default version')",
+         serde_json::json!("13.9.0.2"), true),
+        ("create table Versions(VersionNumber TEXT, TimeStamp INT); insert into Versions values ('45.0.0.0', 0)",
+         serde_json::json!(45), false),
+    ] {
+        let d = tempfile::tempdir().unwrap();
+        let db = plain_db(d.path());
+        rusqlite::Connection::open(&db).unwrap().execute_batch(versions).unwrap();
+        let (rc, out, err) = viberdb(&["--plain", db.to_str().unwrap(), "--format", "json", "info"]);
+        assert_eq!(rc, 0, "{err}");
+        let info: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!((&info["schema_version"], info["schema_described"].as_bool()), (&shown, Some(described)));
+    }
+}
+
 #[test]
 fn search_and_messages_as_json_lines() {
     let d = tempfile::tempdir().unwrap();

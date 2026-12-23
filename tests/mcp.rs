@@ -240,7 +240,11 @@ fn lists_pages_and_errors() {
     assert_eq!(missing["result"]["isError"], true);
     assert_eq!(missing["result"]["content"][0]["text"], "messages needs the arguments: chat", "{missing}");
     let docs = s.tool("docs", &json!({"section": "Viber Desktop database"}));
-    assert!(docs["text"].as_str().unwrap().contains("Messages.Type"));
+    assert!(docs["text"].as_str().unwrap().contains("Tables of schema 69"));
+    // spec 014 FR-007: the documentation of the database in full, as `docs schema`
+    let schema = s.tool("docs", &json!({"topic": "schema"}));
+    let text = schema["text"].as_str().unwrap();
+    assert!(text.contains("# Codes of the database") && text.contains("# Viber versions and schemas"), "{schema}");
     s.ends_with_stdin();
 }
 

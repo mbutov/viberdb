@@ -1,113 +1,250 @@
 # Viber Desktop database
 
-Observed in Viber Desktop for Linux 27.3.0.2 and 29.7.0.15, macOS and Windows 29.9.2; codes may
-change between versions.
-`viberdb` tells the two layouts apart by the column `Events.MessageType`.
+This page describes the tables of the account database of Viber Desktop for the `sql` command and for
+any SQLite program; [the codes](codes.md) of their columns and [the Viber versions and
+schemas](versions.md) with the transitions between them are on pages of their own.
+Facts come from Viber Desktop for Linux 27.3.0.2 and 29.7.0.15, macOS and Windows 29.9.2, and
+Windows 13.9.1.10-27.3.0 installed one over another on one profile; what was only read from the Viber
+binary, and not seen in data, is marked on [the codes page](codes.md).
+
+## What `sql` reads
+
+* `viberdb sql QUERY` runs one reading statement on the decrypted copy of the account in the cache
+  (`~/.cache/viberdb/<phone>.db`), synced with the profile before the query: the tables of the schema
+  of the live profile.
+* `viberdb --backup DIR sql QUERY` reads the history of a backup copy (`DIR/<phone>/history-<N>.db`):
+  the tables of the newest schema viberdb knows (83) and [the viberdb tables](#viberdb-tables-in-a-backup-copy).
+* `viberdb --plain FILE sql QUERY` reads a decrypted copy written by `decrypt -o` or a history of a
+  backup copy.
+* `sql` only reads: SELECT and the reading pragmas (`table_info`, `index_list`, ...); writes,
+  `ATTACH`, `VACUUM INTO`, setting pragmas and extensions are refused with exit code 1.
+* The history of a backup copy and a file of `decrypt -o` are plain SQLite files: any SQLite program
+  opens them, for example `sqlite3 -readonly DIR/<phone>/history-1.db`. `viber.db` in the profile is
+  encrypted and is not for other programs.
 
 ## Files
 
 The profile is `~/.ViberPC` on Linux, `~/Library/Application Support/ViberPC` on macOS and
 `%APPDATA%\ViberPC` on Windows; the layout inside is the same.
 
-* `~/.ViberPC/config.db` - accounts (`Accounts`: `ID` = phone number,
-  `NickName`, `TimeStamp`, `IsDefault`), settings; not encrypted.
-* `~/.ViberPC/<phone>/viber.db` - history, encrypted, in WAL mode
-  (`viber.db-wal` holds recent changes).
-* `~/.ViberPC/<phone>/Thumbnails/` - previews of photos and videos.
-* `~/Documents/ViberDownloads/` - received files that were downloaded.
+* `config.db` - the accounts and their settings; plain SQLite in every version.
+* `<phone>/viber.db` - the history of an account: SQLite SEE (encrypted) or plain SQLite (old
+  profiles, see [Viber versions](versions.md)), in WAL mode (`viber.db-wal` holds recent changes).
+* `<phone>/data.db` - `DataTable(Key, Category, Value)`, settings of the client, not history.
+* `<phone>/Thumbnails/` - previews of photos and videos; `<phone>/Avatars/<Contact.DownloadID>` -
+  avatars of contacts (JPEG without an extension); `<phone>/Icons/<ChatInfo.IconID>.jpg` - pictures of
+  groups.
+* `~/Documents/ViberDownloads/` - received files that were downloaded. Voice messages are not saved.
 
-## Main tables of viber.db (27.x)
+### config.db
 
-* `Events` - one row per event: `EventID`, `TimeStamp` (epoch ms, UTC),
-  `Direction` (0 incoming, 1 outgoing), `Type`, `ChatID`, `ContactID`
-  (author), `Token` (global id of the message), `Seq`.
-* `Messages` - content of events, joined by `EventID`: `Type`, `Body`,
-  `Info` (JSON), `PayloadPath`, `ThumbnailPath`.
-* `ChatInfo` - chats: `ChatID`, `Name` (groups; empty for direct chats),
-  `Token`, `Flags`.
-* `ChatRelation` - members: `ChatID`, `ContactID`, `PGRole`.
-* `Contact` - `ContactID`, `Name`, `ClientName`, `Number`, `MID`.
-  Names may contain Unicode isolation marks U+2068/U+2069.
-  The account owner is the contact whose `Number` is the account phone
-  (usually `ContactID` 1).
-* `Calls` - calls, joined to `Events` by `EventID`.
-* `Settings` - `Title`, `Value`, for example `ViberVersion`.
+* `Accounts` - one row per account: `ID` (the phone without `+`, the name of the account folder),
+  `NickName`, `DownloadID` (own avatar), `PhotoPath`, `IsDefault` (1: the account Viber opens),
+  `IsAutoSignIn`, `IsValid`, `TimeStamp` (part of the key, see [Keys](keys.md)), `ActivationVersion`;
+  `DeviceKey`, `Token` and `Email` are secrets of the account - viberdb does not print them.
+* `CommonSettings(Title, Value)` - settings of the client.
+* `UserSettings(ID, Title, Value)` - settings of an account (`ID` = `Accounts.ID`), for example
+  `UILanguage`, `ViberThemeId`; `SecuredData` turns on the encryption of an open database (see
+  [Viber versions](versions.md)).
 
-## Changes in 29.x
+## The schema of a database
 
-* `Messages` and `Calls` are gone: `Events` itself has `MessageType` (the
-  codes of `Messages.Type` below), `Body`, `Info`, `PayloadPath`,
-  `ThumbnailPath`, `Duration`; there is no `Events.Type`.
-* Every row of `Events` is a message or a call; reactions moved to
-  `Reactions`: `ChatID`, `MessageToken` (the `Token` of the liked message),
-  `ContactID` (the owner's own reactions have the owner's contact),
-  `ReactionType`, `TimeStamp`, `Token`.
+* `Versions(VersionNumber, TimeStamp)` - a row per step of the schema Viber ran: `69.0.0.0`,
+  `83.0.0.0`, ...; the last row is the schema of the database, `TimeStamp` is in seconds (Unix time).
+  Viber 13.9 has another table, `Versions(VersionID, VersionNumber, TimeStamp, Status, Title)`, with
+  the string schema `13.9.0.2`.
+* `Settings` row `ViberVersion` - the Viber that wrote the database last.
+* `viberdb info` shows both for each account: `schema_version`, `viber_version`, and
+  `schema_described` (false: this documentation does not describe the schema, the samples may not
+  fit).
+* The tables tell the two generations apart: `Events.MessageType` exists only in the tables of 29.x
+  (83, 85); without it the database has the tables of 27.x and older (69 and the old schemas).
 
-## Events.Type (27.x)
+```sql
+select VersionNumber, datetime(TimeStamp, 'unixepoch') from Versions order by rowid;
+select Value from Settings where Title = 'ViberVersion';
+```
 
-* 0 - message, see `Messages.Type`.
-* 3 - reaction (like); `Messages.Body` is the `Token` of the liked message.
+## Times and ids
 
-## Messages.Type (27.x), Events.MessageType (29.x)
+* `TimeStamp` of events, reactions and chats - milliseconds since 1970-01-01 UTC; local time:
+  `datetime(TimeStamp / 1000, 'unixepoch', 'localtime')`.
+* `EventID`, `ChatID`, `ContactID`, `ReactionID` - numbers of this database (`AUTOINCREMENT`); another
+  installation numbers the same history anew.
+* `Events.Token` - the global id of a message: the same on every device of the account and for every
+  member of the chat. Replies, edits and reactions name messages by it.
+* `ChatInfo.Token` - the global id of a group or community; empty for direct chats (a direct chat is
+  known by the other person).
+* `Contact.MID` - the member id of a person in Viber; service messages name members by it.
 
-| Code | Meaning | Notes |
-|---|---|---|
-| 1 | text | `Body` |
-| 2 | photo | `Info.fileInfo`, file in `PayloadPath` if downloaded |
-| 3 | video | as photo |
-| 4 | sticker | |
-| 5 | location | |
-| 6 | voice | seen in 29.x: `Info.audio_ptt`, `Body` is the upload id of the voice message (not a file) |
-| 7 | voice | |
-| 8 | formatted | seen in 29.x: `Info.fmtMsgContent`, text in `Body` |
-| 9 | link | `Body` or `Info.URL`, preview in `Info` |
-| 10 | contact | `Info.Name`, `Info.PhoneNumber` |
-| 11 | file | `Info.fileInfo.FileName` |
-| 15 | pin | `Info.pin` with the pinned text |
-| 66 | service | a member was added to a group: `Body` is the member id (MID) |
-| 72 | deleted for everyone | the original row turns into it: `Body` and `Info` are cleared |
-| 67, 69 | service | several members were added, a member was removed by an admin |
-| 77 | service | a member left the group |
-| 80 | call | seen in 29.x: `Info.desktop_info.call_type`, `call_status` |
+## Tables of schema 69 (Viber 27.x)
 
-Code 7 comes from the Viber protocol and was not seen in the test data.
-Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65 (service-like, with `Body`).
+Schema 69 has the history in `Events` (one row per event) with the content in `Messages`, calls in
+`Calls`, likes as events joined by `LikeRelation`.
+The old schemas (`13.9.0.2`-67) have the same tables with a few columns more or less, see
+[Viber versions](versions.md).
 
-## Info JSON
+### Events
 
-* `fileInfo`: `FileName`, `FileSize`, `FileExt`, `FileHash` (base64 MD5 of
-  the file, useful to find a downloaded copy), `mediaInfo`.
-* `quote`: reply - `token` and `text` of the quoted message.
-* `edit`: the event is an edit - `token` of the edited message (or of an earlier edit). The edited
-  message is changed in place (new `Body`, `Info.desktop_info.edit_token`); seen in 27.x and 29.x.
-* `messageReactions`: counts of reactions.
-* `pin`: pinned message.
-* `generalFwdInfo`: the message was forwarded (the number of forwards, the kind and id of the source
-  chat). Incoming forwards also have bit 23 (0x800000) of `Messages.Flag` (27.x) or
-  `Events.MessageFlag` (29.x), the only mark of forwards older than the key (about 2021); an own forward
-  of 29.9.2 had client flag 4 (`ClientFlag`). `Info.desktop_info.hasForwardIndication` is on only a part
-  of them. viberdb shows any of these marks as `forwarded`.
+One row per event: a message, a call, a like.
 
-## From schema 69 to 83
+| Column | Meaning |
+| --- | --- |
+| `EventID` | id of the event; `Messages`, `Calls`, `LikeRelation`, `DownloadFile`, `UploadFile`, `EventsMetaData`, `Reminders` join by it |
+| `TimeStamp` | time, ms UTC |
+| `Direction` | 0 incoming, 1 outgoing (own) |
+| `Type` | 0 message, 1 call, 3 like ([codes](codes.md#eventstype-schema-69)) |
+| `ChatID` | the chat (`ChatInfo`) |
+| `ContactID` | the author (`Contact`); own likes may have none - use `Direction` |
+| `Token` | global id of the message |
+| `Flags` | flags of the event (meaning not known) |
+| `IsRead` | 1 when read |
+| `IsSessionLifeTime`, `ContactLongitude`, `ContactLatitude`, `SortOrder`, `Seq` | internal: order and service fields |
 
-Viber 29.x changes the database of 27.x when it starts the first time; `viberdb backup` does the same to
-the history of a copy (the change was worked out from Viber 29.7; viberdb uses its own queries):
+### Messages
 
-* `Messages` and `Calls` go into `Events`: one row per message or call, `Messages.Type` becomes
-  `MessageType`, `Status` `MessageStatus`, `Flag` `MessageFlag`; `EventID` stays.
-* `Body` takes the sticker number (`StickerID`), the id of a voice message (`PttID`, when `Body` is
-  empty) or the subject (`Subject`, when `Body` is empty).
-* A call is a message of code 80: `Info.desktop_info.call_type` and `call_status` (codes of
-  `Calls.Type` and `Calls.Status`), the duration in `Duration`.
-* Likes (`Events.Type` 3 with `LikeRelation`) become `Reactions`: one row per chat, message and person,
-  the newest like (one still being sent first); `ReactionType` is the kind as text, an emoji for kind
-  7, empty for a like taken back.
-* Lost: `Events.IsRead`, `IsSessionLifeTime` and `Type`, `Messages.PttStatus`, the history of likes
-  (only the last one per person stays), events of other kinds, transfers (`DownloadFile`,
-  `UploadFile`) of messages that are not media and of calls, rows without a time, direction or token.
-* Formatted messages (code 8) keep their JSON list as `Info.fmtMsgContent`.
+The content of a message or a like event, one row per `EventID`.
 
-Schemas 83 and 85 have the same tables.
+| Column | Meaning |
+| --- | --- |
+| `EventID` | the event |
+| `Type` | message type ([codes](codes.md#message-types)) |
+| `Status` | status ([codes](codes.md#message-status)) |
+| `Body` | the text; for a like - the `Token` of the liked message; for a service message - member ids |
+| `Subject` | a subject (rare; 29.x puts it into `Body` when `Body` is empty) |
+| `Info` | JSON: files, replies, edits, forwards, previews ([keys](codes.md#info-json)) |
+| `Flag` | message flag, bits ([codes](codes.md#message-flag)) |
+| `ClientFlag` | client flag, bits ([codes](codes.md#client-flag)) |
+| `PayloadPath` | the local path of the file of the message, when it was downloaded |
+| `ThumbnailPath` | the local path of the preview |
+| `StickerID` | the number of a sticker (type 4) |
+| `PttID` | the upload id of a voice message (type 6), not a file |
+| `PttStatus` | state of a voice message |
+| `Duration` | duration of a voice message, ms |
+| `PGMessageId` | the number of the message in a community |
+| `PGIsLiked` | on a like event: the kind of the like ([codes](codes.md#reaction-kinds)) |
+| `PGLikeCount`, `FollowersLikeCount` | counts of likes |
+| `MembersReactions`, `AdminsReactions` | counts of reactions by kind, JSON `{"<kind>": <count>}` (from Viber 21.6) |
+| `PrevReaction` | the previous kind of a changed like |
+| `SelfReaction`, `PrevSelfReaction` | the emoji of a reaction of kind 7 (from schema 51) |
+| `AppId` | the id of a bot or app |
+
+### Calls
+
+One row per call: `EventID`, `Type` (call type), `Status` (the outcome), `Duration` (seconds), see
+[codes](codes.md#calls).
+
+### LikeRelation
+
+`LikeEventID` (the `EventID` of a like event) and `MessageToken` (the `Token` of the liked message).
+
+### ChatInfo
+
+One row per chat.
+
+| Column | Meaning |
+| --- | --- |
+| `ChatID` | id of the chat |
+| `Name` | the name of a group or community; empty for a direct chat |
+| `Token` | global id of a group or community; empty for direct chats |
+| `Flags` | bits; 4 - a group or community ([codes](codes.md#chat-flags)) |
+| `PGType` | 255 group or direct chat, 3 community or channel ([codes](codes.md#chat-kind)) |
+| `TimeStamp` | ms UTC |
+| `IconID` | the picture of a group: `<phone>/Icons/<IconID>.jpg` |
+| `BackgroundID` | the background |
+| `LastReadMessageToken`, `LastSeenMessageToken` | the `Token` of the last read and seen message |
+| `LastReadMessageId`, `PGLastMessageID` | in a community: the `PGMessageId` of the last read and of the last message |
+| `MetaData` | JSON: the pinned message (`PinInfo`), folders, business data |
+| `PGUri`, `PGRevision`, `PGCountry`, `PGTags`, `PGTabLine`, `PGWatchersCount`, `PGSearchFlags`, `PGSearchExFlags`, `PGLongtitude`, `PGLatitude` | community fields |
+
+### ChatRelation
+
+The members of chats: `ChatID`, `ContactID`, `PGRole` (role, [codes](codes.md#member-roles)).
+A direct chat has two rows: the owner and the other person.
+Communities often have no row for the owner; Viber does not keep the time a member joined.
+
+### Contact
+
+One row per person Viber knows: the address book, members of groups, authors of messages.
+
+| Column | Meaning |
+| --- | --- |
+| `ContactID` | id of the contact |
+| `Name` | the name in the owner's address book (may have the isolation marks U+2068 and U+2069) |
+| `ClientName` | the name the person set in Viber |
+| `Number` | the phone |
+| `MID`, `EncryptedMID` | member ids in Viber |
+| `ABContact` | 1 - in the address book |
+| `DownloadID` | the avatar: `<phone>/Avatars/<DownloadID>` |
+| `DateOfBirth` | `YYYY-MM-DD` |
+| `ContactFlags`, `SortName`, `Timestamp` | flags, sort key, time of the change |
+
+The account owner is the contact whose `Number` is the phone of the account (usually `ContactID` 1).
+
+### Other tables
+
+* `ChatsMetaData(ChatToken, Type, Value)` - metadata of chats by `ChatInfo.Token` (for a direct chat
+  the `MID` of the other person).
+* `ContactMetaData(ContactToken, Type, Value)` - metadata of contacts by `Number`, `MID` or
+  `EncryptedMID` (from schema 49).
+* `EventsMetaData(EventID, Type, Value)` - metadata of events.
+* `DownloadFile(DownloadID, EventID, Type, DownloadStatus, TempFileName, Checksum)` - downloads of files
+  of messages; `UploadFile(EventID, ObjectID, EncryptionParams, Checksum)` - uploads.
+* `Reminders(ChatID, EventID, RepeatMode, TimeStamp, OriginalTimeStamp, DismissTimeStamp, Title,
+  AdvanceToEvent, Flags)` - reminders on messages.
+* `RecycleBin(DownloadID, Type)` - files Viber is to delete (avatars, previews, icons).
+* `Settings(Title, Value)` - settings of the account, `ViberVersion` among them.
+* `Versions` - the schema (above).
+* Views `EventInfo`, `MessageInfo` - `Events` joined with `Messages`, `Calls` and `ChatInfo`, as
+  Viber reads them; schema 69 and older only.
+
+Links: `Events.ChatID` -> `ChatInfo.ChatID`, `Events.ContactID` -> `Contact.ContactID`,
+`Messages.EventID` and `Calls.EventID` -> `Events.EventID`, `LikeRelation.LikeEventID` ->
+`Events.EventID`, `LikeRelation.MessageToken` -> `Events.Token`, `ChatRelation` -> `ChatInfo`
+and `Contact`, `Info.quote.token` and `Info.edit.token` -> `Events.Token`.
+
+## Tables of schemas 83 and 85 (Viber 29.x)
+
+Schema 83 (Viber 29.7) keeps one row per message or call in `Events` and reactions in `Reactions`;
+there is no `Messages`, `Calls`, `LikeRelation` and no views. Schema 85 (Viber 29.9.2) has the same
+tables. The other tables are those of 69. How a history of 69 becomes 83 is in
+[Viber versions](versions.md#69-to-83).
+
+### Events
+
+| Column | Meaning |
+| --- | --- |
+| `EventID`, `TimeStamp`, `Direction`, `ChatID`, `ContactID`, `Token`, `Flags`, `SortOrder`, `Seq`, `ContactLongitude`, `ContactLatitude` | as in 69 |
+| `MessageType` | message type ([codes](codes.md#message-types)); 80 - a call |
+| `MessageStatus` | status ([codes](codes.md#message-status)) |
+| `Body` | the text; for a sticker its number; for a voice message its upload id; for a service message member ids |
+| `Info` | JSON; for a call `desktop_info.call_type` and `call_status` |
+| `MessageFlag`, `ClientFlag` | the flags of 69 `Messages.Flag` and `ClientFlag` |
+| `Duration` | a call: seconds; a voice message: ms |
+| `PayloadPath`, `ThumbnailPath`, `PGMessageId`, `PGIsLiked`, `PGLikeCount`, `AppId`, `FollowersLikeCount`, `AdminsReactions`, `MembersReactions`, `PrevReaction`, `SelfReaction`, `PrevSelfReaction` | as in 69 `Messages` |
+
+There is no `Events.Type`, `IsRead`, `IsSessionLifeTime`, `Subject`, `StickerID`, `PttID`,
+`PttStatus`.
+
+### Reactions
+
+One row per chat, message and person: the newest reaction.
+
+| Column | Meaning |
+| --- | --- |
+| `ReactionID` | id of the reaction |
+| `ChatID` | the chat |
+| `MessageToken` | the `Token` of the liked message |
+| `ContactID` | who reacted: own reactions have the owner's contact (0 when they came from 69) |
+| `ReactionType` | the kind as text: `1`-`6`, the emoji of kind 7, empty - taken back ([codes](codes.md#reaction-kinds)) |
+| `PrevReactionType` | the previous kind |
+| `TimeStamp` | ms UTC |
+| `Token` | the id of the reaction on the server, 0 when not known |
+| `Status` | status, as of a message |
+| `Seq`, `SentReactionType`, `SentToken` | the state of sending |
+
+Links: `Reactions.ChatID` -> `ChatInfo.ChatID`, `Reactions.MessageToken` -> `Events.Token`,
+`Reactions.ContactID` -> `Contact.ContactID`; the rest as in 69.
 
 ## viberdb tables in a backup copy
 
