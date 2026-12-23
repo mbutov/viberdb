@@ -47,7 +47,7 @@ Ask the user before downloading or installing anything.
 Global options go before or after the command: `--format text|tsv|json` (json = JSON Lines; parse
 json or tsv, text is for people), `--profile DIR` (a profile or a copy from another machine, see
 the key page), `--account PHONE`, `--machine-id ID|FILE`, `--key HEX`, `--plain FILE` (an already
-decrypted copy), `--refresh`.
+decrypted copy), `--backup DIR` (a backup copy made by `backup`), `--refresh`.
 Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
 - `info` - profile, accounts, key scheme, cache and its sync (`sync`: fresh, current, stale), schema
@@ -69,8 +69,13 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `decrypt [-o FILE] [--force]` - sync the decrypted copy and print its path, or write it into FILE
   (a plain SQLite file for other tools).
 - `backup DIR [--no-files] [--force]` - make or update the backup copy of the history in DIR (for cron;
-  DIR must exist); `backup --check [--repair] DIR` checks it. `--backup DIR` before any reading command
-  reads the copy instead of the profile.
+  DIR must exist, never inside the profile; a non-empty foreign DIR needs `--force`): the history of
+  every account as a plain SQLite file `DIR/<phone>/history-<N>.db` (named in `DIR/viberdb-backup.json`),
+  files of messages, avatars. A record per account (`messages`, `new_messages`, `files`,
+  `missing_files`, `deleted`, `bytes`). Messages deleted in Viber stay in the copy, marked.
+  `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
+  `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
+  `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
 - `docs [--full]` - this text (or the whole documentation) from the binary, without network.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
 
@@ -87,6 +92,8 @@ new one), and `local_path` with `--files`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact, file, pin, deleted,
 service, call, reaction (with `--reactions`), `typeN` for unknown codes.
+From a backup copy, a message deleted in Viber has `deleted_in_viber` (local time noticed) and
+`deleted_for` (`everyone`, or `me`: gone from the profile); other records have no such fields.
 
 Events of `watch` and `events` are message records with `event` and `cursor` in front. `event`:
 `message` (new, incoming or outgoing), `edited` (the new text; `edit_of` is the token of the edited

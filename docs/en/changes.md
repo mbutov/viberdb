@@ -24,6 +24,13 @@ Incompatible changes:
 
 Other changes:
 
+* `backup DIR` keeps a backup copy of the history in `DIR` for cron: the decrypted history of every
+  account as an ordinary SQLite file, files of messages, thumbnails and avatars, a manifest and a
+  description; messages deleted in Viber stay, marked; the history follows Viber from schema 69 to 83;
+  `backup --check [--repair]` checks the copy. The global `--backup DIR` reads the copy with `info`,
+  `chats`, `contacts`, `messages`, `search`, `attachments` and `sql`; records of messages deleted in
+  Viber have `deleted_in_viber` and `deleted_for` (spec 002).
+
 * viberdb reads `viber.db`, its WAL and `config.db` as bytes, without SQLite locks; only the committed
   transactions of the current WAL generation count, with their checksums checked.
 * Before every command the copy is brought up to the live database: only pages with another nonce and

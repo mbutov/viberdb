@@ -63,8 +63,16 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   is an SQLite database, or with `--force`); later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
-* `backup DIR [--no-files] [--force]`, `backup --check [--repair] DIR` - the
-  backup copy (spec `specs/002-backup`); `--backup DIR` reads it.
+* `backup DIR [--no-files] [--force]` - one backup copy in DIR (it must
+  exist; never inside the profile; a non-empty foreign DIR needs `--force`),
+  for cron: the history of every account as a plain SQLite file
+  `DIR/<phone>/history-<N>.db`, files of messages, thumbnails, avatars, the
+  manifest `DIR/viberdb-backup.json`; messages deleted in Viber stay, marked.
+  A record per account on stdout. `backup --check [--repair] DIR` checks the
+  copy against the manifest (paths of problems on stderr). The global
+  `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
+  `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
+  Run `backup` only when the user asked for a backup.
 * `docs [--full]` - `llms.txt` (or `llms-full.txt`) from the binary.
 * `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
   `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run
@@ -80,7 +88,9 @@ Ambiguous names fail with the list of candidates; then use the id.
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 `sender` (`me` for own messages), `sender_phone`, `type`, `text`, `token`,
 `reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
-`payload_path`, `thumbnail_path`, `edited`, and `local_path` with `--files`.
+`payload_path`, `thumbnail_path`, `edited`, and `local_path` with `--files`;
+from a backup copy also `deleted_in_viber` and `deleted_for` (`everyone`,
+`me`) on messages deleted in Viber.
 An edit is an event of its own (`Info.edit.token` names the original, which
 already has the new text): it is left out when the original is in the history.
 A `deleted` event has only `time`/`ts` (when the deletion was noticed),
@@ -165,6 +175,20 @@ Rust, `src/`:
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
   `Cursor` (last EventID, 29.x last ReactionID, position in the deletion
   journal - all AUTOINCREMENT), `after()` for following the history.
+* The backup copy (spec `specs/002-backup`, research.md there):
+  * `backup.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
+    accounts first, a plan (histories whose profile changed by the
+    fingerprint of the cache pages, files not yet in the copy), the free
+    space, then files, new history generations, the manifest (the commit)
+    and the removal of the previous generation; `--check`, `--repair`.
+  * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
+  * `history.rs` - a history: a page copy of the cache, Viber's triggers
+    dropped, the rows of the previous history the profile lost carried over
+    (contacts and chats matched by MID, phone, token, the other person;
+    taken ids become negative), the tables `ViberdbDeleted`,
+    `ViberdbOrigin`, `ViberdbMembers`.
+  * `migrate.rs` - our own translation of a history from schema 69 to 83
+    (no SQL of Viber in the repository).
 * `watch.rs` - `watch` and `events`: event records from the cache and the
   deletion journal merged by time; cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the

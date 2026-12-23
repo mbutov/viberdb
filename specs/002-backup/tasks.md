@@ -93,8 +93,8 @@
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [ ] T031 [P] Документация: `docs/{en,ru}/index.md` (раздел копии), `docs/{en,ru}/schema.md` (таблицы viberdb, перевод схемы), `docs/{en,ru}/changes.md` (0.7.0), `llms.txt`, `AGENTS.md`
-- [ ] T032 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; research.md "Решения при реализации"
+- [x] T031 [P] Документация: `docs/{en,ru}/index.md` (раздел копии), `docs/{en,ru}/schema.md` (таблицы viberdb, перевод схемы), `docs/{en,ru}/changes.md` (0.7.0), `llms.txt`, `AGENTS.md`
+- [x] T032 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; research.md "Решения при реализации"
 - [ ] T033 Проверка на живых профилях по quickstart.md (владелец)
 
 ## Dependencies & Execution Order

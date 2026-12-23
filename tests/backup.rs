@@ -200,7 +200,9 @@ const NEW_MESSAGE: &str =
 #[test]
 fn the_copy_reads_like_the_profile_without_it() {
     let v = Viber::new();
+    let profile = snapshot(&v.profile);
     let rows = v.backup(&[]);
+    assert_eq!(snapshot(&v.profile), profile, "the profile is not changed, nothing is created in it");
     assert_eq!(rows.len(), 1);
     let r = &rows[0];
     assert_eq!(
