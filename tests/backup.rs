@@ -460,7 +460,8 @@ fn check(v: &Viber, repair: bool) -> (i32, Vec<String>) {
         args.push("--repair");
     }
     let (rc, out, err) = v.bare(&args);
-    assert_eq!(out.lines().count(), 1, "a record per account: {out}");
+    let accounts = v.manifest()["accounts"].as_array().unwrap().len();
+    assert_eq!(out.lines().count(), accounts, "a record per account: {out}");
     (rc, err.lines().map(str::to_string).collect())
 }
 
@@ -523,5 +524,68 @@ fn an_interrupted_run_leaves_the_previous_copy() {
     v.backup(&[]);
     assert!(v.history().ends_with("history-2.db"));
     assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 4);
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn messages_deleted_in_viber_stay_in_the_copy() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    // "hi" deleted for me (the row is gone), "Привет" deleted for everyone (code 72, no text)
+    v.writes(
+        "delete from Events where Token = 1001; update Events set MessageType = 72, Body = null where Token = 1000;",
+    );
+    assert_eq!(texts(&v.live(&["--format", "json", "messages", "Alice"])), ["", "ПРИВЕТ всем"]);
+    let r = &v.backup(&[])[0];
+    assert_eq!((r["messages"].as_i64(), r["deleted"].as_i64()), (Some(4), Some(2)), "{r}");
+    let copy = v.on_copy(&["--format", "json", "messages", "Alice"]);
+    let got: Vec<(&str, &str, &str)> = copy
+        .iter()
+        .map(|m| {
+            let s = |k: &str| m.get(k).and_then(Value::as_str).unwrap_or("-");
+            (s("text"), s("type"), s("deleted_for"))
+        })
+        .collect();
+    assert_eq!(got, [("Привет", "text", "everyone"), ("hi", "text", "me"), ("ПРИВЕТ всем", "text", "-")]);
+    assert_eq!(copy[0]["deleted_in_viber"].as_str().map(str::len), Some(19), "a local time");
+    assert!(copy[2].get("deleted_in_viber").is_none(), "no fields without a mark");
+    let found = v.on_copy(&["--format", "json", "search", "привет"]);
+    assert_eq!(found.len(), 2, "a deleted message is found in the copy");
+    // the marks stay as they are on the next runs
+    v.writes(NEW_MESSAGE);
+    let r = &v.backup(&[])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["deleted"].as_i64(), r["new_messages"].as_i64()),
+        (Some(5), Some(2), Some(1))
+    );
+}
+
+const OTHER: &str = "375000000009";
+
+#[test]
+fn every_account_has_its_history_and_one_that_left_stays() {
+    let v = Viber::new();
+    let config = rusqlite::Connection::open(v.profile.join("config.db")).unwrap();
+    config.execute(&format!("insert into Accounts values ('{OTHER}', 'Work', {TIMESTAMP}, 0)"), []).unwrap();
+    sample::write_live(&v.profile.join(OTHER), &v.enc_db, None);
+    let rows = v.backup(&[]);
+    let accounts: Vec<&str> = rows.iter().map(|r| r["account"].as_str().unwrap()).collect();
+    assert_eq!(accounts, [PHONE, OTHER]);
+    let other = v.on_copy(&["--account", OTHER, "--format", "json", "chats"]);
+    assert_eq!(other.len(), 2);
+    let (rc, _, err) = v.bare(&["--backup", v.backup_dir().to_str().unwrap(), "--account", "1", "chats"]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("not in the backup"), "{err}");
+
+    // the owner left the second account: its history stays as it was, without marks
+    config.execute(&format!("delete from Accounts where ID = '{OTHER}'"), []).unwrap();
+    drop(config);
+    fs::remove_dir_all(v.profile.join(OTHER)).unwrap();
+    let rows = v.backup(&[]);
+    assert_eq!(rows.len(), 1);
+    let m = v.manifest();
+    let left = m["accounts"].as_array().unwrap().iter().find(|a| a["id"] == OTHER).unwrap();
+    assert_eq!((left["in_profile"].as_bool(), left["deleted"].as_i64()), (Some(false), Some(0)));
+    assert_eq!(v.on_copy(&["--account", OTHER, "--format", "json", "chats"]), other);
     assert_eq!(check(&v, false), (0, vec![]));
 }
