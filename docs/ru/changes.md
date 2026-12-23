@@ -3,7 +3,7 @@
 Релизы: <https://github.com/mbutov/viberdb/releases>. Числа в скобках - запросы на слияние и задачи
 [репозитория](https://github.com/mbutov/viberdb).
 
-## 0.7.0 (ещё не выпущена)
+## 0.7.0 (2026-12-24)
 
 viberdb сам расшифровывает базу Viber: ни Viber, ни его библиотеки, ни `viberdb-unsee` больше не нужны
 (спецификация 001).
