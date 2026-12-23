@@ -1157,8 +1157,7 @@ fn cmd_backup(a: &Cli, out: &mut Out, dir: &str, no_files: bool, force: bool, ch
     }
     let dir = abspath(paths::expand_user(dir));
     let outcome = if check {
-        let _ = repair;
-        return fail("backup --check is not there yet");
+        backup::check(&dir, repair)?
     } else {
         let prof = s.profile()?;
         let opts = backup::Options {

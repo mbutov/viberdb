@@ -173,7 +173,6 @@ impl AccountEntry {
     }
 
     /// The files of the copy that belong to this account, with the histories kept aside.
-    #[allow(dead_code)] // --check: a later phase
     pub fn known_paths(&self) -> Vec<&str> {
         let mut out: Vec<&str> = self.files.iter().map(|f| f.path.as_str()).collect();
         out.extend(self.schema_changes.iter().chain(&self.unsupported).map(|k| k.path.as_str()));
