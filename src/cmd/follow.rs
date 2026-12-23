@@ -18,6 +18,7 @@ use serde_json::Value;
 
 use crate::base::error::{Result, fail};
 use crate::history::{Batch, Body, Cursor, Data, Deleted, Follow, Noticed, merge, not_ahead, ts_local};
+use crate::out::Sink;
 use crate::store::cache::{Cache, Sync, SyncReport};
 use crate::store::journal::{Entry, Journal};
 use crate::store::live::State;
@@ -160,15 +161,29 @@ pub fn interval(secs: f64) -> Result<Duration> {
     Ok(Duration::from_secs_f64(secs))
 }
 
-/// Waits until the live files are no longer in the state `seen` (true) or `deadline` passes (false),
-/// looking every `pause`.
-pub fn changed(db: &Path, seen: &State, pause: Duration, deadline: Instant, cache: &Cache) -> Result<bool> {
+/// How `events --wait` waits: a look at the live files every `pause` until `deadline`.
+pub struct Wait {
+    pub pause: Duration,
+    pub deadline: Instant,
+}
+
+/// How often a wait looks whether its reader is still there (a cancelled call of the MCP server).
+const STEP: Duration = Duration::from_millis(100);
+
+/// Waits until the live files are no longer in the state `seen` (true), or `deadline` passes or the reader
+/// of `sink` goes away (false).
+pub fn changed(db: &Path, seen: &State, wait: &Wait, cache: &Cache, sink: &dyn Sink) -> Result<bool> {
+    let mut next = Instant::now() + wait.pause;
     loop {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        let now = Instant::now();
+        if now >= wait.deadline || sink.closed() {
             return Ok(false);
         }
-        sleep(pause.min(left));
+        sleep(STEP.min(wait.deadline - now).min(next.saturating_duration_since(now)));
+        if Instant::now() < next {
+            continue;
+        }
+        next += wait.pause;
         check_cache_dir(cache)?;
         if State::of(db) != *seen {
             return Ok(true);

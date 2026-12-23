@@ -85,7 +85,16 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
-* `docs [--full]` - `llms.txt` (or `llms-full.txt`) from the binary.
+* `docs [--full] [--section TITLE]` - `llms.txt` (or `llms-full.txt`, or one
+  section of it) from the binary.
+* `mcp` - an MCP server on stdin and stdout (spec 011): the reading commands
+  (`info`, `chats`, `contacts`, `messages`, `search`, `attachments` without
+  `--copy-to`, `sql`, `events`, `docs`) are its tools, with the same
+  parameters (as `snake_case`) and records (`token`, `reply_to`, `edit_of` as
+  strings); the global options are given at its start only, a tool may pick
+  another `account`; `page` and `offset` page the records, `next` says how to
+  go on (`events`: by its cursor). The owner connects it to an agent; an
+  agent does not start it for itself.
 * `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
   `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run
   `uninstall` without being asked: it deletes the cache with the decrypted
@@ -150,7 +159,8 @@ base; history (typed records, CHAT, queries, following, files by given
 folders) - viber, base; backup (the backup copy) - history, store, viber,
 base; out (Record, Sink, text/tsv/json) - base; setup (install, upgrade, net,
 bundled docs) - base; cmd (one file per command) - backup, history, store,
-out, setup, viber, base; cli - cmd, out, setup, base; main.rs - cli.
+out, setup, viber, base; mcp (the MCP server) - cmd, out, setup, base; cli -
+mcp, cmd, out, setup, base; main.rs - cli.
 
 * A command is `cmd/<name>.rs`: `Params` (clap `Args`) and
   `run(ctx, &Params, sink)`. It never prints, never exits and has no SQL of
@@ -179,7 +189,16 @@ Layers in detail:
 * `main.rs` - only `cli::main()`.
 * `cli/` - argv (clap), the global options (`source.rs`: where the data is,
   turned into `cmd::SourceSpec`), stdout and stderr, exit codes, broken
-  pipe; the only layer that prints.
+  pipe; with `mcp` the only layers that print.
+* `mcp/` - `viberdb mcp` (spec 011), an entry beside `cli`: `protocol.rs`
+  (JSON-RPC lines, both eras of MCP: 2026-07-28 with `server/discover`, and
+  `initialize` of 2024-11-05 to 2025-11-25; the rules and the notice),
+  `tools.rs` (the tools and their input schemas from the clap `Params` of the
+  commands; the arguments of a call -> argv -> the same `Params`), `sink.rs`
+  (the sink of a call: a page of records, notes, the cursor; a full page
+  stops the command with `Error::Stopped`), `mod.rs` (the loop over stdin,
+  each call in a thread, `notifications/cancelled`, the end with stdin).
+  Which commands are tools is `cmd::accepts(name).mcp`.
 * `cmd/` - one file per command: `Params` (clap `Args`) and
   `run(ctx, &params, sink)`; a command never prints or exits, its records
   and notes go to the `Sink` (`out/sink.rs`). `Command::accepts` is the one

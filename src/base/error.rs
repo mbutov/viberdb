@@ -7,6 +7,9 @@ use std::io;
 pub enum Error {
     Msg(String),
     Io(io::Error),
+    /// The reader has what it asked for (a page of the MCP server is full): the command stops, as on a
+    /// closed pipe, and it is not a failure.
+    Stopped,
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -14,6 +17,11 @@ pub type Result<T> = std::result::Result<T, Error>;
 impl Error {
     pub fn is_broken_pipe(&self) -> bool {
         matches!(self, Error::Io(e) if e.kind() == io::ErrorKind::BrokenPipe)
+    }
+
+    /// The reader stopped the command (`Stopped`) or went away (a closed pipe).
+    pub fn is_stop(&self) -> bool {
+        matches!(self, Error::Stopped) || self.is_broken_pipe()
     }
 }
 
@@ -26,6 +34,7 @@ impl fmt::Display for Error {
         match self {
             Error::Msg(m) => f.write_str(m),
             Error::Io(e) => write!(f, "{e}"),
+            Error::Stopped => f.write_str("stopped by the reader"),
         }
     }
 }

@@ -89,7 +89,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         };
         if from.is_none()
             || !found.records.is_empty()
-            || !follow::changed(&acc.db, &seen, pause, deadline, &session.cache)?
+            || !follow::changed(&acc.db, &seen, &follow::Wait { pause, deadline }, &session.cache, sink)?
         {
             if report.sync == Sync::Stale {
                 sink.note(&lag_warning(&report));
