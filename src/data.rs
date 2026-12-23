@@ -307,6 +307,7 @@ impl Data {
         Ok(self.chats.get_or_init(|| chats))
     }
 
+    #[expect(clippy::too_many_lines, reason = "R6: data.rs is cut into history/ and the record gets a type (R7)")]
     fn load_chats(&self) -> Result<Vec<Chat>> {
         let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
         {
@@ -365,7 +366,7 @@ impl Data {
                 kind,
                 members: others.len() + 1,
                 phones: others.iter().filter_map(|&c| self.contact(c)).map(|c| c.phone.clone()).collect(),
-                messages: s.map(|s| s.0).unwrap_or(0),
+                messages: s.map_or(0, |s| s.0),
                 first: s.map(|s| ts_local(&s.1)).unwrap_or_default(),
                 last: s.map(|s| ts_local(&s.2)).unwrap_or_default(),
             });
@@ -389,7 +390,7 @@ impl Data {
         if exact.len() == 1 {
             return Ok(exact[0].clone());
         }
-        let digits: String = spec.chars().filter(|c| c.is_ascii_digit()).collect();
+        let digits: String = spec.chars().filter(char::is_ascii_digit).collect();
         if digits.len() >= 7 {
             let tail = &digits[digits.len().saturating_sub(9)..];
             let byphone: Vec<&Chat> =
@@ -482,8 +483,8 @@ impl Data {
     /// Subquery with one row per message (and reaction) in the same columns for both schemas.
     fn events_source(&self, reactions: bool) -> String {
         match (self.merged, reactions) {
-            (true, true) => format!("({} union all {})", self.merged_messages(), self.merged_reactions()),
-            (true, false) => format!("({})", self.merged_messages()),
+            (true, true) => format!("({} union all {})", Self::merged_messages(), self.merged_reactions()),
+            (true, false) => format!("({})", Self::merged_messages()),
             (false, _) => format!(
                 "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
                  m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
@@ -495,7 +496,7 @@ impl Data {
     }
 
     /// 29.x: the messages in the columns of events_source.
-    fn merged_messages(&self) -> String {
+    fn merged_messages() -> String {
         format!(
             "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
              MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
@@ -552,7 +553,7 @@ impl Data {
             let all = rows(self.events_source(reactions), after.event)?;
             return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, ..after }, m)).collect());
         }
-        let msgs = rows(format!("({})", self.merged_messages()), after.event)?;
+        let msgs = rows(format!("({})", Self::merged_messages()), after.event)?;
         let reacts = if reactions && self.has_reactions()? {
             rows(format!("({})", self.merged_reactions()), after.reaction)?
         } else {
@@ -603,6 +604,7 @@ impl Data {
 
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
     /// PayloadPath, ThumbnailPath.
+    #[expect(clippy::too_many_lines, reason = "R6: data.rs is cut into history/ and the record gets a type (R7)")]
     fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
         let [_, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
             unreachable!("events_source has 12 columns")
@@ -618,11 +620,10 @@ impl Data {
         let kind = if etype.as_i64() == Some(EVENT_REACTION) {
             "reaction".to_string()
         } else {
-            mtype
-                .as_i64()
-                .and_then(message_type)
-                .map(str::to_string)
-                .unwrap_or_else(|| if mtype.is_null() { "unknown".into() } else { format!("type{}", plain(mtype)) })
+            mtype.as_i64().and_then(message_type).map_or_else(
+                || if mtype.is_null() { "unknown".into() } else { format!("type{}", plain(mtype)) },
+                str::to_string,
+            )
         };
         let body = if truthy(body) { plain(body) } else { String::new() };
         let get = |k: &str| info.get(k).cloned().unwrap_or(Value::from(""));
@@ -762,7 +763,7 @@ fn basename(p: &str) -> &str {
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = entries.flatten().collect();
-    entries.sort_by_key(|e| e.file_name());
+    entries.sort_by_key(std::fs::DirEntry::file_name);
     for e in entries {
         if e.file_name().to_string_lossy().starts_with('.') {
             continue;
@@ -923,7 +924,7 @@ pub mod fixtures {
         )
         .unwrap();
         for (i, (body, info, payload)) in messages.iter().enumerate() {
-            let i = i as i64;
+            let i = i64::try_from(i).unwrap();
             con.execute(
                 "insert into Events values (?, ?, 0, 10, 2, ?, ?, ?, ?, ?, '')",
                 rusqlite::params![
@@ -932,7 +933,7 @@ pub mod fixtures {
                     1000 + i,
                     if payload.is_some() { 11 } else { 1 },
                     body,
-                    info.as_ref().map(|v| v.to_string()),
+                    info.as_ref().map(std::string::ToString::to_string),
                     payload.unwrap_or(""),
                 ],
             )

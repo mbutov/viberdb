@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "only the key of a machine id")]
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "support/sample.rs"]
@@ -212,7 +212,11 @@ impl Viber {
     }
 
     fn write_live(&self) {
-        sample::write_live(&self.profile.join(PHONE), &self.enc_db, self.wal.as_ref().map(|w| w.bytes()).as_deref());
+        sample::write_live(
+            &self.profile.join(PHONE),
+            &self.enc_db,
+            self.wal.as_ref().map(sample::WalWriter::bytes).as_deref(),
+        );
     }
 
     /// Viber commits `sql` into its WAL (the previous WAL checkpointed first).
@@ -279,6 +283,7 @@ impl Viber {
 const NEW_MESSAGE: &str = "insert into Events values (4, 1765000180000, 0, 10, 2, 1003, 1, 'новое', null, '', '')";
 
 #[test]
+#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn history_without_viber() {
     let v = Viber::new(true);
     let before = v.profile_files();
@@ -561,6 +566,7 @@ const DELETE_TWO: &str = "delete from Events where EventID = 1;
     update Events set MessageType = 72, Body = null where EventID = 2;";
 
 #[test]
+#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn events_after_a_cursor_report_deletions() {
     let mut v = Viber::new(true);
     let (none, start) = v.events(&[]);

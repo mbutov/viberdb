@@ -1,5 +1,6 @@
 //! Prepares the files the binary carries (see src/bundle.rs): llms-full.txt, the English pages of the
 //! documentation site in one file.
+#![allow(clippy::expect_used, reason = "a build script fails loudly")]
 
 use std::env;
 use std::fs;

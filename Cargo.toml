@@ -33,3 +33,35 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win
 lto = true
 codegen-units = 1
 strip = true
+
+[lints.rust]
+# allowed with a reason only where the platform needs it (platform.rs, interrupt.rs, profile.rs)
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+# size and shape: thresholds in clippy.toml
+too_many_lines = "warn"
+cognitive_complexity = "warn"
+# only the entry of the program prints and exits; no panics outside tests
+print_stdout = "warn"
+print_stderr = "warn"
+dbg_macro = "warn"
+exit = "warn"
+unwrap_used = "warn"
+expect_used = "warn"
+allow_attributes_without_reason = "warn"
+# from pedantic
+ref_option = "warn"
+needless_pass_by_value = "warn"
+trivially_copy_pass_by_ref = "warn"
+redundant_closure_for_method_calls = "warn"
+map_unwrap_or = "warn"
+semicolon_if_nothing_returned = "warn"
+bool_to_int_with_if = "warn"
+unused_self = "warn"
+manual_let_else = "warn"
+implicit_clone = "warn"
+match_same_arms = "warn"
+cast_sign_loss = "warn"
+cast_possible_wrap = "warn"

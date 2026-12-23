@@ -93,7 +93,7 @@ pub fn leaf_rowids(page: &[u8], pgno: u32, usable: usize, out: &mut BTreeSet<i64
         }
         let Some((_, n)) = varint(&page[..usable], at) else { continue };
         if let Some((rowid, _)) = varint(&page[..usable], at + n) {
-            out.insert(rowid as i64);
+            out.insert(rowid.cast_signed());
         }
     }
 }

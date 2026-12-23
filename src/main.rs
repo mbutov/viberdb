@@ -352,6 +352,7 @@ impl Source {
     }
 }
 
+#[expect(clippy::ref_option, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn time_arg(s: &Option<String>) -> Result<Option<i64>> {
     s.as_deref().filter(|s| !s.is_empty()).map(parse_time).transpose()
 }
@@ -408,6 +409,7 @@ fn chat_ids(data: &Data, chats: &[String]) -> Result<Option<Vec<i64>>> {
 }
 
 // --- commands -----------------------------------------------------------------------------
+#[expect(clippy::too_many_lines, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
     let s = &a.src;
     let mut info = Map::new();
@@ -469,7 +471,7 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
         Format::Json => out.line(&json_pretty(&Value::Object(info.clone())))?,
         Format::Tsv => out.line(&json_line(&Value::Object(info.clone())))?,
     }
-    Ok(if info.contains_key("error") { 1 } else { 0 })
+    Ok(u8::from(info.contains_key("error")))
 }
 
 /// Schemas of the account database described in docs/en/schema.md.
@@ -517,6 +519,7 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     Ok(m)
 }
 
+#[expect(clippy::ref_option, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> Result<u8> {
     let s = &a.src;
     s.refuse_backup("decrypt")?;
@@ -567,6 +570,11 @@ fn grep_hit<'a>(grep: &str, name: &str, phones: impl IntoIterator<Item = &'a str
     phones.into_iter().any(|p| p.contains(grep) || (phone_like && digits(p).contains(&want)))
 }
 
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_chats(
     a: &Cli,
     out: &mut Out,
@@ -611,6 +619,7 @@ fn cmd_chats(
     Ok(0)
 }
 
+#[expect(clippy::ref_option, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn cmd_contacts(a: &Cli, out: &mut Out, grep: &Option<String>) -> Result<u8> {
     let o = a.src.open()?;
     let mut contacts = o.data.contacts.clone();
@@ -629,7 +638,11 @@ fn cmd_contacts(a: &Cli, out: &mut Out, grep: &Option<String>) -> Result<u8> {
     Ok(0)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_messages(
     a: &Cli,
     out: &mut Out,
@@ -686,7 +699,11 @@ fn cmd_messages(
     Ok(0)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_events(
     a: &Cli,
     out: &mut Out,
@@ -778,6 +795,12 @@ fn print_events(a: &Cli, out: &mut Out, batch: &watch::Batch) -> Result<u8> {
     Ok(0)
 }
 
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_watch(
     a: &Cli,
     out: &mut Out,
@@ -891,7 +914,11 @@ fn print_batch(out: &mut Out, batch: &watch::Batch) -> Result<()> {
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_search(
     a: &Cli,
     out: &mut Out,
@@ -930,6 +957,11 @@ fn copy2(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::ref_option,
+    clippy::too_many_arguments,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn cmd_attachments(
     a: &Cli,
     out: &mut Out,
@@ -949,7 +981,11 @@ fn cmd_attachments(
     attachments(&o.data, &att, out, &chat, time_arg(since)?, time_arg(until)?, copy_to.as_deref(), missing)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    reason = "R4: the command becomes a Params struct in a file of its own"
+)]
 fn attachments(
     data: &Data,
     att: &Attachments,
@@ -1139,6 +1175,7 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
     Ok(0)
 }
 
+#[expect(clippy::too_many_arguments, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn cmd_backup(a: &Cli, out: &mut Out, dir: &str, no_files: bool, force: bool, check: bool, repair: bool) -> Result<u8> {
     let s = &a.src;
     if s.backup.is_some() || s.plain.is_some() {
@@ -1187,6 +1224,7 @@ fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     Ok(0)
 }
 
+#[expect(clippy::too_many_lines, reason = "R4: the command becomes a Params struct in a file of its own")]
 fn run(a: &Cli, out: &mut Out) -> Result<u8> {
     let Some(cmd) = &a.cmd else {
         let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
@@ -1259,13 +1297,14 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
     }
 }
 
+#[expect(clippy::print_stdout, reason = "the entry of the program prints --version")]
 fn main() -> ExitCode {
     let a = match Cli::try_parse() {
         Ok(a) => a,
         // --help prints to stdout with 0; a wrong or removed argument exits with 1, as every error
         Err(e) => {
             let _ = e.print();
-            return ExitCode::from(if e.use_stderr() { 1 } else { 0 });
+            return ExitCode::from(u8::from(e.use_stderr()));
         }
     };
     setup::remove_stale_old();

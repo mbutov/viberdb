@@ -1,5 +1,6 @@
 //! What differs between the platforms: where the Viber profile and the cache are, where the machine
 //! id comes from, the names of release files.
+#![allow(unsafe_code, reason = "the host name, free space and a closed stdout come from the C library")]
 
 #[cfg(windows)]
 use std::env;
@@ -109,7 +110,7 @@ pub fn hostname() -> String {
 
 /// Bytes this user may still write on the file system of `dir`; None when it cannot be told.
 #[cfg(unix)]
-#[allow(clippy::unnecessary_cast)] // the field types differ between Linux and macOS
+#[allow(clippy::unnecessary_cast, reason = "the field types differ between Linux and macOS")]
 pub fn free_space(dir: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;
     let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;

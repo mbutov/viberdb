@@ -134,7 +134,7 @@ struct Plan<'a> {
 
 /// The size of a file, 0 when it is not there.
 fn size_of(p: &Path) -> u64 {
-    fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+    fs::metadata(p).map_or(0, |m| m.len())
 }
 
 /// Copies the planned files; a source that went away meanwhile counts as missing.
@@ -159,6 +159,7 @@ fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
     Ok(())
 }
 
+#[expect(clippy::too_many_arguments, reason = "002 code: split when it is changed next (spec 015, open)")]
 fn plan<'a>(
     dir: &Path,
     m: &Manifest,
@@ -338,6 +339,11 @@ fn summary(dir: &Path, p: &Plan<'_>, done: &Done) -> Map<String, Value> {
 }
 
 /// `backup DIR`.
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "002 code: split when it is changed next (spec 015, open)"
+)]
 pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let dir = check_dir(&profile.path, o.dir, o.force)?;
     let _lock = lock(&dir)?;
