@@ -124,8 +124,41 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 
 ## Code
 
-Rust, one crate, `src/` in layers (directories); the target structure and the steps
-are in `specs/015-code-structure`:
+Rust, one crate, `src/` in layers (directories, spec
+`specs/015-code-structure`). Each layer may use only the layers listed
+(`tests/architecture.rs` checks it):
+base (error, paths, platform, interrupt, json and SQLite helpers) - nothing;
+viber (schemas 69/83/85, table and column names, codes, SQL, migration) - base;
+store (profile, keys, SEE, WAL, live files, cache, deletion journal) - viber,
+base; history (typed records, CHAT, queries, following, files by given
+folders) - viber, base; backup (the backup copy) - history, store, viber,
+base; out (Record, Sink, text/tsv/json) - base; setup (install, upgrade, net,
+bundled docs) - base; cmd (one file per command) - backup, history, store,
+out, setup, viber, base; cli - cmd, out, setup, base; main.rs - cli.
+
+* A command is `cmd/<name>.rs`: `Params` (clap `Args`) and
+  `run(ctx, &Params, sink)`. It never prints, never exits and has no SQL of
+  Viber; records and notes go to the `Sink`. The CLI (and the MCP server of
+  spec 011) call the same `Command::run`; which sources a command takes is
+  `Command::accepts`, nowhere else.
+* Viber's table and column names, codes and schema differences live only in
+  `src/viber/`; other code queries the normalized subqueries of `viber::sql`.
+  The exceptions are listed with a reason in `tests/architecture.rs`. A new
+  schema starts in `src/viber/schema.rs`, with its synthetic history in
+  `tests/support/history.rs` and golden outputs.
+* The fields of a record are written once, in its `json()`; its text in one
+  place (`text()` or `cmd/render.rs`). A changed or new field changes
+  `docs/{en,ru}`, `llms.txt` and `changes.md`.
+* The cache is synced before a connection to it is opened: `Ctx::ready` gives
+  a path, `Ctx::open` opens it; drop the history before the next sync (`watch`,
+  `events --wait`, the MCP server).
+* Size: a function up to 60 lines and 5 arguments, cognitive complexity up to
+  15 (`clippy.toml`), a file up to about 500 lines of code; split instead of
+  `#[allow]`. Every `#[allow]`/`#[expect]` has a `reason`.
+* Output changes show up in `tests/golden/`: `VIBERDB_BLESS=1 cargo test --test
+  golden` rewrites the files; review their diff in the PR.
+
+Layers in detail:
 
 * `main.rs` - only `cli::main()`.
 * `cli/` - argv (clap), the global options (`source.rs`: where the data is,
@@ -142,7 +175,7 @@ are in `specs/015-code-structure`:
   `render.rs` - the text of messages and events; `follow.rs` - event
   records of `watch` and `events` (below).
 * `base/` - uses no other layer:
-  * `error.rs` - `Error`, `Result`, `fail`, `note!`; `paths.rs` - `~`,
+  * `error.rs` - `Error`, `Result`, `fail`; `paths.rs` - `~`,
     absolute paths, private files and directories.
   * `platform.rs` - what differs between the platforms: home, profile and
     cache locations, the machine id (`/etc/machine-id`, `IOPlatformUUID`,

@@ -414,7 +414,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     }
     let changed = before.as_ref().is_none_or(|b| b.accounts != m.accounts);
     if changed {
-        m.viberdb = crate::setup::VERSION.to_string();
+        m.viberdb = env!("CARGO_PKG_VERSION").to_string();
         m.updated = now_local();
         m.machine = platform::hostname();
         m.platform = platform::name();

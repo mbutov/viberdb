@@ -1,15 +1,5 @@
 //! One error type for the whole program: a message for the user, exit code 1.
 
-/// Like eprintln!, but a closed or broken stderr is ignored instead of a panic (stdout is handled
-/// separately: a closed pipe there ends the program quietly).
-#[macro_export]
-macro_rules! note {
-    ($($arg:tt)*) => {{
-        use std::io::Write as _;
-        let _ = writeln!(std::io::stderr(), $($arg)*);
-    }};
-}
-
 use std::fmt;
 use std::io;
 
