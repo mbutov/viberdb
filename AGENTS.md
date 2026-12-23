@@ -215,7 +215,7 @@ Layers in detail:
     * `live.rs` - `viber.db` and its WAL read as bytes (`io.rs`: positioned
       reads); a read is repeated (up to 5 times) when the size or mtime of
       either file changed meanwhile.
-    * `cache.rs` - `<cache>/<phone>.db`: a plain SQLite file with the page
+    * `cache/` - `<cache>/<phone>.db`: a plain SQLite file with the page
       size and reserve of the source; each page keeps the reserve (nonce) of
       the source page it came from, so a sync rewrites only pages whose nonce
       differs (in place, under `BEGIN EXCLUSIVE` of another connection, so
@@ -228,7 +228,10 @@ Layers in detail:
       afterwards (`deletions.rs`); deletions and changed call records go into
       the journal `<phone>.deleted.db` (`journal.rs`: SQLite, no text, 30 days
       and 100 000 records); a rebuild compares the old and the new cache or
-      writes a `gap`.
+      writes a `gap`. Files: `mod.rs` (`Cache`, `sync`, the lock of the
+      account), `meta.rs` (`Meta`), `report.rs` (`SyncReport`), `update.rs`
+      (a sync page by page), `rebuild.rs` (a build from scratch), `pages.rs`
+      (pages and the header), `copy.rs` (`decrypt -o`, the fingerprint).
     * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
       the command opens the copy; never sync while this process has the cache
       or its journal open: closing a descriptor drops the POSIX locks of the
@@ -256,11 +259,15 @@ Layers in detail:
   * `files.rs` - files and thumbnails of messages, avatars.
   * `check.rs` - `--check`, `--repair`.
   * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
-  * `history.rs` - a history: a page copy of the cache, Viber's triggers
+  * `history/` - a history: a page copy of the cache, Viber's triggers
     dropped, the rows of the previous history the profile lost carried over
     (contacts and chats matched by MID, phone, token, the other person;
     taken ids become negative), the tables `ViberdbDeleted`,
-    `ViberdbOrigin`, `ViberdbMembers`.
+    `ViberdbOrigin`, `ViberdbMembers`. Files: `mod.rs` (`build`, the
+    meeting of two schemas), `sides.rs` (contacts and chats matched, the
+    journal of members), `merge.rs` (the fate of each message, its mark and
+    reactions), `carry.rs` (the rows written, by the tables of
+    `viber::merge`).
 * `cmd/follow.rs` - `watch` and `events`: event records from the cache and the
   deletion journal (`store/journal.rs`) merged by time (`history/follow.rs`); cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the

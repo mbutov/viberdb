@@ -1,0 +1,135 @@
+//! The rows of the previous history written into the new one: the maps of ids as temporary tables, the
+//! tables of Viber carried over (`viber::merge::carried`) and the tables of viberdb.
+
+use rusqlite::Connection;
+
+use super::has_table;
+use super::merge::{Fated, Picked};
+use super::sides::Mapping;
+use crate::base::error::Result;
+use crate::viber::merge::{self as sql, Id, Table};
+use crate::viber::schema::{Generation, columns};
+
+/// A temporary table `temp.<name>(old, new)` with the pairs.
+fn temp_map<'a>(con: &Connection, name: &str, pairs: impl IntoIterator<Item = (&'a i64, &'a i64)>) -> Result<()> {
+    con.execute_batch(&format!(
+        "drop table if exists temp.{name}; create temp table {name}(old INTEGER PRIMARY KEY, new INTEGER);"
+    ))?;
+    let mut st = con.prepare(&format!("insert or replace into temp.{name} values (?1, ?2)"))?;
+    for (o, n) in pairs {
+        st.execute([o, n])?;
+    }
+    Ok(())
+}
+
+/// The temporary map of ids that picks the rows of a table carried over: the contacts and chats the
+/// profile does not have, the messages and reactions picked.
+fn picks(of: Id) -> &'static str {
+    match of {
+        Id::Contact => "vdb_kept_contacts",
+        Id::Chat => "vdb_kept_chats",
+        Id::Event => "vdb_events",
+        Id::Reaction => "vdb_reactions",
+    }
+}
+
+/// The temporary map of ids that translates a column referring to other rows.
+fn translates(of: Id) -> &'static str {
+    match of {
+        Id::Contact => "vdb_contacts",
+        Id::Chat => "vdb_chats",
+        Id::Event => "vdb_events",
+        Id::Reaction => "vdb_reactions",
+    }
+}
+
+/// Copies the rows of `old.<table>` whose key is in its pick map into `main.<table>`, with the key set to
+/// the new id and the columns referring to other rows translated through their maps; only the columns
+/// both tables have.
+fn carry(con: &Connection, t: &Table) -> Result<usize> {
+    let Table { name: table, key, of, refs, unique, ignore } = *t;
+    let theirs = columns(con, "old", table)?;
+    let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
+    if cols.is_empty() {
+        return Ok(0);
+    }
+    let exprs: Vec<String> = cols
+        .iter()
+        .map(|c| match refs.iter().find(|(col, _)| col == c) {
+            _ if c == key => "p.new".to_string(),
+            // a unique key the profile gives to another row (an empty Number of a contact, say) is left out
+            _ if unique.contains(&c.as_str()) => format!(
+                "case when o.\"{c}\" in (select \"{c}\" from main.\"{table}\" where \"{c}\" is not null) then null else o.\"{c}\" end"
+            ),
+            Some(&(_, id)) => {
+                let map = translates(id);
+                format!("coalesce((select new from temp.{map} where old = o.\"{c}\"), o.\"{c}\")")
+            }
+            None => format!("o.\"{c}\""),
+        })
+        .collect();
+    let names: Vec<String> = cols.iter().map(|c| format!("\"{c}\"")).collect();
+    let sql = format!(
+        "insert {}into main.\"{table}\" ({}) select {} from old.\"{table}\" o join temp.{} p on p.old = o.\"{key}\"",
+        if ignore { "or ignore " } else { "" },
+        names.join(", "),
+        exprs.join(", "),
+        picks(of)
+    );
+    Ok(con.execute(&sql, [])?)
+}
+
+/// The maps of ids as temporary tables (dropped by `drop_maps`), the rows the previous content replaces
+/// deleted, then the rows of every table carried over.
+pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked: &Picked) -> Result<()> {
+    temp_map(con, "vdb_contacts", &map.contacts)?;
+    temp_map(con, "vdb_chats", &map.chats)?;
+    temp_map(con, "vdb_kept_contacts", &map.kept_contacts)?;
+    temp_map(con, "vdb_kept_chats", &map.kept_chats)?;
+    temp_map(con, "vdb_events", &picked.events)?;
+    temp_map(con, "vdb_reactions", &picked.reactions)?;
+    for id in &picked.replaced {
+        for delete in sql::delete_message(lay) {
+            con.execute(delete, [id])?;
+        }
+    }
+    for t in sql::carried(lay) {
+        carry(con, &t)?;
+    }
+    Ok(())
+}
+
+/// The marks of the messages carried over or replaced, the origin of the rows carried over and the journal
+/// of members of the previous history, in the new numbering.
+pub(super) fn carry_viberdb_tables(con: &Connection, fates: &[Fated], picked: &Picked) -> Result<()> {
+    let mut st = con.prepare("insert or replace into main.ViberdbDeleted values (?1, ?2, ?3, ?4)")?;
+    for f in fates {
+        if let (Some((noticed, scope)), Some(to)) = (&f.mark, picked.events.get(&f.old_id)) {
+            st.execute(rusqlite::params![to, f.token, noticed, scope])?;
+        }
+    }
+    if has_table(con, "old", "ViberdbOrigin")? {
+        con.execute_batch(
+            "insert or replace into main.ViberdbOrigin (EventID, Token, Schema, Profile)
+             select p.new, o.Token, o.Schema, o.Profile from old.ViberdbOrigin o join temp.vdb_events p on p.old = o.EventID",
+        )?;
+    }
+    if has_table(con, "old", "ViberdbMembers")? {
+        con.execute_batch(
+            "insert into main.ViberdbMembers (ChatID, ContactID, Change, Noticed)
+             select coalesce((select new from temp.vdb_chats where old = o.ChatID), o.ChatID),
+                    coalesce((select new from temp.vdb_contacts where old = o.ContactID), o.ContactID),
+                    o.Change, o.Noticed
+               from old.ViberdbMembers o order by o.rowid",
+        )?;
+    }
+    Ok(())
+}
+
+pub(super) fn drop_maps(con: &Connection) -> Result<()> {
+    con.execute_batch(
+        "drop table temp.vdb_contacts; drop table temp.vdb_chats; drop table temp.vdb_kept_contacts;
+         drop table temp.vdb_kept_chats; drop table temp.vdb_events; drop table temp.vdb_reactions;",
+    )?;
+    Ok(())
+}

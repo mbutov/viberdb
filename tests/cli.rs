@@ -342,7 +342,7 @@ fn a_new_message_between_two_runs() {
 }
 
 /// The previous cache answers, with a warning, while another viberdb keeps reading it: deterministic, unlike
-/// a writer racing the reads (the cause "Viber kept writing" is tested in src/store/cache.rs with hooks).
+/// a writer racing the reads (the cause "Viber kept writing" is tested in src/store/cache/ with hooks).
 #[test]
 fn the_previous_cache_answers_while_another_viberdb_reads_it() {
     let mut v = Viber::new(true);

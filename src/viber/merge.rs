@@ -1,4 +1,4 @@
-//! What the merge of a backup history (spec 002, `backup/history.rs`) asks of Viber's tables: the queries
+//! What the merge of a backup history (spec 002, `backup/history/`) asks of Viber's tables: the queries
 //! it reads them with and which tables it carries over, so that the backup itself names no table of Viber.
 //! `db` is the name of an attached database: `main` (the profile) or `old` (the previous history).
 

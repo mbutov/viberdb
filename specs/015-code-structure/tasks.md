@@ -45,7 +45,10 @@
 - Длинные функции копии 002 (`merge`, `run`, `check`, `load_side`, аргументы `plan`/`carry`) были с
   `#[expect(..., reason)]`. Решено (#99): они разделены на шаги, аргументы `plan` и `carry` собраны в
   структуры `Scope` и `Carry`; `#[expect]` по порогам `clippy.toml` в коде нет.
-- Файлы больше 500 строк кода: `store/cache.rs`, `backup/history.rs`.
+- Файлы больше 500 строк кода: `store/cache.rs`, `backup/history.rs`. Решено (#101): это каталоги
+  `store/cache/` (`mod`, `meta`, `report`, `update`, `rebuild`, `pages`, `copy`, тесты в `tests.rs` и
+  `deletion_tests.rs`) и `backup/history/` (`mod`, `sides`, `merge`, `carry`, `tests.rs`), каждый файл
+  меньше 500 строк кода.
 - JSON события `edited` записи звонка: `edit_of` теперь перед `edited`, как у остальных правок
   (R7, единственное изменение вывода).
 

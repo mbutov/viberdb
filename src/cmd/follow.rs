@@ -1,6 +1,6 @@
 //! Following the history (spec 013), shared by `watch` and `events`: `watch` prints what Viber records while it runs, `events` prints what
 //! came after a cursor and exits (or, with `--wait`, waits for it). Both read only the cache of the account
-//! and its deletion journal, synced and written by whichever viberdb noticed a change first (cache.rs,
+//! and its deletion journal, synced and written by whichever viberdb noticed a change first (cache/,
 //! deletions.rs, journal.rs); nothing of the history is kept in memory between two looks. Each keeps its
 //! own cursor: the last EventID, ReactionID and position in the deletion journal.
 //!
