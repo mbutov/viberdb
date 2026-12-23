@@ -461,3 +461,306 @@ fn decrypt_removes_copies_of_killed_runs() {
     assert!(!old.exists(), "older than an hour: a killed run");
     assert!(young.exists(), "maybe another run that is still writing");
 }
+
+// --- following Viber (spec 013) ------------------------------------------------------------------------
+
+/// A running viberdb (`watch`, `events --wait`) whose output lines arrive through channels.
+struct Running {
+    child: std::process::Child,
+    out: std::sync::mpsc::Receiver<String>,
+    err: std::sync::mpsc::Receiver<String>,
+}
+
+impl Running {
+    /// The next line of stdout as JSON, or None after `secs`.
+    fn next(&self, secs: u64) -> Option<serde_json::Value> {
+        let line = self.out.recv_timeout(std::time::Duration::from_secs(secs)).ok()?;
+        Some(serde_json::from_str(&line).unwrap())
+    }
+
+    /// Waits for a line of stderr that contains `needle`; the lines before it.
+    fn stderr_until(&self, needle: &str, secs: u64) -> Vec<String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let mut seen = Vec::new();
+        while let Ok(l) = self.err.recv_timeout(deadline.saturating_duration_since(std::time::Instant::now())) {
+            let done = l.contains(needle);
+            seen.push(l);
+            if done {
+                return seen;
+            }
+        }
+        panic!("no '{needle}' on stderr within {secs} s: {seen:?}");
+    }
+
+    /// The exit code within `secs`.
+    fn exit_code(&mut self, secs: u64) -> Option<i32> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        while std::time::Instant::now() < deadline {
+            if let Some(s) = self.child.try_wait().unwrap() {
+                return s.code();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        None
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn lines_of(r: impl Read + Send + 'static) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for l in BufReader::new(r).lines() {
+            let Ok(l) = l else { break };
+            if tx.send(l).is_err() {
+                break;
+            }
+        }
+    });
+    rx
+}
+
+impl Viber {
+    fn command(&self, args: &[&str]) -> Command {
+        let mut c = Command::new(BIN);
+        c.arg("--profile").arg(&self.profile).args(args).env("XDG_CACHE_HOME", self.cache());
+        c
+    }
+
+    fn spawn(&self, args: &[&str]) -> Running {
+        let mut child =
+            self.command(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+        let out = lines_of(child.stdout.take().unwrap());
+        let err = lines_of(child.stderr.take().unwrap());
+        Running { child, out, err }
+    }
+
+    /// `watch --format json` that has started following.
+    fn watch(&self, args: &[&str]) -> Running {
+        let w = self.spawn(&[&["--format", "json", "watch", "--interval", "0.2"], args].concat());
+        w.stderr_until("watching from cursor", 60);
+        w
+    }
+
+    /// The records of `events --format json` (the cursor line apart) and the new cursor.
+    fn events(&self, args: &[&str]) -> (Vec<serde_json::Value>, String) {
+        let mut lines = self.json(&[&["events"], args].concat());
+        let last = lines.pop().unwrap();
+        assert_eq!(last["event"], "cursor", "{last}");
+        (lines, last["cursor"].as_str().unwrap().to_string())
+    }
+}
+
+/// Viber deletes message 1 for oneself and turns message 2 into code 72 (deleted for everyone).
+const DELETE_TWO: &str = "delete from Events where EventID = 1;
+    update Events set MessageType = 72, Body = null where EventID = 2;";
+
+#[test]
+fn events_after_a_cursor_report_deletions() {
+    let mut v = Viber::new(true);
+    let (none, start) = v.events(&[]);
+    assert!(none.is_empty());
+    assert_eq!(start, "3.0.1", "the end of the history; the first build is position 1 of the journal");
+    v.writes(&format!("{DELETE_TWO}\n{NEW_MESSAGE}"));
+    let (records, next) = v.events(&["--after", &start]);
+    let got: Vec<(&str, &str, &str)> = records
+        .iter()
+        .map(|r| (r["event"].as_str().unwrap(), r["deleted_for"].as_str().unwrap_or(""), r["chat"].as_str().unwrap()))
+        .collect();
+    assert_eq!(got, [("message", "", "Alice"), ("deleted", "me", "Alice"), ("deleted", "everyone", "Alice")]);
+    assert_eq!((records[1]["token"].as_i64(), records[2]["token"].as_i64()), (Some(1000), Some(1001)));
+    let keys: Vec<&str> = records[1].as_object().unwrap().keys().map(String::as_str).collect();
+    assert_eq!(keys, ["event", "cursor", "time", "ts", "chat_id", "chat", "type", "token", "deleted_for"], "no text");
+    assert_eq!(next, "4.0.3");
+    assert_eq!(records[2]["cursor"], "4.0.3", "the cursor of the last record is the end");
+    assert!(v.events(&["--after", &next]).0.is_empty(), "each event once");
+
+    // part by part: --limit
+    let (first, c1) = v.events(&["--after", &start, "--limit", "2"]);
+    assert_eq!((first.len(), c1.as_str()), (2, "4.0.2"));
+    let (rest, c2) = v.events(&["--after", &c1]);
+    assert_eq!((rest.len(), rest[0]["deleted_for"].as_str(), c2.as_str()), (1, Some("everyone"), "4.0.3"));
+    // text: no text of the deleted message either
+    let (rc, out, _) = v.run(&["events", "--after", &c1]);
+    assert_eq!(rc, 0);
+    assert!(out.lines().next().unwrap().ends_with("[Alice] a message was deleted (for everyone)"), "{out}");
+    // tsv: the same columns for every kind of event, the cursor on stderr
+    let (rc, out, err) = v.run(&["--format", "tsv", "events", "--after", &start]);
+    assert_eq!((rc, err.trim()), (0, "cursor 4.0.3"));
+    let rows: Vec<Vec<&str>> = out.lines().map(|l| l.split('\t').collect()).collect();
+    assert_eq!(rows[0].last(), Some(&"deleted_for"));
+    assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{out}");
+    assert_eq!(rows[2].last(), Some(&"me"));
+}
+
+#[test]
+fn cursors_of_another_kind_and_ahead() {
+    let v = Viber::new(true);
+    for bad in ["3.0", "3", "3.0.1.4", "x"] {
+        let (rc, out, err) = v.run(&["events", "--after", bad]);
+        assert_eq!((rc, out.as_str()), (1, ""), "{bad}");
+        assert!(err.starts_with(&format!("viberdb: bad cursor '{bad}': a cursor is EVENT.REACTION.DELETION")), "{err}");
+    }
+    let (rc, _, err) = v.run(&["watch", "--since", "3.0"]);
+    assert_eq!((rc, err.starts_with("viberdb: bad cursor '3.0'")), (1, true), "{err}");
+    // ahead of the history: from the current end, with a warning
+    let (rc, out, err) = v.run(&["--format", "json", "events", "--after", "99.0.7"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("the cursor is ahead of the history (event 99 > 3, deletion 7 > 1)"), "{err}");
+    assert_eq!(out.trim(), r#"{"event":"cursor","cursor":"3.0.1"}"#);
+}
+
+#[test]
+fn events_wait_for_the_first_event() {
+    let mut v = Viber::new(true);
+    let (_, start) = v.events(&[]);
+    // nothing comes: back after the time, only the cursor
+    let t = std::time::Instant::now();
+    let (records, c) = v.events(&["--after", &start, "--wait", "1", "--interval", "0.2"]);
+    assert!(records.is_empty() && c == start);
+    assert!(t.elapsed() >= std::time::Duration::from_secs(1));
+    // a message while it waits: back with it
+    let mut w = v.spawn(&["--format", "json", "events", "--after", &start, "--wait", "60", "--interval", "0.2"]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let t = std::time::Instant::now();
+    v.writes(NEW_MESSAGE);
+    let m = w.next(30).expect("the new message");
+    assert_eq!((m["event"].as_str(), m["text"].as_str()), (Some("message"), Some("новое")));
+    assert_eq!(w.next(5).unwrap()["cursor"], "4.0.1");
+    assert_eq!(w.exit_code(10), Some(0));
+    assert!(t.elapsed() < std::time::Duration::from_secs(20));
+    // limits
+    for bad in [&["--wait", "121"][..], &["--interval", "0.1"], &["--interval", "61"]] {
+        let (rc, _, err) = v.run(&[&["events", "--after", &start], bad].concat());
+        assert_eq!(rc, 1, "{bad:?}: {err}");
+    }
+}
+
+#[test]
+fn a_plain_copy_does_not_wait_or_watch() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let t = std::time::Instant::now();
+    let (rc, out, err) = viberdb(&["--plain", plain, "--format", "json", "events", "--after", "1.0.5", "--wait", "60"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(t.elapsed() < std::time::Duration::from_secs(30), "no waiting");
+    let lines: Vec<serde_json::Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(lines.len(), 3, "two messages after 1, the cursor");
+    assert_eq!(lines[2]["cursor"], "3.0.5", "the deletion part stays: a copy has no journal");
+    let (rc, _, err) = viberdb(&["--plain", plain, "watch"]);
+    assert_eq!(rc, 1);
+    assert!(err.starts_with("viberdb: watch follows a Viber profile; a plain copy does not change"), "{err}");
+}
+
+#[test]
+fn watch_prints_messages_and_deletions_as_they_come() {
+    let mut v = Viber::new(true);
+    let w = v.watch(&[]);
+    v.writes(NEW_MESSAGE);
+    let m = w.next(30).expect("the new message");
+    assert_eq!(
+        (m["event"].as_str(), m["text"].as_str(), m["cursor"].as_str()),
+        (Some("message"), Some("новое"), Some("4.0.1"))
+    );
+    v.writes(DELETE_TWO);
+    let a = w.next(30).expect("a deletion");
+    let b = w.next(30).expect("another deletion");
+    let got = [a["deleted_for"].as_str(), b["deleted_for"].as_str()];
+    assert_eq!(got, [Some("me"), Some("everyone")]);
+    assert_eq!(b["cursor"], "4.0.3");
+    assert!(w.next(1).is_none(), "nothing more");
+    let (rc, _, err) = v.run(&["watch", "--interval", "0.1"]);
+    assert_eq!((rc, err.trim()), (1, "viberdb: --interval must be between 0.2 and 60 seconds"));
+}
+
+#[test]
+fn watch_since_a_cursor_then_new_events() {
+    let mut v = Viber::new(true);
+    let (_, start) = v.events(&[]);
+    v.writes(DELETE_TWO);
+    let w = v.watch(&["--since", &start]);
+    let first = w.next(5).expect("what came since the cursor");
+    assert_eq!(first["deleted_for"], "me");
+    assert_eq!(w.next(5).unwrap()["deleted_for"], "everyone");
+}
+
+#[test]
+fn two_watchers_get_each_event_once() {
+    let mut v = Viber::new(true);
+    assert_eq!(v.run(&["chats"]).0, 0); // the cache is there
+    let (a, b) = (v.watch(&[]), v.watch(&["--chat", "Alice"]));
+    let meta = v.cache().join("viberdb").join(format!("{PHONE}.db.json"));
+    let synced = |p: &Path| fs::read_to_string(p).unwrap();
+    let before = synced(&meta);
+    v.writes(NEW_MESSAGE);
+    for w in [&a, &b] {
+        assert_eq!(w.next(30).expect("the message")["text"], "новое");
+    }
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    for w in [&a, &b] {
+        assert!(w.next(1).is_none(), "once");
+    }
+    assert_ne!(synced(&meta), before, "synced");
+    let after = synced(&meta);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(synced(&meta), after, "no change of the live files, nothing written");
+}
+
+#[test]
+fn a_burst_comes_out_in_order() {
+    let mut v = Viber::new(true);
+    let w = v.watch(&[]);
+    let mut next_id = 4;
+    for _ in 0..10 {
+        let rows: Vec<String> = (0..5)
+            .map(|k| {
+                let id = next_id + k;
+                format!("({id}, {}, 0, 10, 2, {}, 1, 'burst {id}', null, '', '')", 1765000180000_i64 + id, 2000 + id)
+            })
+            .collect();
+        v.writes(&format!("insert into Events values {}", rows.join(", ")));
+        next_id += 5;
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    let mut texts = Vec::new();
+    while texts.len() < 50 {
+        let r = w.next(30).expect("all of the burst");
+        texts.push(r["text"].as_str().unwrap().to_string());
+    }
+    let want: Vec<String> = (4..54).map(|i| format!("burst {i}")).collect();
+    assert_eq!(texts, want, "in order, none twice");
+    assert!(w.next(1).is_none());
+}
+
+#[test]
+fn watch_stops_when_the_cache_is_removed() {
+    let v = Viber::new(true);
+    let mut w = v.watch(&[]);
+    fs::remove_dir_all(v.cache().join("viberdb")).unwrap();
+    assert_eq!(w.exit_code(30), Some(1));
+    w.stderr_until("was removed (uninstall?); stopping", 5);
+    assert!(!v.cache().join("viberdb").exists(), "not built again");
+}
+
+#[cfg(unix)]
+#[test]
+fn watch_stops_when_its_reader_goes() {
+    let v = Viber::new(true);
+    let mut child =
+        v.command(&["watch", "--interval", "0.2"]).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    let err = lines_of(child.stderr.take().unwrap());
+    while let Ok(l) = err.recv_timeout(std::time::Duration::from_secs(60)) {
+        if l.contains("watching from cursor") {
+            break;
+        }
+    }
+    drop(child.stdout.take()); // the reader closes its end
+    let mut w = Running { child, out: std::sync::mpsc::channel().1, err };
+    assert_eq!(w.exit_code(10), Some(0));
+}

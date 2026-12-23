@@ -277,6 +277,11 @@ impl Data {
         Ok(names.iter().any(|n| n == column))
     }
 
+    /// 29.x: reactions have a table of their own (a minimal database may lack it).
+    fn has_reactions(&self) -> Result<bool> {
+        Ok(self.merged && self.has_column("Reactions", "ReactionID")?)
+    }
+
     pub fn contact(&self, id: i64) -> Option<&Contact> {
         self.by_id.get(&id).map(|&i| &self.contacts[i])
     }
@@ -504,7 +509,7 @@ impl Data {
         let max = |sql: &str| -> Result<i64> {
             Ok(self.con.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
         };
-        let reaction = if self.merged { max("select max(ReactionID) from Reactions")? } else { 0 };
+        let reaction = if self.has_reactions()? { max("select max(ReactionID) from Reactions")? } else { 0 };
         Ok(Cursor { event: max("select max(EventID) from Events")?, reaction, deletion: 0 })
     }
 
@@ -538,8 +543,11 @@ impl Data {
             return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, ..after }, m)).collect());
         }
         let msgs = rows(format!("({})", self.merged_messages()), after.event)?;
-        let reacts =
-            if reactions { rows(format!("({})", self.merged_reactions()), after.reaction)? } else { Vec::new() };
+        let reacts = if reactions && self.has_reactions()? {
+            rows(format!("({})", self.merged_reactions()), after.reaction)?
+        } else {
+            Vec::new()
+        };
         // two sequences, each in the order of its ids, merged by time: the cursor of an item covers
         // everything before it in both
         let (mut i, mut j, mut at) = (0, 0, after);
