@@ -1,5 +1,6 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
+mod backup;
 mod bundle;
 mod cache;
 mod data;
@@ -7,10 +8,12 @@ mod db;
 mod decrypt;
 mod deletions;
 mod error;
+mod history;
 mod interrupt;
 mod journal;
 mod keys;
 mod live;
+mod manifest;
 mod net;
 mod out;
 mod paths;
@@ -37,7 +40,7 @@ use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field,
 use crate::decrypt::{Decrypted, Session, decrypt};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
-use crate::paths::{abspath, show};
+use crate::paths::{abspath, extension, show};
 use crate::profile::{Account, Profile};
 
 #[derive(Parser)]
@@ -85,6 +88,9 @@ struct Source {
     /// use an already decrypted copy, no profile needed
     #[arg(long, value_name = "FILE", global = true)]
     plain: Option<String>,
+    /// read a backup copy made by `viberdb backup DIR`, no profile needed
+    #[arg(long, value_name = "DIR", global = true)]
+    backup: Option<String>,
     /// build the cache of the account anew instead of syncing it page by page
     #[arg(long, global = true)]
     refresh: bool,
@@ -213,6 +219,23 @@ enum Cmd {
         #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
         interval: f64,
     },
+    /// make or update the backup copy of the history in DIR (for cron), or check it
+    Backup {
+        /// the backup directory; it must exist
+        dir: String,
+        /// only the history, no files of messages, thumbnails or avatars
+        #[arg(long)]
+        no_files: bool,
+        /// take a non-empty directory that is not a backup yet (its other files are left alone)
+        #[arg(long)]
+        force: bool,
+        /// check the copy against its manifest instead of updating it
+        #[arg(long)]
+        check: bool,
+        /// with --check: remove extra files and copy missing or damaged ones again from the machine
+        #[arg(long, requires = "check")]
+        repair: bool,
+    },
     /// print the documentation for agents (llms.txt) from the binary
     Docs {
         /// the whole documentation (llms-full.txt)
@@ -245,13 +268,16 @@ enum Cmd {
     },
 }
 
-/// The opened data with what it came from; profile, account and decrypted are None for --plain.
+/// The opened data with what it came from; profile, account and decrypted are None for --plain and
+/// --backup.
 struct Opened {
     data: Data,
     profile: Option<Profile>,
     account: Option<Account>,
     path: PathBuf,
     decrypted: Option<Decrypted>,
+    /// --backup: the directory and the account of the copy
+    backup: Option<(PathBuf, manifest::Manifest, manifest::AccountEntry)>,
 }
 
 impl Source {
@@ -277,18 +303,56 @@ impl Source {
     /// is opened only after the sync).
     fn open(&self) -> Result<Opened> {
         let key = self.key()?;
+        if let Some(dir) = self.backup_dir()? {
+            let m = manifest::load(&dir)?;
+            let entry = m.pick(self.account.as_deref())?.clone();
+            let path = manifest::path_in(&dir, &entry.history);
+            let data = Data::open(&path, Some(&entry.id))?;
+            return Ok(Opened {
+                data,
+                profile: None,
+                account: None,
+                path,
+                decrypted: None,
+                backup: Some((dir, m, entry)),
+            });
+        }
         if let Some(plain) = &self.plain {
             // the owner of a plain copy is the contact with the --account phone (default: contact 1)
             let owner = self.account.as_deref().map(|a| a.trim_start_matches('+'));
             let data = Data::open(Path::new(plain), owner)?;
-            return Ok(Opened { data, profile: None, account: None, path: PathBuf::from(plain), decrypted: None });
+            return Ok(Opened {
+                data,
+                profile: None,
+                account: None,
+                path: PathBuf::from(plain),
+                decrypted: None,
+                backup: None,
+            });
         }
         let prof = self.profile()?;
         let acc = prof.account(self.account.as_deref())?;
         let d = decrypt(&prof, &acc, key, self.refresh)?;
         let data = Data::open(d.path(), Some(&acc.id))?;
         let path = d.path().to_path_buf();
-        Ok(Opened { data, profile: Some(prof), account: Some(acc), path, decrypted: Some(d) })
+        Ok(Opened { data, profile: Some(prof), account: Some(acc), path, decrypted: Some(d), backup: None })
+    }
+
+    /// --backup DIR, absolute; refused together with --plain.
+    fn backup_dir(&self) -> Result<Option<PathBuf>> {
+        match (&self.backup, &self.plain) {
+            (Some(_), Some(_)) => fail("--backup and --plain cannot be used together"),
+            (Some(b), None) => Ok(Some(abspath(paths::expand_user(b)))),
+            _ => Ok(None),
+        }
+    }
+
+    /// Fails for a command that needs the profile (spec 002 FR-004).
+    fn refuse_backup(&self, what: &str) -> Result<()> {
+        if self.backup.is_some() {
+            return fail(format!("{what} works with a Viber profile, not with a backup copy (--backup)"));
+        }
+        Ok(())
     }
 }
 
@@ -351,7 +415,16 @@ fn chat_ids(data: &Data, chats: &[String]) -> Result<Option<Vec<i64>>> {
 fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
     let s = &a.src;
     let mut info = Map::new();
-    if let Some(plain) = &s.plain {
+    if let Some(dir) = s.backup_dir()? {
+        let m = manifest::load(&dir)?;
+        info.insert("backup".into(), Value::from(show(&dir)));
+        for (k, v) in [("created", &m.created), ("updated", &m.updated), ("viberdb", &m.viberdb)] {
+            info.insert(k.into(), Value::from(v.clone()));
+        }
+        info.insert("machine".into(), Value::from(m.machine.clone()));
+        info.insert("platform".into(), Value::from(m.platform.clone()));
+        info.insert("accounts".into(), m.accounts.iter().map(backup::account_info).collect());
+    } else if let Some(plain) = &s.plain {
         info.insert("plain".into(), Value::from(show(&abspath(plain))));
     } else {
         let prof = s.profile()?;
@@ -382,12 +455,21 @@ fn cmd_info(a: &Cli, out: &mut Out) -> Result<u8> {
             for (k, v) in &info {
                 if k == "accounts" {
                     for acc in v.as_array().into_iter().flatten() {
+                        let tail = match acc.get("has_db") {
+                            Some(v) => format!("viber.db={}", plain(v)),
+                            None => format!(
+                                "in_profile={} schema={} messages={} state={}",
+                                plain(&acc["in_profile"]),
+                                plain(&acc["schema_version"]),
+                                plain(&acc["messages"]),
+                                plain(&acc["state"])
+                            ),
+                        };
                         out.line(&format!(
-                            "account     : {} {} default={} viber.db={}",
+                            "account     : {} {} default={} {tail}",
                             plain(&acc["id"]),
                             plain(&acc["nick"]),
                             plain(&acc["default"]),
-                            plain(&acc["has_db"])
                         ))?;
                     }
                 } else {
@@ -411,6 +493,9 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     let mut m = Map::new();
     if let Some(acc) = &o.account {
         m.insert("account".into(), Value::from(acc.id.clone()));
+    }
+    if let Some((_, _, entry)) = &o.backup {
+        m.insert("account".into(), Value::from(entry.id.clone()));
     }
     m.insert("decrypted".into(), Value::from(show(&o.path)));
     if let Some(d) = &o.decrypted {
@@ -445,6 +530,7 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
 
 fn cmd_decrypt(a: &Cli, out: &mut Out, output: &Option<String>, force: bool) -> Result<u8> {
     let s = &a.src;
+    s.refuse_backup("decrypt")?;
     let key = s.key()?;
     let prof = s.profile()?;
     let acc = prof.account(s.account.as_deref())?;
@@ -619,6 +705,7 @@ fn cmd_events(
     limit: Option<usize>,
     wait: watch::Wait,
 ) -> Result<u8> {
+    a.src.refuse_backup("events")?;
     let pause = watch::interval(wait.interval)?;
     let from = after.as_deref().filter(|s| !s.is_empty()).map(watch::parse_cursor).transpose()?;
     let limit = limit.filter(|&n| n > 0);
@@ -708,6 +795,7 @@ fn cmd_watch(
     since: &Option<String>,
     interval: f64,
 ) -> Result<u8> {
+    a.src.refuse_backup("watch")?;
     let pause = watch::interval(interval)?;
     if a.src.plain.is_some() {
         return fail("watch follows a Viber profile; a plain copy does not change (events --after reads it)");
@@ -840,20 +928,6 @@ fn cmd_search(
     };
     o.data.messages(&q, |m| Ok(out.row(&m, &fmt_message(&m, ids.is_none(), None))?))?;
     Ok(0)
-}
-
-/// The extension of a file name with its dot: only letters and digits (at most 10), so that a name the
-/// sender chose cannot add directories to a copy; "" otherwise. Both / and \\ separate directories, and
-/// leading dots of the name (hidden files) do not count.
-fn extension(p: &str) -> &str {
-    let base = p.rsplit(['/', '\\']).next().unwrap_or(p);
-    let stripped = base.trim_start_matches('.');
-    let ext = match stripped.rfind('.') {
-        Some(i) => &stripped[i..],
-        None => return "",
-    };
-    let body = &ext[1..];
-    if !body.is_empty() && body.len() <= 10 && body.chars().all(|c| c.is_ascii_alphanumeric()) { ext } else { "" }
 }
 
 /// Copy contents, permissions and modification time.
@@ -1073,6 +1147,34 @@ fn cmd_sql(a: &Cli, out: &mut Out, query: &str) -> Result<u8> {
     Ok(0)
 }
 
+fn cmd_backup(a: &Cli, out: &mut Out, dir: &str, no_files: bool, force: bool, check: bool, repair: bool) -> Result<u8> {
+    let s = &a.src;
+    if s.backup.is_some() || s.plain.is_some() {
+        return fail("backup copies a Viber profile; it does not take --backup or --plain");
+    }
+    let dir = abspath(paths::expand_user(dir));
+    let outcome = if check {
+        let _ = repair;
+        return fail("backup --check is not there yet");
+    } else {
+        let prof = s.profile()?;
+        let opts = backup::Options {
+            dir: &dir,
+            no_files,
+            force,
+            account: s.account.as_deref(),
+            key: s.key()?,
+            refresh: s.refresh,
+            cache_dir: paths::cache(),
+        };
+        backup::run(&prof, &opts)?
+    };
+    for r in &outcome.rows {
+        out.row(r, &backup::row_text(r))?;
+    }
+    Ok(u8::from(outcome.failed))
+}
+
 fn cmd_install(out: &mut Out, dir: Option<&str>) -> Result<u8> {
     let bin = setup::bin_dir(dir);
     let got = setup::install(&setup::current_exe()?, &bin)?;
@@ -1116,6 +1218,9 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         Cmd::Events { after, chat, reactions, limit, wait, interval } => {
             let w = watch::Wait { secs: *wait, interval: *interval };
             cmd_events(a, out, after, chat, *reactions, *limit, w)
+        }
+        Cmd::Backup { dir, no_files, force, check, repair } => {
+            cmd_backup(a, out, dir, *no_files, *force, *check, *repair)
         }
         Cmd::Docs { full } => {
             out.line(if *full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end())?;

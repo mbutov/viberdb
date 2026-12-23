@@ -95,6 +95,7 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
+| `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
 | `docs` | the documentation for agents (`llms.txt`, `--full` the whole site) from the binary, without network |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 

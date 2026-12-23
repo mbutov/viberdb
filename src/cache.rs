@@ -628,6 +628,32 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     persist(part.into_temp_path(), out)
 }
 
+/// The fingerprint of the cache of an account, taken under its lock (no sync changes it meanwhile).
+pub fn fingerprint(cache: &Cache) -> Result<String> {
+    let _lock = lock_account(cache)?;
+    fingerprint_file(&cache.db)
+}
+
+/// The fingerprint of a page copy of viber.db (the cache or a copy of it): SHA-256 over the page size,
+/// the number of pages and the nonce of every page. A nonce is new with every write of a page, so equal
+/// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read.
+pub fn fingerprint_file(path: &Path) -> Result<String> {
+    use sha2::{Digest, Sha256};
+    let file = File::open(path).at(path)?;
+    let mut head = [0u8; 100];
+    live::read_at(&file, &mut head, 0).at(path)?;
+    let layout =
+        Layout::from_header(&head).map_err(|e| crate::error::Error::Msg(format!("{}: {e}", path.display())))?;
+    let pages = u32::try_from(file.metadata().at(path)?.len() / layout.page_size as u64).unwrap_or(u32::MAX);
+    let mut h = Sha256::new();
+    h.update((layout.page_size as u64).to_le_bytes());
+    h.update(pages.to_le_bytes());
+    for nonce in live::read_nonces(&file, layout, pages).at(path)? {
+        h.update(nonce);
+    }
+    Ok(crate::keys::hex(&h.finalize()))
+}
+
 /// `.viberdb-*.part` files in `dir` older than OLD_PART: copies of `decrypt -o` that were killed.
 fn remove_old_parts(dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else { return };
@@ -651,7 +677,7 @@ fn lock_account(cache: &Cache) -> Result<File> {
 
 /// Renames the finished file over `target`. On Windows a file cannot be replaced while another viberdb has
 /// it open: wait for it a while.
-fn persist(mut part: tempfile::TempPath, target: &Path) -> Result<()> {
+pub fn persist(mut part: tempfile::TempPath, target: &Path) -> Result<()> {
     for _ in 0..100 {
         match part.persist(target) {
             Ok(()) => return Ok(()),
@@ -1094,6 +1120,22 @@ mod tests {
         m.state = State::of(&f.live);
         m.save(&f.cache).unwrap();
         assert_eq!(f.sync().attempts, 0, "trusted: nothing read");
+    }
+
+    #[test]
+    fn the_fingerprint_follows_the_pages() {
+        let mut f = fixture(4096);
+        f.sync();
+        let first = fingerprint(&f.cache).unwrap();
+        let copy = f.cache.dir.join("copy.db");
+        copy_to(&f.cache, &copy).unwrap();
+        assert_eq!(fingerprint_file(&copy).unwrap(), first, "a copy has the pages of the cache");
+        f.viber_checkpoints();
+        f.sync();
+        assert_eq!(fingerprint(&f.cache).unwrap(), first, "other files, the same pages");
+        f.viber_writes(&["UPDATE t SET v = 'x' WHERE id = 3"]);
+        f.sync();
+        assert_ne!(fingerprint(&f.cache).unwrap(), first);
     }
 
     #[cfg(unix)]

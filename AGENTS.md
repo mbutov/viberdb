@@ -63,6 +63,8 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   is an SQLite database, or with `--force`); later
   `--plain FILE` reads such a copy without a profile (`--account PHONE`
   names the owner, default contact 1).
+* `backup DIR [--no-files] [--force]`, `backup --check [--repair] DIR` - the
+  backup copy (spec `specs/002-backup`); `--backup DIR` reads it.
 * `docs [--full]` - `llms.txt` (or `llms-full.txt`) from the binary.
 * `install [--dir DIR]`, `upgrade [--version TAG] [--force]`,
   `uninstall [--dir DIR] [--keep-cache]` - the binary itself; do not run

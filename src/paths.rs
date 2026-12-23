@@ -90,6 +90,20 @@ pub fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(s)
 }
 
+/// The extension of a file name with its dot: only letters and digits (at most 10), so that a name the
+/// sender chose cannot add directories to a copy; "" otherwise. Both / and \\ separate directories, and
+/// leading dots of the name (hidden files) do not count.
+pub fn extension(p: &str) -> &str {
+    let base = p.rsplit(['/', '\\']).next().unwrap_or(p);
+    let stripped = base.trim_start_matches('.');
+    let ext = match stripped.rfind('.') {
+        Some(i) => &stripped[i..],
+        None => return "",
+    };
+    let body = &ext[1..];
+    if !body.is_empty() && body.len() <= 10 && body.chars().all(|c| c.is_ascii_alphanumeric()) { ext } else { "" }
+}
+
 pub fn show(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
