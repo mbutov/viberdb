@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Поиск по чатам и контактам
+# Specification Quality Checklist: Search in chats and contacts
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -8,12 +8,12 @@
 
 - [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - имена команд, параметров и полей записей приведены сознательно: это интерфейс программы для людей и агентов (конституция, принцип V)
+- [ ] Written for non-technical stakeholders - the names of commands, options and record fields are given on purpose: they are the interface of the program for people and agents (constitution, principle V)
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are settled, see Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,8 @@
 
 ## Notes
 
-- Решения (Clarifications): `--forms` и `--fuzzy`; номера людей не из адресной книги - только с `--phones` (FR-019); параметры контекста; общее соглашение `--from`, `--by`, `--summary`, `--limit` и имена полей сводок; поля `forwarded`, `edit_of`, `match` (FR-020 - FR-022); удалённые в Viber находятся в копии по тексту, `--deleted` (FR-023); спецификация описывает новое поведение без оговорок о совместимости, изменения записываются в `changes.md` той минорной версии, в которой выходят.
-- Правила сравнения номеров (последние 9 цифр) и синтаксис регулярных выражений без обратных ссылок выбраны в Assumptions.
-- Поиск чата по участнику пересекается со спецификацией 008: здесь нечёткий поиск по имени, там - точный список общих групп.
-- Признак пересылки найден на живых профилях 2026-12-23 (`Info.generalFwdInfo` и флаги, Assumptions; FR-020). Проверить: SC-002 и SC-003 - на базе 100 МБ.
+- Decisions (Clarifications): `--forms` and `--fuzzy`; phones of people outside the address book only with `--phones` (FR-019); the options of the context; the common convention of `--from`, `--by`, `--summary`, `--limit` and the names of the fields of summaries; the fields `forwarded`, `edit_of`, `match` (FR-020 - FR-022); messages deleted in Viber are found in a copy by text, `--deleted` (FR-023); the spec describes the new behaviour without notes on compatibility, changes go to `changes.md` of the minor version they come out in.
+- The rules of comparing phones (the last 9 digits) and the syntax of regular expressions without backreferences are chosen in the Assumptions.
+- The search of a chat by a member overlaps with spec 008: here a fuzzy search by name, there the exact list of common groups.
+- The mark of a forward was found on live profiles 2026-12-23 (`Info.generalFwdInfo` and the flags, Assumptions; FR-020). To check: SC-002 and SC-003 on a 100 MB database.
+- The plan (2026-12-23) added decisions of the agent for the owner to review (Clarifications, Session 2026-12-23).
