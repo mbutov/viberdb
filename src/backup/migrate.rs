@@ -210,8 +210,11 @@ fn complete(con: &Connection) -> Result<()> {
 }
 
 /// Translates the main database of `con` from schema 69 into schema 83 in one transaction. Views and
-/// triggers go first: they name the tables that are replaced.
+/// triggers go first: they name the tables that are replaced. Foreign keys are off, as Viber has them:
+/// the bundled SQLite turns them on, and with them dropping Events would fail on the transfers that
+/// refer to it (or delete the metadata that cascades).
 pub fn to_83(con: &Connection) -> Result<()> {
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
     let objects: Vec<(String, String)> = {
         let mut st = con.prepare("select type, name from main.sqlite_master where type in ('view', 'trigger')")?;
         st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
@@ -257,11 +260,14 @@ pub mod tests {
             ThumbnailPath TEXT, Duration INTEGER, PGMessageId INTEGER, PGIsLiked INTEGER, PGLikeCount INTEGER,
             Info TEXT, AppId INTEGER, FollowersLikeCount INTEGER, AdminsReactions TEXT, MembersReactions TEXT,
             PrevReaction INTEGER, SelfReaction TEXT, PrevSelfReaction TEXT);
-        CREATE TABLE Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Status INTEGER, Duration INTEGER);
-        CREATE TABLE LikeRelation(LikeEventID INTEGER, MessageToken INTEGER);
-        CREATE TABLE EventsMetaData(EventID INTEGER, Type INTEGER, Value TEXT);
-        CREATE TABLE Reminders(EventID INTEGER);
-        CREATE TABLE DownloadFile(EventID INTEGER, Path TEXT);
+        CREATE TABLE Calls(EventID INTEGER PRIMARY KEY REFERENCES Events (EventID), Type INTEGER, Status INTEGER,
+            Duration INTEGER);
+        CREATE TABLE LikeRelation(LikeEventID INTEGER REFERENCES Events (EventID) ON DELETE CASCADE,
+            MessageToken INTEGER);
+        CREATE TABLE EventsMetaData(EventID INTEGER REFERENCES Events (EventID) ON DELETE CASCADE, Type INTEGER,
+            Value TEXT);
+        CREATE TABLE Reminders(EventID INTEGER REFERENCES Events (EventID));
+        CREATE TABLE DownloadFile(EventID INTEGER REFERENCES Events (EventID), Path TEXT);
         CREATE TABLE UploadFile(EventID INTEGER, Path TEXT);
         CREATE TABLE Versions(VersionNumber TEXT, TimeStamp INTEGER);
         CREATE TABLE Settings(Title TEXT, Value TEXT);
@@ -279,7 +285,7 @@ pub mod tests {
             (7, 1765000360000, 0, 1, 10, 2, 107), (8, 1765000420000, 0, 3, 10, 2, 5000000001),
             (9, 1765000480000, 0, 3, 10, 2, 5000000002), (10, 1765000490000, 1, 3, 10, 1, 33),
             (11, 1765000500000, 0, 3, NULL, 2, 5000000003), (12, 1765000510000, 0, 5, 10, 2, 112),
-            (13, NULL, 0, 0, 10, 2, 113);
+            (13, NULL, 0, 0, 10, 2, 113), (14, 1765000520000, 0, 0, 10, 2, 114);
         INSERT INTO Messages(EventID, Type, Status, Body, Subject, StickerID, PttID, Info, PGIsLiked, SelfReaction)
         VALUES
             (1, 1, 2, 'hi', NULL, NULL, NULL, NULL, NULL, NULL),
@@ -292,11 +298,12 @@ pub mod tests {
             (10, NULL, 128, '101', NULL, NULL, NULL, NULL, 7, 'e'),
             (11, NULL, 2, '101', NULL, NULL, NULL, NULL, 1, NULL),
             (12, 1, 2, 'other kind', NULL, NULL, NULL, NULL, NULL, NULL),
-            (13, 1, 2, 'no time', NULL, NULL, NULL, NULL, NULL, NULL);
+            (13, 1, 2, 'no time', NULL, NULL, NULL, NULL, NULL, NULL),
+            (14, 2, 2, '', NULL, NULL, NULL, NULL, NULL, NULL);
         INSERT INTO Calls VALUES (6, 0, 6, 15);
         INSERT INTO LikeRelation VALUES (8, 101), (9, 101), (10, 101), (11, 101);
-        INSERT INTO DownloadFile VALUES (1, 'text has no transfer'), (2, 'sticker has none either');
-        INSERT INTO EventsMetaData VALUES (12, 1, 'x');";
+        INSERT INTO DownloadFile VALUES (1, 'text has no transfer'), (2, 'sticker has none either'), (14, 'photo');
+        INSERT INTO EventsMetaData VALUES (12, 1, 'x'), (14, 2, 'y');";
 
     #[test]
     fn schema_69_becomes_83() {
@@ -318,7 +325,7 @@ pub mod tests {
         assert_eq!(crate::backup::history::schema_version(&con, "main"), Some(83));
         assert_eq!(
             texts("select EventID || ':' || MessageType from Events order by EventID"),
-            ["1:1", "2:4", "3:6", "4:1", "5:8", "6:80", "7:80"]
+            ["1:1", "2:4", "3:6", "4:1", "5:8", "6:80", "7:80", "14:2"]
         );
         assert_eq!(
             texts("select Body from Events where EventID in (2, 3, 4) order by EventID"),
@@ -335,8 +342,9 @@ pub mod tests {
             ),
             ["1:e:132:0", "2:2:2:5000000002"]
         );
-        assert_eq!(one("select count(*) from DownloadFile"), 0);
-        assert_eq!(one("select count(*) from EventsMetaData"), 0);
+        // Viber's tables declare foreign keys; the transfer and metadata of the photo stay
+        assert_eq!(one("select count(*) from DownloadFile"), 1);
+        assert_eq!(one("select count(*) from EventsMetaData"), 1);
         assert!(one("select seq from sqlite_sequence where name = 'Events'") >= 13);
         drop(con);
         let data = Data::open(&db, Some("375000000001")).unwrap();
@@ -346,7 +354,10 @@ pub mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(got, ["text", "sticker", "voice", "text", "formatted", "call", "call", "reaction", "reaction"]);
+        assert_eq!(
+            got,
+            ["text", "sticker", "voice", "text", "formatted", "call", "call", "reaction", "reaction", "photo"]
+        );
     }
 
     #[test]

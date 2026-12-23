@@ -646,6 +646,9 @@ fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
 /// schemas differ, the older side is translated first; the history never goes to an older schema.
 pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Result<Built> {
     let con = Connection::open(work)?;
+    // as Viber: no foreign keys (the bundled SQLite turns them on); rows are carried over in any order,
+    // and a cascade must not delete anything
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
     drop_triggers(&con)?;
     con.execute_batch(TABLES)?;
     let mut new_messages = load_messages(&con, layout(&con, "main")?, "main")?.len() as i64;
