@@ -1,0 +1,345 @@
+//! Golden outputs: the built binary on synthetic histories of every schema (tests/support/history.rs) and on
+//! a synthetic encrypted profile, each reading command in text, tsv and json, compared byte for byte with
+//! tests/golden/<group>/<case>.<format> (stdout, then stderr and the exit code when there are any).
+//! `VIBERDB_BLESS=1 cargo test --test golden` writes the files anew; review their diff.
+//!
+//! Unix only: the local time is UTC through TZ, which Windows does not read. The temporary directory, the
+//! time of a sync and the owner of the profile are replaced by marks.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+#[path = "support/history.rs"]
+mod history;
+#[allow(dead_code, reason = "only the key of a machine id")]
+#[path = "../src/keys.rs"]
+mod keys;
+#[path = "support/sample.rs"]
+mod sample;
+
+use history::Schema;
+
+const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
+const FORMATS: [&str; 3] = ["text", "tsv", "json"];
+const ALL: &[&str] = &FORMATS;
+
+/// Synthetic data is of 2025; a time from 2026 on is when the test ran.
+const NOW_FROM: &str = "2026-01-01";
+const NOW_MS_FROM: i64 = 1767225600000;
+
+/// The outputs of one group, checked against (or, with VIBERDB_BLESS=1, written into) tests/golden/<group>.
+struct Golden {
+    dir: PathBuf,
+    tmp: Vec<String>,
+    bless: bool,
+    failed: Vec<String>,
+}
+
+impl Golden {
+    fn new(group: &str, tmp: &Path) -> Golden {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("golden").join(group);
+        let mut tmps = vec![tmp.to_string_lossy().into_owned()];
+        if let Ok(c) = tmp.canonicalize() {
+            tmps.insert(0, c.to_string_lossy().into_owned());
+        }
+        let bless = std::env::var_os("VIBERDB_BLESS").is_some_and(|v| v == "1");
+        Golden { dir, tmp: tmps, bless, failed: Vec::new() }
+    }
+
+    fn check(&mut self, name: &str, got: &str) {
+        let got = self.normalize(got);
+        let path = self.dir.join(name);
+        if self.bless {
+            fs::create_dir_all(&self.dir).unwrap();
+            if fs::read_to_string(&path).ok().as_deref() != Some(got.as_str()) {
+                fs::write(&path, &got).unwrap();
+            }
+            return;
+        }
+        let want = fs::read_to_string(&path).unwrap_or_default();
+        if want != got {
+            let line = want
+                .lines()
+                .zip(got.lines())
+                .position(|(a, b)| a != b)
+                .unwrap_or(want.lines().count().min(got.lines().count()));
+            self.failed.push(format!(
+                "{}: differs at line {}:\n  want: {:?}\n  got:  {:?}",
+                path.display(),
+                line + 1,
+                want.lines().nth(line).unwrap_or("<end>"),
+                got.lines().nth(line).unwrap_or("<end>")
+            ));
+        }
+    }
+
+    fn normalize(&self, s: &str) -> String {
+        let mut s = s.to_string();
+        for t in &self.tmp {
+            s = s.replace(t.as_str(), "<TMP>");
+        }
+        s = s.replace(env!("CARGO_PKG_VERSION"), "<VERSION>");
+        for key in ["owner", "machine"] {
+            s = mask_field(&s, key);
+        }
+        now_marks(&s)
+    }
+
+    fn finish(self) {
+        assert!(
+            self.failed.is_empty(),
+            "golden outputs differ (VIBERDB_BLESS=1 cargo test --test golden writes them anew):\n{}",
+            self.failed.join("\n")
+        );
+    }
+}
+
+/// The value of a field that depends on the machine (the OS user, the host name) -> <KEY>, in the text of
+/// `info` ("owner       : x") and in JSON ("owner":"x", "owner": "x").
+fn mask_field(s: &str, key: &str) -> String {
+    let mark = format!("<{}>", key.to_uppercase());
+    let text = format!("{key:12}: ");
+    let mut out: Vec<String> = Vec::new();
+    for line in s.split_inclusive('\n') {
+        if let Some(rest) = line.strip_prefix(&text) {
+            out.push(format!("{text}{mark}{}", if rest.ends_with('\n') { "\n" } else { "" }));
+            continue;
+        }
+        let mut l = line.to_string();
+        for head in [format!("\"{key}\":\""), format!("\"{key}\": \"")] {
+            if let Some(at) = l.find(&head) {
+                let start = at + head.len();
+                if let Some(len) = l[start..].find('"') {
+                    l.replace_range(start..start + len, &mark);
+                }
+            }
+        }
+        out.push(l);
+    }
+    out.concat()
+}
+
+/// Times of the run ("YYYY-MM-DD HH:MM:SS" or with a T, from NOW_FROM on) -> <NOW>; epoch ms of the run ->
+/// <NOW_MS>.
+fn now_marks(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < b.len() {
+        if let Some(n) = time_at(s, i) {
+            out.push_str("<NOW>");
+            i += n;
+            continue;
+        }
+        let digits = b[i..].iter().take_while(|c| c.is_ascii_digit()).count();
+        let boundary = i == 0 || !b[i - 1].is_ascii_digit();
+        if boundary && digits == 13 && s[i..i + 13].parse::<i64>().is_ok_and(|ms| ms >= NOW_MS_FROM) {
+            out.push_str("<NOW_MS>");
+            i += 13;
+            continue;
+        }
+        let ch = s[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// The length of a time of the run at byte `i`: date, ' ' or 'T', time, an optional fraction and offset.
+fn time_at(s: &str, i: usize) -> Option<usize> {
+    let b = s.as_bytes();
+    let shape = "dddd-dd-dd_dd:dd:dd";
+    if b.len() < i + shape.len() || !s.is_char_boundary(i + 10) {
+        return None;
+    }
+    for (k, c) in shape.bytes().enumerate() {
+        let x = b[i + k];
+        let ok = match c {
+            b'd' => x.is_ascii_digit(),
+            b'_' => x == b' ' || x == b'T',
+            _ => x == c,
+        };
+        if !ok {
+            return None;
+        }
+    }
+    if &s[i..i + 10] < NOW_FROM {
+        return None;
+    }
+    let mut n = shape.len();
+    let rest = |n: usize| b.get(i + n).copied();
+    if rest(n) == Some(b'.') {
+        n += 1;
+        while rest(n).is_some_and(|c| c.is_ascii_digit()) {
+            n += 1;
+        }
+    }
+    if rest(n) == Some(b'Z') {
+        n += 1;
+    } else if matches!(rest(n), Some(b'+' | b'-')) && b.len() >= i + n + 6 && b[i + n + 3] == b':' {
+        n += 6;
+    }
+    Some(n)
+}
+
+/// stdout, then stderr and the exit code when there are any.
+fn output(cmd: &mut Command) -> String {
+    let r = cmd.output().unwrap();
+    let mut s = String::from_utf8(r.stdout).unwrap();
+    let err = String::from_utf8(r.stderr).unwrap();
+    if !err.is_empty() {
+        s += "--- stderr\n";
+        s += &err;
+    }
+    let rc = r.status.code().unwrap_or(-1);
+    if rc != 0 {
+        s += &format!("--- exit {rc}\n");
+    }
+    s
+}
+
+/// viberdb with the local time UTC, HOME and the cache in the temporary directory.
+fn viberdb(tmp: &Path, args: &[&str]) -> Command {
+    let mut c = Command::new(BIN);
+    c.args(args)
+        .env("TZ", "UTC")
+        .env("HOME", tmp)
+        .env("XDG_CACHE_HOME", tmp.join("cache"))
+        .env("XDG_CONFIG_HOME", tmp.join("config"))
+        .env("XDG_BIN_HOME", tmp.join("bin"))
+        .env_remove("VIBERDB_MAX_AGE");
+    c
+}
+
+/// A case: its name, the formats it runs in, the arguments after the global ones.
+type Case<'a> = (&'a str, &'a [&'a str], Vec<&'a str>);
+
+fn run_cases(g: &mut Golden, tmp: &Path, global: &[&str], cases: &[Case<'_>]) {
+    for (name, formats, args) in cases {
+        for f in *formats {
+            let all = [global, &["--format", f], args.as_slice()].concat();
+            g.check(&format!("{name}.{f}"), &output(&mut viberdb(tmp, &all)));
+        }
+    }
+}
+
+/// The reading commands on a plain copy of each schema.
+#[test]
+fn plain_copy_of_each_schema() {
+    for schema in Schema::ALL {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("plain.db");
+        history::write(&db, schema);
+        let mut g = Golden::new(&format!("plain-{}", schema.number()), d.path());
+        let cases: Vec<Case<'_>> = vec![
+            ("info", ALL, vec!["info"]),
+            ("chats", ALL, vec!["chats"]),
+            ("chats-all", ALL, vec!["chats", "--all"]),
+            ("chats-grep", ALL, vec!["chats", "--all", "--kind", "direct", "--grep", "+375 00 000-00-03"]),
+            ("chats-limit", ALL, vec!["chats", "--kind", "group", "--limit", "1"]),
+            ("contacts", ALL, vec!["contacts"]),
+            ("contacts-grep", ALL, vec!["contacts", "--grep", "карл"]),
+            ("messages", ALL, vec!["messages", "Alice", "--reactions"]),
+            ("messages-group", ALL, vec!["messages", "Family", "--reactions"]),
+            ("messages-last", ALL, vec!["messages", "30", "--last", "2"]),
+            (
+                "messages-time",
+                ALL,
+                vec!["messages", "70", "--since", "2025-12-06 06:07", "--until", "2025-12-06 06:09"],
+            ),
+            ("messages-files", ALL, vec!["messages", "70", "--files"]),
+            ("search", ALL, vec!["search", "ПРИВЕТ"]),
+            ("search-info", ALL, vec!["search", "example", "--limit", "5"]),
+            ("search-meta", ALL, vec!["search", "fileinfo", "--meta", "--chat", "Alice"]),
+            ("events", ALL, vec!["events", "--after", "0.0.0", "--reactions"]),
+            ("events-chat", ALL, vec!["events", "--after", "5.0.0", "--chat", "Family", "--limit", "2", "--reactions"]),
+            ("events-end", ALL, vec!["events"]),
+            ("sql", ALL, vec!["sql", "select ChatID, Name, Flags from ChatInfo order by ChatID"]),
+            ("errors", &["text"], vec!["messages", "fam"]),
+            ("errors-none", &["text"], vec!["messages", "nobody"]),
+            ("errors-attachments", &["text"], vec!["attachments", "10"]),
+            ("errors-watch", &["text"], vec!["watch"]),
+            ("errors-sql", &["text"], vec!["sql", "delete from Events"]),
+            ("errors-time", &["text"], vec!["messages", "10", "--since", "06.12.2025"]),
+            ("errors-cursor", &["text"], vec!["events", "--after", "1.2"]),
+        ];
+        let plain = db.to_str().unwrap().to_string();
+        run_cases(&mut g, d.path(), &["--plain", &plain], &cases);
+        g.finish();
+    }
+}
+
+const PHONE: &str = "375000000001";
+const MACHINE_ID: &str = "0123456789abcdef0123456789abcdef";
+const TIMESTAMP: &str = "1700000000";
+
+/// A profile with config.db, the encrypted history of `schema`, the machine id of its machine, a downloaded
+/// photo, the report under another name (found by md5) and the thumbnail of the clip.
+fn profile(dir: &Path, schema: Schema) -> PathBuf {
+    let profile = dir.join("ViberPC");
+    let account = profile.join(PHONE);
+    fs::create_dir_all(account.join("Thumbnails")).unwrap();
+    rusqlite::Connection::open(profile.join("config.db"))
+        .unwrap()
+        .execute_batch(&format!(
+            "create table Accounts(ID TEXT, NickName TEXT, TimeStamp INT, IsDefault INT);
+             insert into Accounts values ('{PHONE}', 'Me', {TIMESTAMP}, 1);"
+        ))
+        .unwrap();
+    fs::write(profile.join("machine-id"), format!("{MACHINE_ID}\n")).unwrap();
+    let downloads = profile.join("ViberDownloads");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(downloads.join("photo.jpg"), "photo").unwrap();
+    fs::write(downloads.join("renamed.pdf"), "report!").unwrap();
+    fs::write(account.join("Thumbnails").join("thumb-22.jpg"), "thumb").unwrap();
+    let plain = dir.join("source.db");
+    sample::plain_db(&plain, 4096, &history::sql(schema));
+    let key = sample::key_of_hexkey(&keys::machine_id_key(MACHINE_ID, TIMESTAMP));
+    sample::write_live(&account, &sample::encrypt_db_with(&key, &fs::read(&plain).unwrap()), None);
+    profile
+}
+
+/// A profile of each schema: the cache, the files of messages, a backup copy and the commands that read it.
+#[cfg(target_os = "linux")]
+#[test]
+fn profile_and_backup_of_each_schema() {
+    for schema in [Schema::S69, Schema::S83] {
+        let d = tempfile::tempdir().unwrap();
+        let prof = profile(d.path(), schema);
+        let backup = d.path().join("backup");
+        fs::create_dir(&backup).unwrap();
+        let mut g = Golden::new(&format!("profile-{}", schema.number()), d.path());
+        let (p, b) = (prof.to_str().unwrap().to_string(), backup.to_str().unwrap().to_string());
+        let out = d.path().join("out");
+        let copy_to = out.to_str().unwrap().to_string();
+        let cases: Vec<Case<'_>> = vec![
+            ("info", ALL, vec!["info"]),
+            ("chats", ALL, vec!["chats"]),
+            ("messages-files", ALL, vec!["messages", "Alice", "--files"]),
+            ("attachments", ALL, vec!["attachments", "Alice"]),
+            ("attachments-missing", ALL, vec!["attachments", "Карл", "--missing"]),
+            ("attachments-copy", ALL, vec!["attachments", "Alice", "--copy-to", &copy_to]),
+            ("decrypt", &["text"], vec!["decrypt"]),
+            ("events-end", &["json"], vec!["events"]),
+            ("backup", &["json"], vec!["backup", &b]),
+            ("backup-again", &["text", "tsv"], vec!["backup", &b]),
+            ("backup-check", ALL, vec!["backup", "--check", &b]),
+        ];
+        run_cases(&mut g, d.path(), &["--profile", &p], &cases);
+        let on_copy: Vec<Case<'_>> = vec![
+            ("copy-info", ALL, vec!["info"]),
+            ("copy-chats", ALL, vec!["chats", "--all"]),
+            ("copy-messages", ALL, vec!["messages", "Alice", "--files", "--reactions"]),
+            ("copy-search", ALL, vec!["search", "e"]),
+            ("copy-attachments", ALL, vec!["attachments", "Alice"]),
+            ("copy-sql", ALL, vec!["sql", "select count(*) n from Events"]),
+            ("copy-errors-watch", &["text"], vec!["watch"]),
+            ("copy-errors-events", &["text"], vec!["events"]),
+            ("copy-errors-decrypt", &["text"], vec!["decrypt"]),
+        ];
+        run_cases(&mut g, d.path(), &["--profile", "/nonexistent", "--backup", &b], &on_copy);
+        g.finish();
+    }
+}

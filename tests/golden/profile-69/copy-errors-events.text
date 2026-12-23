@@ -1,0 +1,3 @@
+--- stderr
+viberdb: events works with a Viber profile, not with a backup copy (--backup)
+--- exit 1

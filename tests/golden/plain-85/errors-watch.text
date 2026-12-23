@@ -1,0 +1,3 @@
+--- stderr
+viberdb: watch follows a Viber profile; a plain copy does not change (events --after reads it)
+--- exit 1

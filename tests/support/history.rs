@@ -1,0 +1,287 @@
+//! Synthetic Viber histories for the tests: the same contacts, chats, messages, edits and reactions in the
+//! tables of each schema docs/en/schema.md describes - 69 (Viber 27.x: Events + Messages, reactions as
+//! Events.Type 3) and 83, 85 (Viber 29.x: message fields in Events, reactions in Reactions).
+//!
+//! A new schema starts here (constitution VI): its tables, then the golden outputs of tests/golden.rs.
+#![allow(dead_code, reason = "each test crate uses a part")]
+
+use std::fmt::Write as _;
+
+/// A schema of the account database (the last row of `Versions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Schema {
+    S69,
+    S83,
+    S85,
+}
+
+impl Schema {
+    pub const ALL: [Schema; 3] = [Schema::S69, Schema::S83, Schema::S85];
+
+    pub fn number(self) -> i64 {
+        match self {
+            Schema::S69 => 69,
+            Schema::S83 => 83,
+            Schema::S85 => 85,
+        }
+    }
+
+    /// The Viber that wrote the database last (`Settings.ViberVersion`).
+    pub fn viber_version(self) -> &'static str {
+        match self {
+            Schema::S69 => "27.3.0.2",
+            Schema::S83 => "29.7.0.15",
+            Schema::S85 => "29.9.2.0",
+        }
+    }
+
+    /// Viber 27.x: Events + Messages, reactions are events.
+    pub fn is_27(self) -> bool {
+        self == Schema::S69
+    }
+}
+
+/// The time of the first message, epoch ms (2025-12-06 05:46:40 UTC); one message a minute.
+pub const T0: i64 = 1765000000000;
+
+/// The owner's phone: contact 1.
+pub const OWNER: &str = "+375000000001";
+
+/// The md5 of the bytes "photo", as Viber keeps it in fileInfo.FileHash (base64).
+pub const PHOTO_HASH: &str = "WuDByKUmC8e2ZI9vvRFcNQ==";
+/// The md5 of the bytes "report!", as fileInfo.FileHash.
+pub const REPORT_HASH: &str = "c0UmVJqlRW0HETnWHpC5wA==";
+
+/// Contacts: id, Name, ClientName, Number. 3 has only a client name, 4 only a phone, 5 a name with the
+/// Unicode isolation marks Viber puts around some names.
+const CONTACTS: &str = "(1, 'Me', '', '+375000000001'), (2, 'Alice', '', '+375000000002'),
+    (3, '', 'Bobby', '+375000000003'), (4, '', '', '+375000000004'),
+    (5, char(8296) || 'Карл' || char(8297), '', '+375000000005')";
+
+/// Chats: id, Name, Flags (bit 4: group). 10 Alice, 20 a group, 30 the contact without a name, 40 a group
+/// without messages, 50 Bobby without messages, 60 a group without a name where one other member is left,
+/// 70 Карл.
+const CHATS: &str = "(10, '', 0), (20, 'Family', 4), (30, '', 0), (40, 'Family trip', 4), (50, '', 0),
+    (60, '', 4), (70, '', 0)";
+
+const MEMBERS: &str = "(10, 1), (10, 2), (20, 1), (20, 2), (20, 3), (30, 1), (30, 4), (40, 1), (40, 2), (50, 1),
+    (50, 3), (60, 1), (60, 3), (70, 1), (70, 5)";
+
+/// A message: EventID, minute after T0, direction (1 outgoing), chat, author, token, type code (None:
+/// no type), Body, Info, PayloadPath, ThumbnailPath.
+pub struct Row {
+    pub id: i64,
+    pub minute: i64,
+    pub outgoing: bool,
+    pub chat: i64,
+    pub contact: i64,
+    pub token: i64,
+    pub code: Option<i64>,
+    pub body: &'static str,
+    pub info: &'static str,
+    pub payload: &'static str,
+    pub thumbnail: &'static str,
+}
+
+const fn row(id: i64, chat: i64, contact: i64, code: i64, body: &'static str, info: &'static str) -> Row {
+    Row {
+        id,
+        minute: id,
+        outgoing: contact == 1,
+        chat,
+        contact,
+        token: 1000 + id,
+        code: Some(code),
+        body,
+        info,
+        payload: "",
+        thumbnail: "",
+    }
+}
+
+/// Every message code of docs/en/schema.md, replies, edits (one of a message in the history, one of a
+/// message that is not), files found by name, by md5, by thumbnail only, and missing.
+pub fn messages() -> Vec<Row> {
+    vec![
+        row(1, 10, 2, 1, "Привет", ""),
+        row(2, 10, 1, 1, "hello\nsecond line", r#"{"quote": {"token": 1001, "text": "Привет"}}"#),
+        row(3, 10, 2, 10, "", r#"{"Name": "Bob", "PhoneNumber": "+375000000003"}"#),
+        row(4, 10, 2, 9, "", r#"{"URL": "https://example.org/a", "Title": "Example page", "Text": "a preview"}"#),
+        Row {
+            payload: "/elsewhere/photo.jpg",
+            thumbnail: "/elsewhere/thumb-5.jpg",
+            ..row(
+                5,
+                10,
+                2,
+                2,
+                "look",
+                r#"{"fileInfo": {"FileName": "photo.jpg", "FileSize": 5, "FileHash": "WuDByKUmC8e2ZI9vvRFcNQ=="}}"#,
+            )
+        },
+        Row {
+            payload: "/elsewhere/report.pdf",
+            ..row(
+                6,
+                10,
+                2,
+                11,
+                "",
+                r#"{"fileInfo": {"FileName": "report.pdf", "FileSize": "7", "FileHash": "c0UmVJqlRW0HETnWHpC5wA=="}}"#,
+            )
+        },
+        row(7, 10, 2, 66, "gone", ""),
+        row(8, 10, 2, 99, "", ""),
+        Row { code: None, ..row(9, 10, 2, 0, "no type", "") },
+        row(10, 20, 3, 1, "tab\there, \"quoted\"", ""),
+        row(11, 20, 1, 4, "", ""),
+        row(12, 30, 4, 1, "yo", ""),
+        // an edit of message 2: the original already has the new text, so the edit is left out
+        row(13, 10, 1, 1, "hello!\nsecond line", r#"{"edit": {"token": 1002}}"#),
+        // an edit of a message that is not in the history: kept, it is all there is
+        row(14, 30, 4, 1, "yo!", r#"{"edit": {"token": 999}}"#),
+        row(15, 30, 4, 72, "", ""),
+        row(16, 20, 2, 77, "", ""),
+        row(17, 10, 2, 80, "", r#"{"desktop_info": {"call_type": 1, "call_status": 2}}"#),
+        row(18, 10, 1, 6, "ptt-1", r#"{"audio_ptt": {"duration": 3}}"#),
+        row(19, 20, 1, 15, "", r#"{"pin": {"text": "Pinned plan", "action": "pin"}}"#),
+        row(20, 70, 5, 8, "*bold* text", r#"{"fmtMsgContent": []}"#),
+        row(21, 70, 1, 5, "", r#"{"Latitude": 53.9, "Longitude": 27.56}"#),
+        Row {
+            thumbnail: "/elsewhere/thumb-22.jpg",
+            ..row(22, 70, 5, 3, "", r#"{"fileInfo": {"FileName": "clip.mp4"}}"#)
+        },
+        Row {
+            payload: "/elsewhere/lost.zip",
+            ..row(23, 70, 5, 11, "", r#"{"fileInfo": {"FileName": "lost.zip", "FileSize": 9}}"#)
+        },
+    ]
+}
+
+/// Reactions: id, minute, chat, author, token, token of the liked message.
+pub const REACTIONS: [(i64, i64, i64, i64, i64, i64); 2] = [(51, 30, 10, 2, 2051, 1002), (52, 31, 20, 1, 2052, 1010)];
+
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "''"))
+}
+
+fn code(c: Option<i64>) -> String {
+    c.map_or_else(|| "null".to_string(), |c| c.to_string())
+}
+
+fn info(s: &str) -> String {
+    if s.is_empty() { "null".to_string() } else { quote(s) }
+}
+
+/// The SQL that creates the history in the tables of `schema`.
+pub fn sql(schema: Schema) -> String {
+    let mut s = format!(
+        "create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+         create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Flags INTEGER);
+         create table ChatRelation(ChatID INTEGER, ContactID INTEGER);
+         create table Versions(VersionNumber TEXT, TimeStamp INT);
+         create table Settings(Title TEXT, Value TEXT);
+         insert into Contact(ContactID, Name, ClientName, Number) values {CONTACTS};
+         update Contact set MID = 'mid-' || ContactID;
+         insert into ChatInfo values {CHATS};
+         insert into ChatRelation values {MEMBERS};
+         insert into Settings values ('ViberVersion', '{}');\n",
+        schema.viber_version()
+    );
+    let versions: &[i64] = match schema {
+        Schema::S69 => &[69],
+        Schema::S83 => &[69, 83],
+        Schema::S85 => &[69, 83, 85],
+    };
+    for (i, v) in versions.iter().enumerate() {
+        let _ = writeln!(s, "insert into Versions values ('{v}.0.0.0', {i});");
+    }
+    if schema.is_27() {
+        tables_27(&mut s)
+    } else {
+        tables_29(&mut s, schema)
+    }
+    s
+}
+
+fn tables_27(s: &mut String) {
+    s.push_str(
+        "create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER, Direction INTEGER,
+                             Type INTEGER, ChatID INTEGER, ContactID INTEGER, Token INTEGER);
+         create table Messages(EventID INTEGER PRIMARY KEY, Type INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT,
+                               ThumbnailPath TEXT);\n",
+    );
+    for m in messages() {
+        let _ = writeln!(
+            s,
+            "insert into Events values ({}, {}, {}, 0, {}, {}, {});
+             insert into Messages values ({}, {}, {}, {}, {}, {});",
+            m.id,
+            T0 + m.minute * 60000,
+            i64::from(m.outgoing),
+            m.chat,
+            m.contact,
+            m.token,
+            m.id,
+            code(m.code),
+            quote(m.body),
+            info(m.info),
+            quote(m.payload),
+            quote(m.thumbnail)
+        );
+    }
+    for (id, minute, chat, contact, token, liked) in REACTIONS {
+        let _ = writeln!(
+            s,
+            "insert into Events values ({id}, {}, {}, 3, {chat}, {contact}, {token});
+             insert into Messages values ({id}, null, '{liked}', null, '', '');",
+            T0 + minute * 60000,
+            i64::from(contact == 1)
+        );
+    }
+}
+
+fn tables_29(s: &mut String, schema: Schema) {
+    // 85 has the tables of 83; the column it adds is not read by viberdb
+    let extra = if schema == Schema::S85 { ", ClientFlag INTEGER DEFAULT 0" } else { "" };
+    let _ = writeln!(
+        s,
+        "create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER NOT NULL,
+                             Direction INTEGER NOT NULL, ChatID INTEGER, ContactID INTEGER, Token INTEGER NOT NULL,
+                             MessageType INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT{extra});
+         create table Reactions(ReactionID INTEGER PRIMARY KEY AUTOINCREMENT, ChatID INTEGER NOT NULL,
+                                MessageToken INTEGER NOT NULL, ContactID INTEGER, ReactionType TEXT NOT NULL,
+                                TimeStamp INTEGER NOT NULL, Token INTEGER NOT NULL DEFAULT 0);"
+    );
+    for m in messages() {
+        let _ = writeln!(
+            s,
+            "insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body, Info,
+                                PayloadPath, ThumbnailPath)
+             values ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {});",
+            m.id,
+            T0 + m.minute * 60000,
+            i64::from(m.outgoing),
+            m.chat,
+            m.contact,
+            m.token,
+            code(m.code),
+            quote(m.body),
+            info(m.info),
+            quote(m.payload),
+            quote(m.thumbnail)
+        );
+    }
+    for (id, minute, chat, contact, token, liked) in REACTIONS {
+        let _ = writeln!(
+            s,
+            "insert into Reactions values ({id}, {chat}, {liked}, {contact}, 'like', {}, {token});",
+            T0 + minute * 60000
+        );
+    }
+}
+
+/// A plain (decrypted) database of `schema` at `path`.
+pub fn write(path: &std::path::Path, schema: Schema) {
+    rusqlite::Connection::open(path).unwrap().execute_batch(&sql(schema)).unwrap();
+}

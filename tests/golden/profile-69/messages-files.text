@@ -1,0 +1,14 @@
+2025-12-06 05:47:40 Alice: Привет
+2025-12-06 05:48:40 me: (reply to: Привет) hello
+    second line
+2025-12-06 05:49:40 Alice: [contact] Bob +375000000003
+2025-12-06 05:50:40 Alice: [link] https://example.org/a
+2025-12-06 05:51:40 Alice: [photo: photo.jpg] look  <<TMP>/ViberPC/ViberDownloads/photo.jpg>
+2025-12-06 05:52:40 Alice: [file: report.pdf]  <<TMP>/ViberPC/ViberDownloads/renamed.pdf>
+2025-12-06 05:53:40 Alice: [deleted]
+2025-12-06 05:54:40 Alice: [type99]
+2025-12-06 05:55:40 Alice: [unknown] no type
+2025-12-06 06:03:40 Alice: [call]
+2025-12-06 06:04:40 me: [voice]
+--- stderr
+# Alice (chat 10, direct)

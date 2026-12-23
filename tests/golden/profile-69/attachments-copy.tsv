@@ -1,0 +1,5 @@
+time	sender	type	file_name	status	path	copied_to	token
+2025-12-06 05:51:40	Alice	photo	photo.jpg	file	<TMP>/ViberPC/ViberDownloads/photo.jpg	<TMP>/out/2025-12/2025-12-06_055140_Alice.jpg	1005
+2025-12-06 05:52:40	Alice	file	report.pdf	file	<TMP>/ViberPC/ViberDownloads/renamed.pdf	<TMP>/out/2025-12/2025-12-06_055240_Alice.pdf	1006
+--- stderr
+files 2, thumbnails only 0, missing 0; copied 0, already there 2

@@ -1,0 +1,11 @@
+{
+  "plain": "<TMP>/plain.db",
+  "decrypted": "<TMP>/plain.db",
+  "schema_version": 83,
+  "schema_described": true,
+  "viber_version": "29.7.0.15",
+  "events": 23,
+  "chats": 7,
+  "contacts": 5,
+  "last_event": "2025-12-06 06:09:40"
+}

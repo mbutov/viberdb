@@ -1,0 +1,4 @@
+time	sender	type	file_name	status	path	copied_to	token
+2025-12-06 06:09:40	Карл	file	lost.zip	missing			1023
+--- stderr
+files 0, thumbnails only 1, missing 1
