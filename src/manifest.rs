@@ -75,6 +75,8 @@ pub struct Kept {
     pub path: String,
     pub size: u64,
     pub md5: String,
+    /// of a profile in an unknown schema: its pages (cache::fingerprint), not to save it twice
+    pub fingerprint: String,
 }
 
 /// A file of the copy: a file or thumbnail of a message, or an avatar.
@@ -122,6 +124,7 @@ impl Kept {
         } else {
             m.insert("schema".into(), self.from.into());
             m.insert("path".into(), self.path.clone().into());
+            m.insert("fingerprint".into(), self.fingerprint.clone().into());
         }
         m.insert("size".into(), self.size.into());
         m.insert("md5".into(), self.md5.clone().into());
@@ -137,6 +140,7 @@ impl Kept {
             path: text(v, if change { "previous" } else { "path" }),
             size: num(v, "size"),
             md5: text(v, "md5"),
+            fingerprint: text(v, "fingerprint"),
         }
     }
 }
@@ -414,6 +418,7 @@ mod tests {
             path: "p".into(),
             size: 1,
             md5: "m".into(),
+            ..Kept::default()
         });
         acc.unsupported.push(Kept {
             time: "t".into(),
@@ -422,6 +427,7 @@ mod tests {
             path: "u".into(),
             size: 2,
             md5: "n".into(),
+            fingerprint: "f".into(),
         });
         acc.files.push(FileEntry {
             path: "375000000001/files/2026-12/x.jpg".into(),

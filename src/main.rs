@@ -14,6 +14,7 @@ mod journal;
 mod keys;
 mod live;
 mod manifest;
+mod migrate;
 mod net;
 mod out;
 mod paths;

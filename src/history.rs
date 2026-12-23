@@ -51,10 +51,31 @@ pub fn viber_version(con: &Connection, schema: &str) -> Option<String> {
 }
 
 /// The schema and the Viber version of a database file.
-#[allow(dead_code)] // schema changes: a later phase
 pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
     let con = db::open_ro(path)?;
     Ok((schema_version(&con, "main"), viber_version(&con, "main")))
+}
+
+/// The schemas of the account database viberdb knows (spec 014 FR-001).
+pub const KNOWN_SCHEMAS: [i64; 3] = [69, 83, 85];
+
+/// Schemas with the same tables: 83 and 85 (research R10); None for a schema viberdb does not know.
+fn family(schema: i64) -> Option<i64> {
+    match schema {
+        69 => Some(69),
+        83 | 85 => Some(83),
+        _ => None,
+    }
+}
+
+/// Every message of the history (Events, schema 83) as translated by viberdb from `schema`, unless it
+/// has an origin already.
+fn mark_translated(con: &Connection, schema: Option<i64>) -> Result<()> {
+    con.execute(
+        "insert or ignore into ViberdbOrigin (EventID, Token, Schema, Profile) select EventID, Token, ?1, 1 from Events",
+        [schema],
+    )?;
+    Ok(())
 }
 
 /// The layout of the history tables: Viber 29.x keeps the message in Events (MessageType), 27.x in
@@ -594,18 +615,74 @@ fn record_member_changes(con: &Connection, old: &Side, new: &Side, map: &Mapping
     Ok(())
 }
 
+/// How the previous history meets the profile when their schemas differ (research R10).
+enum Meeting {
+    /// the same schema, or two of the same tables
+    Same,
+    /// the profile is older: it is translated up to the history
+    ProfileUp,
+    /// the history is older: a copy of it is translated up to the profile
+    HistoryUp,
+}
+
+fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
+    if profile == history {
+        return Ok(Meeting::Same);
+    }
+    match (profile.and_then(family), history.and_then(family)) {
+        (Some(p), Some(h)) if p == h => Ok(Meeting::Same),
+        (Some(p), Some(h)) if p < h => Ok(Meeting::ProfileUp),
+        (Some(_), Some(_)) => Ok(Meeting::HistoryUp),
+        _ => crate::error::fail(format!(
+            "the profile has database schema {} and the backup {}: viberdb cannot bring them together",
+            profile.map_or("unknown".into(), |s| s.to_string()),
+            history.map_or("unknown".into(), |s| s.to_string())
+        )),
+    }
+}
+
 /// Turns `work`, a page copy of the cache of the account `phone`, into the history of the copy, with the
-/// previous history `old` (if any) carried over; `now_ms` is the time deletions are noticed at.
+/// previous history `old` (if any) carried over; `now_ms` is the time deletions are noticed at. When the
+/// schemas differ, the older side is translated first; the history never goes to an older schema.
 pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Result<Built> {
     let con = Connection::open(work)?;
     drop_triggers(&con)?;
     con.execute_batch(TABLES)?;
-    let layout = layout(&con, "main")?;
-    let mut new_messages = load_messages(&con, layout, "main")?.len() as i64;
+    let mut new_messages = load_messages(&con, layout(&con, "main")?, "main")?.len() as i64;
     if let Some(old) = old {
-        con.execute("attach database ?1 as old", [old.to_string_lossy()])?;
+        let profile = schema_version(&con, "main");
+        let history = describe(old)?.0;
+        let how = meeting(profile, history)?;
+        let mut source = old.to_path_buf();
+        if let Meeting::ProfileUp = how {
+            crate::migrate::to_83(&con)?;
+            mark_translated(&con, profile)?;
+        }
+        if let Meeting::HistoryUp = how {
+            // the previous history itself stays as it is (it is kept aside, FR-025)
+            source = work.with_extension("previous.part");
+            std::fs::copy(old, &source).map_err(|e| format!("{}: {e}", source.display()))?;
+            let c = Connection::open(&source)?;
+            c.execute_batch(TABLES)?;
+            crate::migrate::to_83(&c)?;
+            mark_translated(&c, history)?;
+        }
+        con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
-        match merge(&con, phone, now_ms) {
+        let merged = merge(&con, phone, now_ms).and_then(|n| {
+            if let Meeting::ProfileUp = how {
+                keep_indexes(&con)?;
+            }
+            if profile.and_then(family) == history.and_then(family) && profile < history {
+                // the same tables, an older schema: the history keeps the newer one
+                con.execute_batch(
+                    "insert into main.Versions select * from old.Versions
+                      where VersionNumber not in (select VersionNumber from main.Versions)",
+                )?;
+            }
+            Ok(n)
+        });
+        match merged {
             Ok(n) => {
                 new_messages = n;
                 con.execute_batch("commit")?;
@@ -616,7 +693,11 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
             }
         }
         con.execute_batch("detach database old")?;
+        if source != old {
+            let _ = std::fs::remove_file(&source);
+        }
     }
+    let layout = layout(&con, "main")?;
     Ok(Built {
         messages: load_messages(&con, layout, "main")?.len() as i64,
         new_messages,
@@ -624,6 +705,22 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         schema: schema_version(&con, "main"),
         viber_version: viber_version(&con, "main"),
     })
+}
+
+/// The indexes of the previous history on the tables a translation made anew (a profile older than the
+/// copy); one that cannot be made is left out.
+fn keep_indexes(con: &Connection) -> Result<()> {
+    let sql: Vec<String> = {
+        let mut st = con.prepare(
+            "select sql from old.sqlite_master where type = 'index' and sql is not null \
+             and tbl_name in ('Events', 'Reactions')",
+        )?;
+        st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+    };
+    for s in sql {
+        let _ = con.execute_batch(&s);
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -972,6 +1069,32 @@ mod tests {
             let con = Connection::open(&three.history).unwrap();
             assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 2, "{name}");
         });
+    }
+
+    #[test]
+    fn a_profile_older_than_the_copy_is_translated_up() {
+        // the copy is in 83; the profile came back in 69 (an older Viber): the history stays in 83
+        let one = run(false, None, &first());
+        let mut older = first();
+        older.messages.retain(|m| m.5 != 103);
+        older.reactions.clear();
+        let two = run(true, Some(&one.history), &older);
+        assert_eq!((two.built.schema, two.built.messages, two.built.deleted), (Some(83), 9, 1));
+        assert_eq!(texts(&two.history, 10), pairs(&[("hi", ""), ("hello", ""), ("secret", "me")]));
+        let con = Connection::open(&two.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from ViberdbOrigin where Schema = 69").unwrap(), 8, "translated");
+        assert_eq!(count(&con, "select count(*) from sqlite_master where name = 'Messages'").unwrap(), 0);
+    }
+
+    #[test]
+    fn schemas_of_the_same_tables_keep_the_newer() {
+        let one = run(false, None, &first());
+        Connection::open(&one.history).unwrap().execute_batch("insert into Versions values ('85.0.0.0', 2)").unwrap();
+        let two = run(false, Some(&one.history), &first());
+        assert_eq!(two.built.schema, Some(85), "83 after 85: the history stays in 85");
+        assert!(meeting(Some(90), Some(83)).is_err());
+        assert!(meeting(None, Some(83)).is_err());
+        assert!(matches!(meeting(None, None), Ok(Meeting::Same)));
     }
 
     #[test]

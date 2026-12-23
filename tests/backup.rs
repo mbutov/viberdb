@@ -104,6 +104,15 @@ impl Viber {
         self.write_live();
     }
 
+    /// Viber writes its database anew (as after an update of Viber that changed the schema).
+    fn replace(&mut self, history: &str) {
+        fs::remove_file(&self.plain).unwrap();
+        sample::plain_db(&self.plain, 4096, history);
+        self.enc_db = sample::encrypt_db_with(&self.key, &fs::read(&self.plain).unwrap());
+        self.wal = None;
+        self.write_live();
+    }
+
     fn backup_dir(&self) -> PathBuf {
         self.dir.path().join("backup")
     }
@@ -587,5 +596,95 @@ fn every_account_has_its_history_and_one_that_left_stays() {
     let left = m["accounts"].as_array().unwrap().iter().find(|a| a["id"] == OTHER).unwrap();
     assert_eq!((left["in_profile"].as_bool(), left["deleted"].as_i64()), (Some(false), Some(0)));
     assert_eq!(v.on_copy(&["--account", OTHER, "--format", "json", "chats"]), other);
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+/// The history of HISTORY in the schema of Viber 27.x (69): Events with Messages.
+const HISTORY_69: &str = "
+    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT,
+                         DownloadID TEXT);
+    create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER,
+                          IconID TEXT);
+    create table ChatRelation(ChatID INTEGER, ContactID INTEGER, PGRole INTEGER);
+    create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER, Direction INTEGER, Type INTEGER,
+                        ChatID INTEGER, ContactID INTEGER, Token INTEGER);
+    create table Messages(EventID INTEGER PRIMARY KEY, Type INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT,
+                          ThumbnailPath TEXT, StickerID INTEGER);
+    create table Versions(VersionNumber TEXT, TimeStamp INT);
+    create table Settings(Title TEXT, Value TEXT);
+    insert into Versions values ('69.0.0.0', 1);
+    insert into Settings values ('ViberVersion', '27.3.0.2');
+    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me', null),
+                               (2, 'Alice', '', '+375000000002', 'mid-alice', 'av-alice'),
+                               (3, 'Bob', '', '+375000000003', 'mid-bob', null);
+    insert into ChatInfo values (10, '', null, 0, 255, null), (20, 'Family', 7001, 4, 255, 'icon-family'),
+                                (30, 'News', 7002, 4, 3, null);
+    insert into ChatRelation values (10, 1, 1), (10, 2, 1), (20, 1, 2), (20, 2, 1), (20, 3, 1), (30, 1, 1);
+    insert into Events values (1, 1765000000000, 0, 0, 10, 2, 1000), (2, 1765000060000, 0, 0, 10, 2, 1001),
+                              (3, 1765000120000, 1, 0, 10, 1, 1002), (4, 1765000180000, 0, 0, 20, 3, 1003),
+                              (5, 1765000100000, 0, 0, 10, 2, 999);
+    insert into Messages values (1, 1, 'Привет', null, '', '', null), (2, 1, 'hi', null, '', '', null),
+                                (3, 1, 'ПРИВЕТ всем', null, '', '', null), (4, 1, 'family news', null, '', '', null),
+                                (5, 4, null, null, '', '', 42);";
+
+#[test]
+fn an_update_of_viber_translates_the_copy_and_keeps_the_old_one() {
+    let mut v = Viber::with_history(HISTORY_69);
+    let r = &v.backup(&[])[0];
+    assert_eq!(r["messages"].as_i64(), Some(5));
+    let old = fs::read(v.history()).unwrap();
+    // Viber 29.7 translated its database (the sticker, sent before, is gone from it) and got a message
+    v.replace(&format!("{HISTORY}\n{NEW_MESSAGE}"));
+    let r = &v.backup(&[])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["deleted"].as_i64(), r["new_messages"].as_i64()),
+        (Some(6), Some(1), Some(1)),
+        "{r}"
+    );
+    let m = v.manifest();
+    let acc = &m["accounts"][0];
+    assert_eq!((acc["schema_version"].as_i64(), acc["profile_schema_version"].as_i64()), (Some(83), Some(83)));
+    let change = &acc["schema_changes"][0];
+    assert_eq!((change["from"].as_i64(), change["to"].as_i64()), (Some(69), Some(83)), "{change}");
+    let previous = v.backup_dir().join(change["previous"].as_str().unwrap());
+    assert_eq!(fs::read(&previous).unwrap(), old, "the history before the change, as it was");
+    let alice = v.on_copy(&["--format", "json", "messages", "Alice"]);
+    let got: Vec<(&str, &str)> = alice
+        .iter()
+        .map(|m| (m["type"].as_str().unwrap(), m.get("deleted_for").and_then(Value::as_str).unwrap_or("-")))
+        .collect();
+    assert_eq!(got, [("text", "-"), ("text", "-"), ("sticker", "me"), ("text", "-"), ("text", "-")]);
+    let con = rusqlite::Connection::open(v.history()).unwrap();
+    let origin: (String, i64, i64) = con
+        .query_row("select e.Body, o.Schema, o.EventID from ViberdbOrigin o join Events e using (EventID)", [], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
+        .unwrap();
+    assert_eq!(origin, ("42".into(), 69, -1), "the sticker came from schema 69; its id 5 is taken by the new message");
+    drop(con);
+    let (rc, out, err) = v.bare(&["--backup", v.backup_dir().to_str().unwrap(), "--format", "json", "info"]);
+    assert_eq!(rc, 0, "{err}");
+    let info: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(info["accounts"][0]["schema_changes"][0]["from"].as_i64(), Some(69), "{info}");
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn a_schema_newer_than_viberdb_knows_is_kept_aside() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    let history = fs::read(v.history()).unwrap();
+    v.replace(&HISTORY.replace("'83.0.0.0'", "'90.0.0.0'"));
+    let dir = v.backup_dir();
+    for round in 0..2 {
+        let (rc, out, err) = v.run(&["--format", "json", "backup", dir.to_str().unwrap()]);
+        assert_eq!(rc, 1, "{out}");
+        assert!(err.contains("schema 90") && err.contains("viberdb upgrade"), "{err}");
+        let m = v.manifest();
+        let kept = m["accounts"][0]["unsupported"].as_array().unwrap();
+        assert_eq!(kept.len(), 1, "round {round}: saved once");
+        assert!(v.backup_dir().join(kept[0]["path"].as_str().unwrap()).is_file());
+    }
+    assert_eq!(fs::read(v.history()).unwrap(), history, "the history of the copy is not changed");
     assert_eq!(check(&v, false), (0, vec![]));
 }
