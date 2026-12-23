@@ -5,8 +5,10 @@ mod cache;
 mod data;
 mod db;
 mod decrypt;
+mod deletions;
 mod error;
 mod interrupt;
+mod journal;
 mod keys;
 mod live;
 mod net;
@@ -32,7 +34,7 @@ use clap::{Args, CommandFactory, Parser, Subcommand, ValueEnum};
 use serde_json::{Map, Value};
 
 use crate::data::{Attachments, Chat, Cursor, Data, Found, Message, Query, field, has_file, md5_file, parse_time};
-use crate::decrypt::{Decrypted, decrypt};
+use crate::decrypt::{Decrypted, Session, decrypt};
 use crate::error::{Error, IoContext, Result, fail};
 use crate::out::{Format, Out, json_line, json_pretty, plain, truthy};
 use crate::paths::{abspath, show};
@@ -186,7 +188,7 @@ enum Cmd {
         /// first print what came after a cursor, or since an age (30s, 10m, 2h, 1d) or a local time
         #[arg(long, value_name = "CURSOR|AGE|TIME")]
         since: Option<String>,
-        /// seconds between two looks at viber.db (a look is a stat of two files)
+        /// seconds between two looks at viber.db, 0.2-60 (a look is a stat of two files)
         #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
         interval: f64,
     },
@@ -204,6 +206,12 @@ enum Cmd {
         /// at most N events; the cursor then points after the last one printed
         #[arg(long, value_name = "N")]
         limit: Option<usize>,
+        /// when nothing came after the cursor, wait up to SECONDS (0-120) for the first event
+        #[arg(long, value_name = "SECONDS", default_value_t = 0, value_parser = clap::value_parser!(u64).range(0..=120))]
+        wait: u64,
+        /// seconds between two looks at viber.db while waiting, 0.2-60
+        #[arg(long, value_name = "SECONDS", default_value_t = 2.0)]
+        interval: f64,
     },
     /// print the documentation for agents (llms.txt) from the binary
     Docs {
@@ -414,7 +422,7 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
         m.insert("sync".into(), Value::from(r.sync.as_str()));
         let report = serde_json::json!({
             "rebuilt": r.rebuilt, "pages": r.pages, "rewritten": r.rewritten, "added": r.added, "cut": r.cut,
-            "wal_frames": r.wal_frames, "attempts": r.attempts,
+            "wal_frames": r.wal_frames, "attempts": r.attempts, "deleted": r.deleted,
         });
         m.insert("sync_report".into(), report);
     }
@@ -601,6 +609,7 @@ fn cmd_messages(
     Ok(0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_events(
     a: &Cli,
     out: &mut Out,
@@ -608,33 +617,85 @@ fn cmd_events(
     chats: &[String],
     reactions: bool,
     limit: Option<usize>,
+    wait: watch::Wait,
 ) -> Result<u8> {
-    let o = a.src.open()?;
-    let ids = chat_ids(&o.data, chats)?;
-    let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
-    let (mut records, mut cursor) = match after.as_deref().filter(|s| !s.is_empty()) {
-        None => (Vec::new(), o.data.cursor()?),
-        Some(s) => match Cursor::parse(s) {
-            Some(c) => watch::after(&o.data, c, &f)?,
-            None => return fail(format!("bad cursor '{s}': use the `cursor` of an earlier events or watch")),
-        },
-    };
-    if let Some(n) = limit.filter(|&n| n > 0 && n < records.len()) {
-        records.truncate(n);
-        cursor = Cursor::parse(field(&records[n - 1], "cursor")).unwrap_or(cursor);
+    let pause = watch::interval(wait.interval)?;
+    let from = after.as_deref().filter(|s| !s.is_empty()).map(watch::parse_cursor).transpose()?;
+    let limit = limit.filter(|&n| n > 0);
+    if a.src.plain.is_some() {
+        // a plain copy does not change: no waiting, no deletions (002 FR-004)
+        let o = a.src.open()?;
+        let ids = chat_ids(&o.data, chats)?;
+        let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+        let batch = match from {
+            None => watch::Batch {
+                cursor: watch::end(&o.data, watch::Deletions::Plain, Cursor::default())?,
+                ..Default::default()
+            },
+            Some(c) => watch::after(&o.data, watch::Deletions::Plain, c, &f, limit)?,
+        };
+        return print_events(a, out, &batch);
     }
-    for r in &records {
+    let prof = a.src.profile()?;
+    let acc = prof.account(a.src.account.as_deref())?;
+    let session = Session::new(&paths::cache(), &prof, &acc, a.src.key()?)?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait.secs);
+    let mut refresh = a.src.refresh;
+    loop {
+        let seen = live::State::of(&acc.db);
+        let report = session.sync(refresh)?;
+        refresh = false;
+        // read, then close the cache and the journal before the next sync
+        let batch = {
+            let data = Data::open(&session.cache.db, Some(&acc.id))?;
+            let journal = journal::Journal::open(&session.cache.deleted)?;
+            let deletions = watch::Deletions::Journal(journal.as_ref());
+            let ids = chat_ids(&data, chats)?;
+            let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+            match from {
+                None => watch::Batch { cursor: watch::end(&data, deletions, Cursor::default())?, ..Default::default() },
+                Some(c) => watch::after(&data, deletions, c, &f, limit)?,
+            }
+        };
+        if from.is_none()
+            || !batch.records.is_empty()
+            || !watch::changed(&acc.db, &seen, pause, deadline, &session.cache)?
+        {
+            if report.sync == cache::Sync::Stale {
+                crate::note!(
+                    "viberdb: {}; the data may lag behind (cache of {})",
+                    decrypt::lag_reason(&report),
+                    report.synced
+                );
+            }
+            return print_events(a, out, &batch);
+        }
+    }
+}
+
+/// The records of `events`, its warnings on stderr, and the cursor to pass next time: the last line (in tsv,
+/// where rows have the columns of the header, on stderr).
+fn print_events(a: &Cli, out: &mut Out, batch: &watch::Batch) -> Result<u8> {
+    for w in &batch.warnings {
+        crate::note!("viberdb: {w}");
+    }
+    out.columns(watch::COLUMNS);
+    for r in &batch.records {
         out.row(r, &fmt_event(r))?;
     }
-    // the cursor to pass next time: the last line (in tsv, where rows have the columns of the header,
-    // on stderr)
+    let cursor = batch.cursor;
     if a.format == Format::Tsv {
+        out.flush()?;
         crate::note!("cursor {cursor}");
     } else {
         let mut c = Map::new();
         c.insert("event".into(), Value::from("cursor"));
         c.insert("cursor".into(), Value::from(cursor.to_string()));
-        out.row(&c, &format!("cursor {cursor}"))?;
+        if a.format == Format::Json {
+            out.line(&json_line(&Value::Object(c)))?;
+        } else {
+            out.line(&format!("cursor {cursor}"))?;
+        }
     }
     Ok(0)
 }
@@ -647,72 +708,108 @@ fn cmd_watch(
     since: &Option<String>,
     interval: f64,
 ) -> Result<u8> {
+    let pause = watch::interval(interval)?;
     if a.src.plain.is_some() {
         return fail("watch follows a Viber profile; a plain copy does not change (events --after reads it)");
     }
-    let prof = a.src.profile()?;
-    let acc = prof.account(a.src.account.as_deref())?;
-    // each look syncs the cache first and only then opens it; no connection to the cache stays open
-    // across a sync (a rebuilt cache is a new file, and a sync must not close the locks of a reader)
-    let open = || a.src.open().map(|o| o.data);
-    let state = || live::State::of(&acc.db);
-    let mut seen = state();
-    let data = open()?;
-    let ids = chat_ids(&data, chats)?;
-    let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
-    let mut cursor = data.cursor()?;
-    match since
+    let since = since
         .as_deref()
         .filter(|s| !s.is_empty())
         .map(|s| watch::parse_since(s, chrono::Utc::now().timestamp_millis()))
-    {
-        None => {}
-        Some(Err(e)) => return Err(e),
-        Some(Ok(watch::Since::Cursor(c))) => {
-            let (records, c) = watch::after(&data, c, &f)?;
-            for r in &records {
-                out.row(r, &fmt_event(r))?;
-            }
-            cursor = c;
-        }
-        Some(Ok(watch::Since::Time(t))) => {
-            let q = Query { chat_ids: f.chat_ids, since: Some(t), reactions, ..Default::default() };
-            data.messages(&q, |m| {
-                let r = watch::record(watch::kind(&m), cursor, m);
-                out.row(&r, &fmt_event(&r))?;
-                Ok(())
-            })?;
-        }
+        .transpose()?;
+    let prof = a.src.profile()?;
+    let acc = prof.account(a.src.account.as_deref())?;
+    let session = Session::new(&paths::cache(), &prof, &acc, a.src.key()?)?;
+    if session.cache.load_meta().is_none() {
+        crate::note!("viberdb: building the cache of the account (once)");
     }
-    let mut deletions = watch::Deletions::default();
-    deletions.update(&data, &f, cursor)?;
-    drop(data); // the cached copy may be replaced meanwhile (on Windows not while it is open)
+    out.columns(watch::COLUMNS);
+    let mut seen = live::State::of(&acc.db);
+    let report = session.sync(a.src.refresh)?;
+    if report.sync == cache::Sync::Stale {
+        crate::note!("viberdb: {}; the data may lag behind (cache of {})", decrypt::lag_reason(&report), report.synced);
+    }
+    // each look syncs the cache first and only then opens it and the journal; neither stays open across
+    // a sync (a rebuilt cache is a new file, and a sync must not drop the POSIX locks of a reader)
+    let (ids, mut cursor) = {
+        let data = Data::open(&session.cache.db, Some(&acc.id))?;
+        let journal = journal::Journal::open(&session.cache.deleted)?;
+        let deletions = watch::Deletions::Journal(journal.as_ref());
+        let ids = chat_ids(&data, chats)?;
+        let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+        let mut cursor = watch::end(&data, deletions, Cursor::default())?;
+        match since {
+            None => {}
+            Some(watch::Since::Cursor(c)) => {
+                let batch = watch::after(&data, deletions, c, &f, None)?;
+                print_batch(out, &batch)?;
+                cursor = batch.cursor;
+            }
+            Some(watch::Since::Time(t)) => {
+                let q = Query { chat_ids: f.chat_ids, since: Some(t), reactions, ..Default::default() };
+                data.messages(&q, |m| {
+                    let r = watch::record(watch::kind(&m), cursor, m);
+                    out.row(&r, &fmt_event(&r))?;
+                    Ok(())
+                })?;
+            }
+        }
+        (ids, cursor)
+    };
     out.flush()?;
     crate::note!("viberdb: watching from cursor {cursor}; Ctrl+C stops");
-    let pause = watch::interval(interval);
+    let f = watch::Follow { chat_ids: ids.as_deref(), reactions };
+    let mut lag = watch::Lag::default();
+    let mut failing = false;
     loop {
         std::thread::sleep(pause);
-        let now = state();
+        if platform::stdout_closed() {
+            return Ok(0);
+        }
+        watch::check_cache_dir(&session.cache)?;
+        let now = live::State::of(&acc.db);
         if now == seen {
             continue;
         }
-        let data = match open() {
-            Ok(d) => d,
+        let looked = session.sync(false).and_then(|report| {
+            let data = Data::open(&session.cache.db, Some(&acc.id))?;
+            let journal = journal::Journal::open(&session.cache.deleted)?;
+            let batch = watch::after(&data, watch::Deletions::Journal(journal.as_ref()), cursor, &f, None)?;
+            Ok((report, batch))
+        });
+        let (report, batch) = match looked {
+            Ok(r) => r,
             Err(e) => {
-                crate::note!("viberdb: {e} (trying again)");
+                if !failing {
+                    crate::note!("viberdb: {e} (trying again)");
+                }
+                failing = true;
                 continue;
             }
         };
-        seen = now;
-        let (records, c) = watch::after(&data, cursor, &f)?;
-        cursor = c;
-        let gone = deletions.update(&data, &f, cursor)?;
-        drop(data);
-        for r in records.iter().chain(&gone) {
-            out.row(r, &fmt_event(r))?;
+        failing = false;
+        // a stale answer is consistent but old: the files are looked at again after the interval
+        if let Some(w) = lag.update(&report) {
+            crate::note!("viberdb: {w}");
         }
+        if report.sync != cache::Sync::Stale {
+            seen = now;
+        }
+        print_batch(out, &batch)?;
+        cursor = batch.cursor;
         out.flush()?;
     }
+}
+
+/// The warnings and records of a batch of `watch`.
+fn print_batch(out: &mut Out, batch: &watch::Batch) -> Result<()> {
+    for w in &batch.warnings {
+        crate::note!("viberdb: {w}");
+    }
+    for r in &batch.records {
+        out.row(r, &fmt_event(r))?;
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1016,7 +1113,10 @@ fn run(a: &Cli, out: &mut Out) -> Result<u8> {
         }
         Cmd::Sql { query } => cmd_sql(a, out, query),
         Cmd::Watch { chat, reactions, since, interval } => cmd_watch(a, out, chat, *reactions, since, *interval),
-        Cmd::Events { after, chat, reactions, limit } => cmd_events(a, out, after, chat, *reactions, *limit),
+        Cmd::Events { after, chat, reactions, limit, wait, interval } => {
+            let w = watch::Wait { secs: *wait, interval: *interval };
+            cmd_events(a, out, after, chat, *reactions, *limit, w)
+        }
         Cmd::Docs { full } => {
             out.line(if *full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end())?;
             Ok(0)

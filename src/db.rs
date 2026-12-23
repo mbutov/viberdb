@@ -104,6 +104,21 @@ pub fn json(v: ValueRef<'_>) -> Value {
     }
 }
 
+/// A JSON value (a token, an id) as an SQL value to bind: integers stay integers.
+pub fn sql_value(v: &Value) -> rusqlite::types::Value {
+    use rusqlite::types::Value as Sql;
+    match v {
+        Value::Null => Sql::Null,
+        Value::Bool(b) => Sql::Integer(i64::from(*b)),
+        Value::Number(n) => match n.as_i64() {
+            Some(i) => Sql::Integer(i),
+            None => n.as_f64().map_or(Sql::Null, Sql::Real),
+        },
+        Value::String(s) => Sql::Text(s.clone()),
+        other => Sql::Text(other.to_string()),
+    }
+}
+
 /// A column value as text; NULL is the empty string.
 pub fn text(v: ValueRef<'_>) -> String {
     match json(v) {

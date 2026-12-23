@@ -1,7 +1,7 @@
 //! Queries over a decrypted (plain) copy of viber.db.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -175,37 +175,39 @@ pub struct Query<'a> {
     pub meta: bool,
 }
 
-/// A position in the history of an account: the last event seen and (29.x, where reactions have a table
-/// of their own) the last reaction. Both ids only grow (AUTOINCREMENT), so a cursor stays valid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+/// A position in the history of an account: the last event seen, (29.x, where reactions have a table
+/// of their own) the last reaction, and the last record of the deletion journal of the cache
+/// (journal.rs). All three only grow (AUTOINCREMENT), so a cursor stays valid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cursor {
     pub event: i64,
     pub reaction: i64,
+    pub deletion: i64,
 }
 
 impl Cursor {
-    /// "EVENT" or "EVENT.REACTION".
+    /// "EVENT.REACTION.DELETION": three non-negative integers.
     pub fn parse(s: &str) -> Option<Cursor> {
-        let (e, r) = s.split_once('.').unwrap_or((s, "0"));
         let num = |x: &str| (!x.is_empty() && x.chars().all(|c| c.is_ascii_digit())).then(|| x.parse().ok()).flatten();
-        Some(Cursor { event: num(e)?, reaction: num(r)? })
+        let mut parts = s.split('.');
+        let c = Cursor { event: num(parts.next()?)?, reaction: num(parts.next()?)?, deletion: num(parts.next()?)? };
+        parts.next().is_none().then_some(c)
+    }
+
+    /// Each part the larger of the two.
+    pub fn max(self, other: Cursor) -> Cursor {
+        Cursor {
+            event: self.event.max(other.event),
+            reaction: self.reaction.max(other.reaction),
+            deletion: self.deletion.max(other.deletion),
+        }
     }
 }
 
 impl std::fmt::Display for Cursor {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}.{}", self.event, self.reaction)
+        write!(f, "{}.{}.{}", self.event, self.reaction, self.deletion)
     }
-}
-
-/// What is kept of a recent message to notice its deletion.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Recent {
-    /// message type code (72: deleted for everyone)
-    pub code: i64,
-    pub chat_id: i64,
-    pub token: Value,
-    pub ts: i64,
 }
 
 pub struct Data {
@@ -496,13 +498,14 @@ impl Data {
     }
 
     // --- following the history (watch, events) -------------------------------------------
-    /// The current end of the history: the last event and (29.x) the last reaction.
+    /// The current end of the history: the last event and (29.x) the last reaction; the deletion part is
+    /// that of the journal, not of the database (0 here).
     pub fn cursor(&self) -> Result<Cursor> {
         let max = |sql: &str| -> Result<i64> {
             Ok(self.con.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
         };
         let reaction = if self.merged { max("select max(ReactionID) from Reactions")? } else { 0 };
-        Ok(Cursor { event: max("select max(EventID) from Events")?, reaction })
+        Ok(Cursor { event: max("select max(EventID) from Events")?, reaction, deletion: 0 })
     }
 
     /// What was recorded after `after`, in the order it was recorded, each with the cursor after it:
@@ -532,7 +535,7 @@ impl Data {
         if !self.merged {
             // 27.x: reactions are events too, one sequence
             let all = rows(self.events_source(reactions), after.event)?;
-            return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, reaction: 0 }, m)).collect());
+            return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, ..after }, m)).collect());
         }
         let msgs = rows(format!("({})", self.merged_messages()), after.event)?;
         let reacts =
@@ -552,35 +555,6 @@ impl Data {
                 out.push((at, reacts[j].1.clone()));
                 j += 1;
             }
-        }
-        Ok(out)
-    }
-
-    /// The messages with an EventID above `from` (not reactions): what is needed to notice that one
-    /// was deleted (its row is gone, or it became code 72).
-    pub fn recent(&self, from: i64, chat_ids: Option<&[i64]>) -> Result<BTreeMap<i64, Recent>> {
-        let chats = match chat_ids.filter(|ids| !ids.is_empty()) {
-            Some(ids) => format!(" and e.ChatID in ({})", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
-            None => String::new(),
-        };
-        let sql = format!(
-            "select e.EventID, e.mtype, e.ChatID, e.Token, e.TimeStamp from {} e where e.EventID > ?{chats}",
-            self.events_source(false)
-        );
-        let mut st = self.con.prepare(&sql)?;
-        let mut rows = st.query([from])?;
-        let mut out = BTreeMap::new();
-        while let Some(r) = rows.next()? {
-            let id: i64 = r.get(0)?;
-            out.insert(
-                id,
-                Recent {
-                    code: db::json(r.get_ref(1)?).as_i64().unwrap_or(0),
-                    chat_id: db::json(r.get_ref(2)?).as_i64().unwrap_or(0),
-                    token: db::json(r.get_ref(3)?),
-                    ts: db::json(r.get_ref(4)?).as_i64().unwrap_or(0),
-                },
-            );
         }
         Ok(out)
     }
@@ -1232,30 +1206,34 @@ mod schema_tests {
 
     #[test]
     fn deletions_are_noticed() {
-        use crate::watch::{Deletions, Follow};
+        // the rows of every page: as if every page of the database changed (deletions.rs takes them from
+        // the pages a sync replaces)
         for (name, make) in [("27.x", layout_27 as fn(&Path)), ("29.x", layout_29)] {
             let d = tempfile::tempdir().unwrap();
             let db = d.path().join("plain.db");
             make(&db);
-            let f = Follow { chat_ids: None, reactions: false };
-            let mut del = Deletions::default();
-            let data = Data::open(&db, Some("375000000001")).unwrap();
-            let end = data.cursor().unwrap();
-            assert!(del.update(&data, &f, end).unwrap().is_empty(), "{name}");
-            drop(data);
             let con = Connection::open(&db).unwrap();
+            let rowids: std::collections::BTreeSet<i64> = con
+                .prepare("select rowid from Events")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .map(|r| r.unwrap())
+                .collect();
+            let before = crate::deletions::before(&db, &rowids).unwrap();
+            assert_eq!(before.len(), 11, "{name}: the messages, not the reactions");
             let table = if name == "27.x" { "Messages" } else { "Events" };
             let code = if name == "27.x" { "Type" } else { "MessageType" };
             con.execute(&format!("update {table} set {code} = 72, Body = null where EventID = 8"), []).unwrap();
-            con.execute(&format!("delete from {table} where EventID = 7"), []).unwrap();
-            con.execute("delete from Events where EventID = 7", []).unwrap();
+            con.execute(&format!("delete from {table} where EventID in (7, 10)"), []).unwrap();
+            con.execute("delete from Events where EventID in (7, 10)", []).unwrap();
             drop(con);
-            let data = Data::open(&db, Some("375000000001")).unwrap();
-            let gone = del.update(&data, &f, end).unwrap();
-            let got: Vec<(&str, &str, Value)> =
-                gone.iter().map(|m| (field(m, "chat"), field(m, "deleted_for"), m["token"].clone())).collect();
-            assert_eq!(got, [("Family", "me", json!(107)), ("+375000000004", "everyone", json!(108))], "{name}");
-            assert!(del.update(&data, &f, end).unwrap().is_empty(), "{name}: reported once");
+            let gone = crate::deletions::after(&db, &before).unwrap();
+            let got: Vec<(i64, &str, Value)> = gone.iter().map(|g| (g.chat_id, g.kind, g.token.clone())).collect();
+            // 10 is an edit: its row going away is no deletion; 11 was deleted for everyone before
+            assert_eq!(got, [(20, "me", json!(107)), (30, "everyone", json!(108))], "{name}");
+            assert_eq!(gone[0].event_id, 7, "{name}");
+            assert!(crate::deletions::after(&db, &crate::deletions::before(&db, &rowids).unwrap()).unwrap().is_empty());
         }
     }
 
