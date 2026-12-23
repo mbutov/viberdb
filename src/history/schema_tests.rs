@@ -137,7 +137,8 @@ fn chats_names_kinds_counts() {
         let get = |id: i64| chats.iter().find(|c| c.id == id).unwrap();
         assert_eq!((get(10).name.as_str(), get(10).kind, get(10).messages), ("Alice", "direct", 6), "{layout}");
         assert_eq!((get(20).name.as_str(), get(20).kind, get(20).members), ("Family", "group", 3), "{layout}");
-        assert_eq!((get(30).name.as_str(), get(30).kind), ("+375000000004", "direct"), "{layout}"); // no name: phone
+        // no name, not in the address book: the phone only with --phones (spec 005 FR-019)
+        assert_eq!((get(30).name.as_str(), get(30).kind), ("contact 4", "direct"), "{layout}");
         assert_eq!((get(50).name.as_str(), get(50).messages, get(50).last.as_str()), ("Bobby", 0, ""), "{layout}");
         let order: Vec<i64> = chats.iter().map(|c| c.id).take(3).collect();
         assert_eq!(order, [30, 20, 10], "{layout}: newest first");

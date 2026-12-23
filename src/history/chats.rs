@@ -22,6 +22,8 @@ pub struct Chat {
     pub kind: &'static str,
     pub members: usize,
     pub phones: Vec<String>,
+    /// the phones of `phones` the output shows (FR-019)
+    pub shown_phones: Vec<String>,
     /// the contacts of the other members
     pub others: Vec<i64>,
     pub messages: i64,
@@ -42,7 +44,7 @@ impl Chat {
         d.insert("last".into(), Value::from(self.last.clone()));
         d.insert(
             "phones".into(),
-            Value::from(if self.kind == "direct" { self.phones.join(" ") } else { String::new() }),
+            Value::from(if self.kind == "direct" { self.shown_phones.join(" ") } else { String::new() }),
         );
         d
     }
@@ -58,19 +60,23 @@ impl Data {
         Ok(self.chats.get_or_init(|| chats))
     }
 
-    fn load_chats(&self) -> Result<Vec<Chat>> {
+    /// The members of each chat.
+    fn members(&self) -> Result<HashMap<i64, Vec<i64>>> {
         let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
-        {
-            let mut st = self.con.prepare(sql::MEMBERS)?;
-            let mut rows = st.query([])?;
-            while let Some(r) = rows.next()? {
-                if let (Some(chat), Some(contact)) =
-                    (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
-                {
-                    members.entry(chat).or_default().push(contact);
-                }
+        let mut st = self.con.prepare(sql::MEMBERS)?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            if let (Some(chat), Some(contact)) =
+                (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
+            {
+                members.entry(chat).or_default().push(contact);
             }
         }
+        Ok(members)
+    }
+
+    fn load_chats(&self) -> Result<Vec<Chat>> {
+        let members = self.members()?;
         let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
         {
             let mut st = self.con.prepare(&sql::chat_stats(self.layout))?;
@@ -97,7 +103,8 @@ impl Data {
             let mut name = clean(&sqlite::text(r.get_ref(1)?));
             let kind = if group_flag || !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
             if name.is_empty() {
-                let names: Vec<String> = others.iter().map(|&c| self.contact_name(&Value::from(c))).collect();
+                let names: Vec<String> =
+                    others.iter().map(|&c| self.contact_name(&Value::from(c))).filter(|n| !n.is_empty()).collect();
                 name = names.join(", ");
                 if name.is_empty() {
                     name = format!("chat {id}");
@@ -110,6 +117,11 @@ impl Data {
                 kind,
                 members: others.len() + 1,
                 phones: others.iter().filter_map(|&c| self.contact(c)).map(|c| c.phone.clone()).collect(),
+                shown_phones: others
+                    .iter()
+                    .filter_map(|&c| self.contact(c).and_then(|c| self.shown_phone(c)))
+                    .map(str::to_string)
+                    .collect(),
                 others,
                 messages: s.map_or(0, |s| s.0),
                 first: s.map(|s| ts_local(&s.1)).unwrap_or_default(),

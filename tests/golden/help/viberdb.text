@@ -34,4 +34,5 @@ where the data is:
       --plain <FILE>          use an already decrypted copy, no profile needed
       --backup <DIR>          read a backup copy made by `viberdb backup DIR`, no profile needed
       --refresh               build the cache of the account anew instead of syncing it page by page
+      --phones                also print the phones of people who are not in the owner's address book
       --format <FORMAT>       output format (json = JSON Lines) [default: text] [possible values: text, tsv, json]

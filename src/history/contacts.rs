@@ -21,13 +21,18 @@ pub struct Contact {
 }
 
 impl Contact {
-    /// The record of `contacts`.
-    pub fn json(&self) -> Map<String, Value> {
+    /// The record of `contacts`; `phone` as shown (`Data::shown_phone`), null when hidden.
+    pub fn json(&self, phone: Option<&str>) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("id".into(), Value::from(self.id));
         m.insert("name".into(), Value::from(self.name.clone()));
-        m.insert("phone".into(), Value::from(self.phone.clone()));
+        m.insert("phone".into(), phone.map_or(Value::Null, Value::from));
         m
+    }
+
+    /// Whether the person is in the owner's address book: the contact has its name (research R12).
+    pub fn in_book(&self) -> bool {
+        !self.book_name.is_empty()
     }
 
     /// What the contact matched `--grep` by: `name`, `client_name`, `phone` (FR-022), the first of them.

@@ -55,7 +55,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     // each look syncs the cache first and only then opens it and the journal; neither stays open across
     // a sync (a rebuilt cache is a new file, and a sync must not drop the POSIX locks of a reader)
     let (ids, cursor) = {
-        let data = Data::open(&session.cache.db, Some(&acc.id))?;
+        let data = Data::open(&session.cache.db, Some(&acc.id))?.with_phones(ctx.source.phones);
         let journal = Journal::open(&session.cache.deleted)?;
         let ids = chat_ids(&data, &p.chat)?;
         let f = Follow { chat_ids: ids.as_deref(), reactions: p.reactions };
@@ -65,7 +65,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     sink.flush()?;
     sink.note(&format!("viberdb: watching from cursor {cursor}; Ctrl+C stops"));
     let f = Follow { chat_ids: ids.as_deref(), reactions: p.reactions };
-    let looking = Looking { session: &session, acc: &acc, f: &f, pause };
+    let looking = Looking { session: &session, acc: &acc, f: &f, pause, phones: ctx.source.phones };
     looking.run(seen, cursor, sink)
 }
 
@@ -102,6 +102,7 @@ struct Looking<'a> {
     acc: &'a Account,
     f: &'a Follow<'a>,
     pause: std::time::Duration,
+    phones: bool,
 }
 
 impl Looking<'_> {
@@ -145,7 +146,7 @@ impl Looking<'_> {
     /// A sync, then what came after the cursor (the cache and the journal closed again).
     fn look(&self, cursor: Cursor) -> Result<(crate::store::cache::SyncReport, Batch)> {
         let report = self.session.sync(false)?;
-        let data = Data::open(&self.session.cache.db, Some(&self.acc.id))?;
+        let data = Data::open(&self.session.cache.db, Some(&self.acc.id))?.with_phones(self.phones);
         let journal = Journal::open(&self.session.cache.deleted)?;
         let batch = follow::after(&data, Deletions::Journal(journal.as_ref()), cursor, self.f, None)?;
         Ok((report, batch))

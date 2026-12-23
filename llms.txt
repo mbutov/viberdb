@@ -48,7 +48,8 @@ Global options go before or after the command: `--format text|tsv|json` (json = 
 json or tsv, text is for people), `--profile DIR` (a profile or a copy from another machine, see
 the key page), `--account PHONE`, `--machine-id ID|FILE` (a MachineGuid of Windows with or without
 dashes), `--key HEX`, `--plain FILE` (an already decrypted copy), `--backup DIR` (a backup copy made
-by `backup`), `--refresh`.
+by `backup`), `--refresh`, `--phones` (also the phones of people outside the user's address book;
+without it their `sender_phone` and `phone` are null - add it only when the user needs those numbers).
 Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
 - `info` - profile, accounts, key scheme, cache and its sync (`sync`: fresh, current, stale), schema

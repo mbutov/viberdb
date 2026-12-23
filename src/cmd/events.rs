@@ -83,7 +83,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         refresh = false;
         // read, then close the cache and the journal before the next sync
         let found = {
-            let data = Data::open(&session.cache.db, Some(&acc.id))?;
+            let data = Data::open(&session.cache.db, Some(&acc.id))?.with_phones(ctx.source.phones);
             let journal = Journal::open(&session.cache.deleted)?;
             batch(&data, Deletions::Journal(journal.as_ref()), from, p)?
         };

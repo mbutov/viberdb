@@ -50,6 +50,8 @@ pub struct Data {
     /// The history of a backup copy: messages marked "deleted in Viber" (ViberdbDeleted, spec 002
     /// FR-023) by EventID, with the time it was noticed (ms) and for whom.
     deleted: HashMap<i64, (i64, String)>,
+    /// the phones of people outside the owner's address book are shown (`--phones`, spec 005 FR-019)
+    phones: bool,
 }
 
 impl Data {
@@ -85,7 +87,30 @@ impl Data {
         }
         let layout = Layout::detect(&con)?;
         let deleted = message::deletion_marks(&con)?;
-        Ok(Data { con, contacts, by_id, self_id, layout, chats: OnceCell::new(), edited: OnceCell::new(), deleted })
+        Ok(Data {
+            con,
+            contacts,
+            by_id,
+            self_id,
+            layout,
+            chats: OnceCell::new(),
+            edited: OnceCell::new(),
+            deleted,
+            phones: false,
+        })
+    }
+
+    /// Whether the phones of people outside the owner's address book are shown (`--phones`); set before
+    /// the history is read.
+    pub fn with_phones(mut self, phones: bool) -> Data {
+        self.phones = phones;
+        self
+    }
+
+    /// The phone of a contact as the output shows it (FR-019): the owner's and those of the address book
+    /// always, the others only with `--phones`.
+    pub fn shown_phone<'a>(&self, c: &'a Contact) -> Option<&'a str> {
+        (self.phones || c.id == self.self_id || c.in_book()).then_some(c.phone.as_str())
     }
 
     pub fn contact(&self, id: i64) -> Option<&Contact> {
@@ -95,7 +120,7 @@ impl Data {
     pub fn contact_name(&self, id: &Value) -> String {
         match id.as_i64().and_then(|i| self.contact(i)) {
             Some(c) if !c.name.is_empty() => c.name.clone(),
-            Some(c) => c.phone.clone(),
+            Some(c) => self.shown_phone(c).map_or_else(|| format!("contact {}", c.id), str::to_string),
             None => String::new(),
         }
     }

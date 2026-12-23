@@ -147,8 +147,8 @@ Decisions of the agent of 2026-12-23 are marked (A) and recorded in the Clarific
   `ClientName` is the name the person gave in Viber) (A; to be checked on live profiles).
 - Without the global `--phones` the phone of such a person is null in `sender_phone` and `phone`
   (`contacts`) and is left out of `phones` (`chats`); the owner's phone is always shown. Such a person
-  without a Viber name has an empty name (the phone used to stand in for it), a direct chat with them
-  without a name is `chat N` (A).
+  without a Viber name is `contact N` as a sender and as the name of a direct chat (the phone used to
+  stand in for it; `contacts` keeps its empty `name`) (A).
 - `--grep` and `--from` find them by the phone without `--phones` too, `match` = `phone`.
 - `sql` prints the database as it is (A): it is direct access to the tables, not a record of the
   history. The text of a shared contact (type `contact`) is the content of a message, not the phone

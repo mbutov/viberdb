@@ -208,9 +208,12 @@ impl Data {
         let from_quote = |k: &str| quote.and_then(|q| q.get(k)).cloned().unwrap_or(Value::Null);
         let outgoing = direction.as_f64() == Some(1.0);
         let sender_phone = if outgoing {
-            String::new()
+            Some(String::new())
         } else {
-            contact_id.as_i64().and_then(|i| self.contact(i)).map(|c| c.phone.clone()).unwrap_or_default()
+            match contact_id.as_i64().and_then(|i| self.contact(i)) {
+                Some(c) => self.shown_phone(c).map(str::to_string),
+                None => Some(String::new()),
+            }
         };
         let path_or_empty = |v: &Value| if truthy(v) { v.clone() } else { Value::from("") };
         // a message whose content Viber erased may have lost the mark with it
