@@ -16,6 +16,12 @@ viberdb cannot send messages and never writes into the Viber profile.
 viberdb is one binary from the [releases](https://github.com/mbutov/viberdb/releases). It works
 without installation: download, run, delete.
 
+The latest release:
+
+- [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)
+- [macOS Apple Silicon](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-macos-arm64)
+- [Windows x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe)
+
 === "Linux"
 
     ```bash
