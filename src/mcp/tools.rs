@@ -307,9 +307,14 @@ mod tests {
         assert_eq!(att["inputSchema"]["required"], json!(["chat"]));
         let events = tools.iter().find(|t| t["name"] == "events").unwrap();
         assert!(events["description"].as_str().unwrap().contains("only when the owner asked"));
-        let docs = tools.iter().find(|t| t["name"] == "docs").unwrap();
-        assert!(docs["inputSchema"]["properties"].get("account").is_none());
-        assert_eq!(docs["inputSchema"]["properties"]["lang"]["enum"], json!(["en", "ru"]));
+    }
+
+    #[test]
+    fn the_tool_docs_has_no_account_and_has_the_language() {
+        let tools = list();
+        let props = &tools.iter().find(|t| t["name"] == "docs").unwrap()["inputSchema"]["properties"];
+        assert!(props.get("account").is_none());
+        assert_eq!(props["lang"]["enum"], json!(["en", "ru"]));
     }
 
     #[test]
