@@ -567,6 +567,25 @@ impl Data {
         Ok(out)
     }
 
+    /// The messages with these EventIDs (not reactions), by id: `watch` reports a call record that Viber
+    /// changed as an `edited` event with its current content.
+    pub fn by_event_ids(&self, ids: &[i64]) -> Result<HashMap<i64, Message>> {
+        let mut out = HashMap::new();
+        if ids.is_empty() {
+            return Ok(out);
+        }
+        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+        let sql = format!("select * from {} e where e.EventID in ({list})", self.events_source(false));
+        let mut st = self.con.prepare(&sql)?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+            out.insert(cols[0].as_i64().unwrap_or(0), self.message(&cols, &names));
+        }
+        Ok(out)
+    }
+
     /// The name of a chat (as `chats` shows it).
     pub fn chat_name(&self, id: i64) -> Result<String> {
         Ok(self.chats()?.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default())

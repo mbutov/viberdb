@@ -1,6 +1,7 @@
 //! The deletion journal of an account (spec 013, research R3): `<cache>/<phone>.deleted.db`, an SQLite file
 //! next to the cache with the deletions the syncs noticed - when, the chat, the token and the event id of
-//! the message, for whom it was deleted - and no text. Its positions are the third part of a cursor.
+//! the message, for whom it was deleted - and no text. Call records Viber changed after the call are
+//! recorded the same way (`call`, reported as `edited`). Its positions are the third part of a cursor.
 //!
 //! Only a sync writes it, under the lock of the account, one transaction per sync, and only when it noticed
 //! a deletion or built the cache anew (a `gap`: deletions before it may be missing). Each write drops the
@@ -36,7 +37,8 @@ const SCHEMA: &str = "create table if not exists deleted(
 /// A deletion noticed by a sync.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gone {
-    /// `everyone` (the message turned into code 72) or `me` (its row is gone)
+    /// `everyone` (the message turned into code 72), `me` (its row is gone) or `call` (a call record
+    /// changed)
     pub kind: &'static str,
     pub chat_id: i64,
     pub token: Value,
@@ -49,7 +51,7 @@ pub struct Entry {
     pub pos: i64,
     /// epoch ms
     pub noticed: i64,
-    /// `everyone`, `me` or `gap`
+    /// `everyone`, `me`, `call` or `gap`
     pub kind: String,
     pub chat_id: Option<i64>,
     pub token: Value,
