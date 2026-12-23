@@ -6,12 +6,21 @@
 [![Context7](https://img.shields.io/badge/Context7-docs-blue)](https://context7.com/mbutov/viberdb)
 [![Документация](https://img.shields.io/badge/документация-mbutov.github.io-blue)](https://mbutov.github.io/viberdb/ru/)
 
-[English version](README.md)
+[![English](https://img.shields.io/badge/lang-English-lightgrey)](README.md)
+[![Русский](https://img.shields.io/badge/lang-Русский-blue)](README.ru.md)
 
 Доступ из командной строки, только на чтение, к локальной истории Viber Desktop на Linux, macOS
 (Apple Silicon) и Windows: чаты, сообщения, контакты и полученные файлы - текстом, TSV или JSON Lines,
 для людей, скриптов и ИИ-агентов. Программа сама расшифровывает `viber.db`, без Viber и его библиотек;
 отправлять сообщения она не умеет и ничего не пишет в профиль Viber.
+
+Последний релиз:
+
+- [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)
+- [macOS Apple Silicon](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-macos-arm64)
+- [Windows x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe)
+
+На Linux:
 
 ```bash
 curl -fsSLo viberdb https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64
@@ -21,14 +30,22 @@ chmod +x viberdb
 ./viberdb --format json messages "Семья" --last 50
 ```
 
-На macOS берите `viberdb-macos-arm64`, на Windows - `viberdb-windows-x86_64.exe`; `viberdb install`
-делает его командой, `viberdb uninstall` удаляет её и кэш с расшифрованными копиями.
+На macOS так же с `viberdb-macos-arm64`, на Windows - с `viberdb-windows-x86_64.exe`;
+`viberdb install` делает его командой, `viberdb uninstall` удаляет её и кэш с расшифрованными копиями.
 
-**Документация: <https://mbutov.github.io/viberdb/ru/>** - установка, команды, работа с агентом,
-профили с других машин, приватность, [ключ](https://mbutov.github.io/viberdb/ru/keys/),
-[база](https://mbutov.github.io/viberdb/ru/schema/), [версии](https://mbutov.github.io/viberdb/ru/changes/).
-Для агентов: [llms.txt](https://mbutov.github.io/viberdb/ru/llms.txt); для агентов, которые меняют код:
-[AGENTS.md](AGENTS.md).
+## Документация
+
+- [Главная](https://mbutov.github.io/viberdb/ru/) - установка, команды, резервная копия, работа с агентом, сервер MCP,
+  профили с других машин, приватность
+- [Версии](https://mbutov.github.io/viberdb/ru/changes/) - история версий
+- [Ключи](https://mbutov.github.io/viberdb/ru/keys/) - ключ `viber.db` и откуда он берётся
+- [База](https://mbutov.github.io/viberdb/ru/schema/) - таблицы базы Viber
+- [Коды](https://mbutov.github.io/viberdb/ru/codes/) - коды и флаги в таблицах
+- [Запросы](https://mbutov.github.io/viberdb/ru/queries/) - типовые образцы запросов для `sql`
+- [Версии Viber](https://mbutov.github.io/viberdb/ru/versions/) - поддерживаемые версии Viber, их схемы и переходы
+- Для агентов: [llms.txt](https://mbutov.github.io/viberdb/ru/llms.txt)
+
+[Документация невыпущенной версии](https://mbutov.github.io/viberdb/dev/ru/) (ветка master).
 
 ## Как сделано
 

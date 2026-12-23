@@ -16,6 +16,12 @@ viberdb не умеет отправлять сообщения и ничего 
 viberdb - один бинарник из [релизов](https://github.com/mbutov/viberdb/releases). Он работает и без
 установки: скачали, запустили, удалили.
 
+Последний релиз:
+
+- [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)
+- [macOS Apple Silicon](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-macos-arm64)
+- [Windows x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe)
+
 === "Linux"
 
     ```bash
