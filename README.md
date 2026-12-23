@@ -1,4 +1,4 @@
-# viberdb
+# <img src="docs/en/assets/logo.svg" alt="viberdb" height="72">
 
 [![Release](https://img.shields.io/github/v/release/mbutov/viberdb)](https://github.com/mbutov/viberdb/releases/latest)
 [![test](https://github.com/mbutov/viberdb/actions/workflows/test.yml/badge.svg)](https://github.com/mbutov/viberdb/actions/workflows/test.yml)

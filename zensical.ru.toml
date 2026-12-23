@@ -13,6 +13,7 @@ repo_name = "mbutov/viberdb"
 edit_uri = "edit/master/docs/ru/"
 docs_dir = "docs/ru"
 site_dir = "local/site/ru"
+extra_css = ["assets/extra.css"]
 nav = [{ "Главная" = "index.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }, { "Коды" = "codes.md" }, { "Запросы" = "queries.md" }, { "Версии Viber" = "versions.md" }]
 
 [project.extra]
@@ -24,6 +25,8 @@ alternate = [
 
 [project.theme]
 language = "ru"
+logo = "assets/icon.svg"
+favicon = "assets/favicon.svg"
 features = [
   "content.action.edit",
   "content.code.copy",

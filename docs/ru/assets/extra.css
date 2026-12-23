@@ -1,0 +1,9 @@
+/* the home page: the logo with the name instead of the heading text (the text stays for search and
+   screen readers) */
+.md-typeset h1.viberdb-logo {
+  height: 4.5rem;
+  max-width: 100%;
+  background: url("logo.svg") no-repeat left center / contain;
+  color: transparent;
+  overflow: hidden;
+}

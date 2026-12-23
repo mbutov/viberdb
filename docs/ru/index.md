@@ -1,4 +1,4 @@
-# viberdb
+# viberdb { .viberdb-logo }
 
 Доступ из командной строки, только на чтение, к локальной истории Viber Desktop на Linux, macOS
 (Apple Silicon) и Windows: чаты, сообщения, контакты и полученные файлы - текстом, TSV или JSON
