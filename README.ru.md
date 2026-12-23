@@ -27,7 +27,7 @@ chmod +x viberdb
 **Документация: <https://mbutov.github.io/viberdb/ru/>** - установка, команды, работа с агентом,
 профили с других машин, приватность, [ключ](https://mbutov.github.io/viberdb/ru/keys/),
 [база](https://mbutov.github.io/viberdb/ru/schema/), [версии](https://mbutov.github.io/viberdb/ru/changes/).
-Для агентов: [llms.txt](https://mbutov.github.io/viberdb/llms.txt); для агентов, которые меняют код:
+Для агентов: [llms.txt](https://mbutov.github.io/viberdb/ru/llms.txt); для агентов, которые меняют код:
 [AGENTS.md](AGENTS.md).
 
 ## Как сделано

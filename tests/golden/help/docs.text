@@ -8,6 +8,7 @@ Arguments:
 Options:
       --full             the whole documentation (llms-full.txt)
       --section <TITLE>  only the section of the whole documentation whose heading contains TITLE (for example "Search")
+      --lang <LANG>      the language of the documentation [default: en] [possible values: en, ru]
   -h, --help             Print help
 
 where the data is:

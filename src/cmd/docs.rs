@@ -1,11 +1,11 @@
-//! `docs [TOPIC] [--full] [--section TITLE]`: the documentation for agents from the binary.
+//! `docs [TOPIC] [--full] [--section TITLE] [--lang en|ru]`: the documentation for agents from the binary.
 
 use clap::Args;
 
 use super::Status;
 use crate::base::error::{Result, fail};
 use crate::out::Sink;
-use crate::setup::bundle;
+use crate::setup::bundle::{self, Lang};
 
 #[derive(Args)]
 pub struct Params {
@@ -18,15 +18,20 @@ pub struct Params {
     /// only the section of the whole documentation whose heading contains TITLE (for example "Search")
     #[arg(long, value_name = "TITLE", conflicts_with = "full")]
     pub section: Option<String>,
+    /// the language of the documentation
+    #[arg(long, value_name = "LANG", value_parser = ["en", "ru"], default_value = "en")]
+    pub lang: String,
 }
 
 pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    let lang = Lang::from_code(&p.lang).unwrap_or(Lang::En);
     let text = match (p.topic.as_deref(), p.section.as_deref().filter(|s| !s.trim().is_empty())) {
-        (Some(_), _) => bundle::SCHEMA.trim_end().to_string(),
-        (None, Some(title)) => section(bundle::LLMS_FULL, title)?,
-        (None, None) => if p.full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end().to_string(),
+        (Some(_), _) => bundle::schema(lang)?,
+        (None, Some(title)) => section(&bundle::llms_full(lang)?, title)?,
+        (None, None) if p.full => bundle::llms_full(lang)?,
+        (None, None) => bundle::llms(lang)?,
     };
-    sink.line(&text)?;
+    sink.line(text.trim_end())?;
     Ok(Status::Ok)
 }
 
@@ -82,7 +87,10 @@ mod tests {
 
     #[test]
     fn the_bundled_documentation_has_the_schema() {
-        assert!(section(bundle::LLMS_FULL, "Message types").unwrap().contains("| 72 |"));
-        assert!(section(bundle::SCHEMA, "Tables of schema 69").unwrap().contains("### Events"));
+        let (full, schema) = (bundle::llms_full(Lang::En).unwrap(), bundle::schema(Lang::En).unwrap());
+        assert!(section(&full, "Message types").unwrap().contains("| 72 |"));
+        assert!(section(&schema, "Tables of schema 69").unwrap().contains("### Events"));
+        let ru = bundle::llms_full(Lang::Ru).unwrap();
+        assert!(section(&ru, "типы СООБЩЕНИЙ").unwrap().contains("| 72 |"));
     }
 }
