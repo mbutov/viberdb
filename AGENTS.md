@@ -85,7 +85,8 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
-* `docs [--full] [--section TITLE]` - `llms.txt` (or `llms-full.txt`, or one
+* `docs [schema] [--full] [--section TITLE]` - `llms.txt` (or the pages of the
+  database, `docs/en/{schema,codes,versions}.md`; or `llms-full.txt`, or one
   section of it) from the binary.
 * `mcp` - an MCP server on stdin and stdout (spec 011): the reading commands
   (`info`, `chats`, `contacts`, `messages`, `search`, `attachments` without
@@ -126,7 +127,8 @@ contact (text is name and phone), file, pin, deleted (72, for everyone), service
 (66, 67, 69, 77: members of a group added, removed, left), call, reaction
 (with `--reactions`; text names the token of the liked message),
 `typeN` for unknown codes, or `unknown` when the message has no type.
-Codes and table layout: `docs/en/schema.md`.
+Table layout: `docs/en/schema.md`; codes: `docs/en/codes.md`; Viber versions,
+old schemas and their transitions: `docs/en/versions.md`.
 
 ## Attachments
 
@@ -323,7 +325,8 @@ Layers in detail:
   TSV quoted like a CSV writer, text.
 * `setup/` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS;
   `bundle.rs` (with `build.rs`) - the files the binary carries: the
-  documentation (`llms.txt`, `llms-full.txt` from `docs/en`); `install`
+  documentation (`llms.txt`, `llms-full.txt` from `docs/en`, and the pages of
+  the database for `docs schema`); `install`
   writes it into the data directory (`~/.local/share/viberdb`, Windows the
   installation directory) and removes the viberdb-unsee of earlier versions,
   `uninstall` removes it.

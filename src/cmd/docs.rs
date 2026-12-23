@@ -1,4 +1,4 @@
-//! `docs [--full] [--section TITLE]`: the documentation for agents from the binary.
+//! `docs [TOPIC] [--full] [--section TITLE]`: the documentation for agents from the binary.
 
 use clap::Args;
 
@@ -9,6 +9,9 @@ use crate::setup::bundle;
 
 #[derive(Args)]
 pub struct Params {
+    /// schema: the documentation of the database in full (tables, codes, Viber versions)
+    #[arg(value_name = "TOPIC", value_parser = ["schema"], conflicts_with_all = ["full", "section"])]
+    pub topic: Option<String>,
     /// the whole documentation (llms-full.txt)
     #[arg(long)]
     pub full: bool,
@@ -18,9 +21,10 @@ pub struct Params {
 }
 
 pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let text = match p.section.as_deref().filter(|s| !s.trim().is_empty()) {
-        Some(title) => section(bundle::LLMS_FULL, title)?,
-        None => if p.full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end().to_string(),
+    let text = match (p.topic.as_deref(), p.section.as_deref().filter(|s| !s.trim().is_empty())) {
+        (Some(_), _) => bundle::SCHEMA.trim_end().to_string(),
+        (None, Some(title)) => section(bundle::LLMS_FULL, title)?,
+        (None, None) => if p.full { bundle::LLMS_FULL } else { bundle::LLMS }.trim_end().to_string(),
     };
     sink.line(&text)?;
     Ok(Status::Ok)
@@ -78,6 +82,7 @@ mod tests {
 
     #[test]
     fn the_bundled_documentation_has_the_schema() {
-        assert!(section(bundle::LLMS_FULL, "Messages.Type").unwrap().contains("| 72 |"));
+        assert!(section(bundle::LLMS_FULL, "Message types").unwrap().contains("| 72 |"));
+        assert!(section(bundle::SCHEMA, "Tables of schema 69").unwrap().contains("### Events"));
     }
 }

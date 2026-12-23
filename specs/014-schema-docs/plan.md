@@ -111,11 +111,10 @@ that reads them from the page, so a sample cannot change without its test.
 
 1. The plan and the tasks (this PR); the decisions of the agent in the Clarifications of the spec.
 2. Code 66: a service message, not a deleted one (code, golden outputs, `schema.md`, `changes.md`).
-3. US1, US2: `schema.md` and `codes.md` in both languages, `docs schema`, `llms-full.txt`, the test of
-   the codes, `info` and the described schemas.
-4. US3, 016 FR-006, FR-007: `versions.md` - the supported versions, the old schemas and every
-   transition.
-5. US1: `queries.md` - the 10 samples and their test on schemas 69, 83 and 85.
+3. US1, US2, US3, 016 FR-006, FR-007: `schema.md`, `codes.md` and `versions.md` in both languages
+   (the pages link each other, so they come together), `docs schema`, `llms-full.txt`, the test of the
+   codes, `info` and the described schemas.
+4. US1: `queries.md` - the 10 samples and their test on schemas 69, 83 and 85.
 
 ## Complexity Tracking
 

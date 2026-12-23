@@ -42,23 +42,25 @@ code, from `viberdb docs schema`.
 **Independent Test**: `docs schema` prints the pages; the test of the codes; the test of the pages and
 headings in both languages.
 
-- [ ] T005 [P] [US1] `docs/{en,ru}/schema.md`: what `sql` reads (cache, `--backup`, `--plain`, any
+- [x] T005 [P] [US1] `docs/{en,ru}/schema.md`: what `sql` reads (cache, `--backup`, `--plain`, any
   SQLite program on a backup), the files of a profile and `config.db`, how to tell the schema, times
   and ids, the tables and columns of 69 and of 83, 85 with their meaning, units and links, the viberdb
   tables of a backup copy (kept)
-- [ ] T006 [P] [US2] `docs/{en,ru}/codes.md`: `Events.Type`, message types (with the word of `type`),
+- [x] T006 [P] [US2] `docs/{en,ru}/codes.md`: `Events.Type`, message types (with the word of `type`),
   statuses, direction, message and client flags, `ChatInfo.Flags`, `PGType`, `PGRole`, call type and
   outcome, reaction kinds, `Info` keys, metadata types; each with versions and source
-- [ ] T007 [US2] `src/viber/codes.rs`: the test that every code viberdb names or uses is in
+- [x] T007 [US2] `src/viber/codes.rs`: the test that every code viberdb names or uses is in
   `docs/{en,ru}/codes.md` (FR-006)
-- [ ] T008 [US1] `build.rs`, `src/setup/bundle.rs`: the new pages in `llms-full.txt`, `SCHEMA` (the
+- [x] T008 [US1] `build.rs`, `src/setup/bundle.rs`: the new pages in `llms-full.txt`, `SCHEMA` (the
   pages of the schema); `src/cmd/docs.rs`: TOPIC `schema`; unit tests; golden `help/docs.text`
-- [ ] T009 [US1] `src/viber/schema.rs`, `src/cmd/info.rs`: the described schemas, a string schema
+- [x] T009 [US1] `src/viber/schema.rs`, `src/cmd/info.rs`: the described schemas, a string schema
   (`13.9.0.2`) as a string; unit tests
-- [ ] T010 [US1] `zensical.{en,ru}.toml`: the navigation; `index.md` and `llms.txt`: `docs schema`;
+- [x] T010 [US1] `zensical.{en,ru}.toml`: the navigation; `index.md` and `llms.txt`: `docs schema`;
   `AGENTS.md`; `changes.md`
 
 ## Phase 4: User Story 3, 016 FR-006 and FR-007 - Versions, old schemas, transitions (P3)
+
+In the PR of Phase 3: the pages link each other.
 
 **Goal**: the list of supported Viber versions and schemas, every old schema and every transition from
 `13.9.0.2` to 85, in our own words.
@@ -66,14 +68,14 @@ headings in both languages.
 **Independent Test**: the page names every described schema and each transition between neighbours
 (SC-003 of 016); the headings match in both languages.
 
-- [ ] T011 [016] `docs/{en,ru}/versions.md`: the table of versions (platform, schema, format, read by
+- [x] T011 [016] `docs/{en,ru}/versions.md`: the table of versions (platform, schema, format, read by
   viberdb or only described), how the format depends on the profile
-- [ ] T012 [016] [US3] the old schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67: how each differs from 69
-- [ ] T013 [016] [US3] the transitions `13.9.0.2` -> 18 (the string steps summed up), 18 -> 40,
+- [x] T012 [016] [US3] the old schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67: how each differs from 69
+- [x] T013 [016] [US3] the transitions `13.9.0.2` -> 18 (the string steps summed up), 18 -> 40,
   40 -> 48, 48 -> 51, 51 -> 59, 59 -> 60, 60 -> 67, 67 -> 69, 69 -> 83 (with the mapping of columns),
   83 -> 85: tables, columns, indexes, data moves, what Viber drops
-- [ ] T014 [016] `src/viber/schema.rs`: a test that every schema `schema::described` knows is a
-  heading of `versions.md`; `changes.md`
+- [x] T014 [016] `src/viber/schema.rs`: a test that every schema `schema::described` knows is a
+  row of the table of versions in `versions.md`; `changes.md`
 
 ## Phase 5: User Story 1 - The samples (P1)
 

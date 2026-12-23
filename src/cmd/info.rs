@@ -121,10 +121,16 @@ fn counts(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
         });
         m.insert("sync_report".into(), report);
     }
-    // spec 014 FR-008: the schema (the last row of Versions, e.g. 69.0.0.0 -> 69) and the Viber that wrote last
-    let schema = schema::version(c, "main");
-    m.insert("schema_version".into(), schema.map_or(Value::Null, Value::from));
-    m.insert("schema_described".into(), Value::Bool(schema::described(schema)));
+    // spec 014 FR-008: the schema (the last row of Versions, e.g. 69.0.0.0 -> 69; the string of a string
+    // schema such as 13.9.0.2) and the Viber that wrote last
+    let schema = schema::version_text(c, "main");
+    let shown = match (schema.as_deref().and_then(schema::number), &schema) {
+        (Some(n), _) => Value::from(n),
+        (None, Some(text)) => Value::from(text.clone()),
+        (None, None) => Value::Null,
+    };
+    m.insert("schema_version".into(), shown);
+    m.insert("schema_described".into(), Value::Bool(schema::described(schema.as_deref())));
     m.insert("viber_version".into(), schema::viber_version(c, "main").map_or(Value::Null, Value::from));
     m.insert("events".into(), one(sql::COUNT_EVENTS)?);
     m.insert("chats".into(), one(sql::COUNT_CHATS)?);

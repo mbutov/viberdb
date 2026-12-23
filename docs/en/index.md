@@ -99,12 +99,12 @@ the chat name, the phone of the other person and the names and phones of group m
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
 | `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones, `--deleted` only those of deleted messages |
-| `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
+| `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md), [codes](codes.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
 | `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
-| `docs` | the documentation for agents (`llms.txt`, `--full` the whole site, `--section TITLE` one section) from the binary, without network |
+| `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section) from the binary, without network |
 | `mcp` | an MCP server for agents on stdin and stdout ([MCP server](#mcp-server)) |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 
