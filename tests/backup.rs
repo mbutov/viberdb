@@ -572,6 +572,11 @@ fn messages_deleted_in_viber_stay_in_the_copy() {
     assert!(copy[2].get("deleted_in_viber").is_none(), "no fields without a mark");
     let found = v.on_copy(&["--format", "json", "search", "привет"]);
     assert_eq!(found.len(), 2, "a deleted message is found in the copy");
+    // --deleted: the marked ones, with a text and other filters too (spec 005 FR-023)
+    assert_eq!(texts(&v.on_copy(&["--format", "json", "search", "--deleted"])), ["hi", "Привет"]);
+    assert_eq!(texts(&v.on_copy(&["--format", "json", "search", "hi", "--deleted"])), ["hi"]);
+    assert_eq!(texts(&v.on_copy(&["--format", "json", "messages", "Alice", "--deleted"])), ["Привет", "hi"]);
+    assert_eq!(texts(&v.live(&["--format", "json", "messages", "Alice", "--deleted"])), [""], "type deleted");
     // the marks stay as they are on the next runs
     v.writes(NEW_MESSAGE);
     let r = &v.backup(&[])[0];

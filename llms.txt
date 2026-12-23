@@ -58,10 +58,17 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `contacts [--grep T]` - contact ids, phones, names; `--grep` matches the name, the name in Viber and
   the phone. Names ignore case and "ё"/"е"; a phone matches in any form (`80291234567`,
   `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`.
-- `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]` - one chat in time order.
-- `search TEXT [--chat CHAT] [--since T] [--until T] [--limit N] [--meta]` - case-insensitive search,
-  newest first, in message text, file names, link previews, shared contacts and pins.
-- `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat are; copy them out.
+- `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - one chat in
+  time order.
+- `search [TEXT] [--chat CHAT] [--kind group|direct] [--from CONTACT|me] [--type T[,T]] [--deleted]
+  [--since T] [--until T] [--limit N] [--meta]` - case-insensitive search ("ё" = "е"), newest first, in
+  message text, file names, link previews, shared contacts, pins and invitations; without TEXT at least
+  one filter. Ask for the author and type at once ("photos from Ivan": `--from Ivan --type photo`)
+  instead of filtering records yourself. Records add `hit`, `block` and `match` (where it matched:
+  `text`, `file_name`, `link`, `contact`, `pin`, `invite`, `meta`); more matches than `--limit`:
+  `N matches, M shown` on stderr. `--deleted`: only messages deleted in Viber.
+- `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
+  out.
 - `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that
   writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...) is refused.
 - `watch [--chat CHAT]... [--reactions] [--since CURSOR|10m|TIME] [--interval S]` - follow a running

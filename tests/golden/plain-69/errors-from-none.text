@@ -1,0 +1,3 @@
+--- stderr
+viberdb: no contact matches 'nobody'; see `viberdb contacts`
+--- exit 1

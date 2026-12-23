@@ -1,0 +1,3 @@
+time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	hit	block	match
+2025-12-06 05:55:40	1765000540000	10	Alice	false	Alice	+375000000002	unknown	no type	1009								false	true		
+2025-12-06 05:54:40	1765000480000	10	Alice	false	Alice	+375000000002	type99		1008								false	true		

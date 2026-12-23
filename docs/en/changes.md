@@ -71,6 +71,11 @@ Other changes:
   also searches the name a person gave in Viber, `chats --grep` the names and phones of group members;
   each row then has `match` (`name`, `client_name`, `phone`; `name`, `phone`, `member`), in the text
   in brackets (spec 005). A chat given by name or phone is found the same way.
+* `search` takes the filters `--from CONTACT|me`, `--type TYPE[,TYPE...]`, `--kind group|direct` and
+  `--deleted` and works without a text when a filter is given; it folds "ё" to "е" too. Its records
+  have three more fields: `hit`, `block` and `match` (where it matched: `text`, `file_name`, `link`,
+  `contact`, `pin`, `invite`, `meta`). When there are more matches than `--limit`, stderr says how
+  many. `messages` and `attachments` take `--deleted` (spec 005).
 
 ## 0.6.0 (2026-12-22)
 

@@ -19,6 +19,59 @@ pub const GROUP_FLAG: i64 = 4;
 /// ChatInfo.PGType of a community or channel.
 pub const COMMUNITY: i64 = 3;
 
+/// The codes of a message deleted in Viber (`deleted`).
+pub const DELETED: [i64; 2] = [DELETED_BY_ADMIN, DELETED_FOR_EVERYONE];
+
+/// The names of `message_type`, then `typeN` and `unknown`: what `search --type` takes.
+pub const TYPE_NAMES: [&str; 16] = [
+    "text",
+    "photo",
+    "video",
+    "sticker",
+    "location",
+    "voice",
+    "formatted",
+    "link",
+    "contact",
+    "file",
+    "pin",
+    "deleted",
+    "service",
+    "call",
+    "typeN",
+    "unknown",
+];
+
+/// Message codes by the names of `type` (`search --type`): known names, `typeN` for a code without a
+/// name, `unknown` for a message without a code.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TypeSet {
+    pub codes: Vec<i64>,
+    pub unknown: bool,
+}
+
+impl TypeSet {
+    /// Adds the codes of a name; false for a name that is not a type of a message.
+    pub fn add(&mut self, name: &str) -> bool {
+        if name == "unknown" {
+            self.unknown = true;
+            return true;
+        }
+        if let Some(n) = name.strip_prefix("type").and_then(|n| n.parse::<i64>().ok())
+            && message_type(n).is_none()
+        {
+            self.codes.push(n);
+            return true;
+        }
+        let codes: Vec<i64> = (0..=CODES_UP_TO).filter(|&c| message_type(c) == Some(name)).collect();
+        self.codes.extend(&codes);
+        !codes.is_empty()
+    }
+}
+
+/// The highest code `message_type` names.
+const CODES_UP_TO: i64 = 100;
+
 /// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x.
 pub fn message_type(code: i64) -> Option<&'static str> {
     Some(match code {
@@ -38,4 +91,17 @@ pub fn message_type(code: i64) -> Option<&'static str> {
         CALL => "call",
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn type_names_to_codes() {
+        let mut t = TypeSet::default();
+        assert!(t.add("voice") && t.add("deleted") && t.add("type99") && t.add("unknown"));
+        assert_eq!(t, TypeSet { codes: vec![6, 7, 66, 72, 99], unknown: true });
+        assert!(!t.add("reaction") && !t.add("bogus") && !t.add("type2"), "type2 is photo");
+    }
 }

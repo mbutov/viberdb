@@ -25,6 +25,9 @@ pub struct Params {
     /// resolve local paths of attachments
     #[arg(long)]
     pub files: bool,
+    /// only messages deleted in Viber (type deleted, or marked in a backup copy)
+    #[arg(long)]
+    pub deleted: bool,
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
@@ -42,6 +45,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         limit: last,
         reactions: p.reactions,
         newest_first: last.is_some(),
+        deleted: p.deleted,
         ..Default::default()
     };
     let mut rows = Vec::new();

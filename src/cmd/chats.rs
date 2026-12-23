@@ -15,6 +15,16 @@ pub enum Kind {
     Direct,
 }
 
+impl Kind {
+    /// The `kind` of a chat record.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Group => "group",
+            Kind::Direct => "direct",
+        }
+    }
+}
+
 #[derive(Args)]
 pub struct Params {
     /// the name, the phone (in any form) or a member of the chat contains TEXT
@@ -35,11 +45,7 @@ fn wanted(data: &Data, grep: Option<&Grep>, p: &Params, c: &Chat) -> Option<Opti
         Some(g) => Some(data.chat_grep(c, g)?),
         None => None,
     };
-    let kind = match p.kind {
-        Some(Kind::Group) => "group",
-        Some(Kind::Direct) => "direct",
-        None => c.kind,
-    };
+    let kind = p.kind.map_or(c.kind, Kind::as_str);
     (c.kind == kind && (p.all || c.messages != 0)).then_some(matched)
 }
 

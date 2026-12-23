@@ -4,7 +4,7 @@
 
 use rusqlite::Connection;
 
-use super::codes::{CALL, EVENT_MESSAGE, EVENT_REACTION};
+use super::codes::{CALL, DELETED, EVENT_MESSAGE, EVENT_REACTION, TypeSet};
 use super::schema::{Generation, Layout, columns};
 use crate::base::error::Result;
 
@@ -71,6 +71,30 @@ fn reactions_29(owner: i64) -> String {
 /// 29.x: the reactions alone, as a subquery in the columns of `messages`.
 pub fn reactions(owner: i64) -> String {
     format!("({})", reactions_29(owner))
+}
+
+/// Rows of `messages` of the codes of `t`: `e.mtype` is the code, null for a message without one.
+pub fn type_condition(t: &TypeSet) -> String {
+    let mut parts = Vec::new();
+    if !t.codes.is_empty() {
+        let list: Vec<String> = t.codes.iter().map(i64::to_string).collect();
+        parts.push(format!("e.mtype in ({})", list.join(", ")));
+    }
+    if t.unknown {
+        parts.push(format!("(e.mtype is null and e.etype = {EVENT_MESSAGE})"));
+    }
+    if parts.is_empty() { "0".to_string() } else { format!("({})", parts.join(" or ")) }
+}
+
+/// Rows of `messages` deleted in Viber: of the codes of `deleted`, or, with `marks`, marked in the history
+/// of a backup copy (`ViberdbDeleted`, a table of viberdb).
+pub fn deleted_condition(marks: bool) -> String {
+    let codes = format!("e.mtype in ({}, {})", DELETED[0], DELETED[1]);
+    if marks {
+        format!("({codes} or (e.etype = {EVENT_MESSAGE} and e.EventID in (select EventID from ViberdbDeleted)))")
+    } else {
+        codes
+    }
 }
 
 /// Per chat: id, messages (edits that are shown by their original left out), first and last time.

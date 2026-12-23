@@ -23,8 +23,9 @@ pub use chats::Chat;
 pub use contacts::{Contact, Grep};
 pub use files::{Attachments, CopyFiles, Found};
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
-pub use message::Query;
+pub use message::{Author, Hit, Query};
 pub use record::{Body, Deleted, Event, Message, text_of};
+pub use search::Matcher;
 pub use time::{parse_time, ts_local};
 
 use crate::base::error::Result;
@@ -51,7 +52,6 @@ pub struct Data {
 impl Data {
     pub fn open(path: &Path, account_id: Option<&str>) -> Result<Data> {
         let con = sqlite::open_ro(path)?;
-        search::register(&con)?;
         let mut contacts = Vec::new();
         let mut by_id = HashMap::new();
         {
@@ -148,7 +148,8 @@ mod tests {
 
     fn found(data: &Data, text: &str) -> Vec<String> {
         let mut out = Vec::new();
-        data.messages(&Query { text: Some(text), ..Default::default() }, |m| {
+        let m = Matcher::substring(text, false);
+        data.messages(&Query { matcher: Some(&m), ..Default::default() }, |m| {
             out.push(m.json()["text"].as_str().unwrap_or("").to_string());
             Ok(())
         })
@@ -185,7 +186,8 @@ mod tests {
         let data = Data::open(&db, None).unwrap();
         let found = |text: &str, meta: bool| {
             let mut n = 0;
-            data.messages(&Query { text: Some(text), meta, ..Default::default() }, |_| {
+            let m = Matcher::substring(text, meta);
+            data.messages(&Query { matcher: Some(&m), ..Default::default() }, |_| {
                 n += 1;
                 Ok(())
             })
