@@ -18,40 +18,9 @@ use crate::base::json::{clean, plain, truthy};
 use crate::base::paths::show;
 use crate::base::sqlite;
 use crate::store::profile::{Account, Profile};
-
-pub const EVENT_MESSAGE: i64 = 0;
-pub const EVENT_REACTION: i64 = 3;
-
-/// SQL: the token of the message an edit event changes (Info.edit.token), else null; `e.Info` of
-/// events_source. Info is checked first: json_extract fails on text that is not JSON.
-const EDIT_OF: &str = "case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
-     then json_extract(e.Info, '$.edit.token') end";
-
-/// SQL: not an edit event whose original is in the history (the original shows the new text).
-const NOT_A_SHOWN_EDIT: &str = "coalesce(case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
-     then json_extract(e.Info, '$.edit.token') end in (select Token from Events), 0) = 0";
-
-/// Messages.Type in Viber 27.x (Events.Type = 0), Events.MessageType in Viber 29.x; see docs/en/schema.md.
-fn message_type(code: i64) -> Option<&'static str> {
-    Some(match code {
-        1 => "text",
-        2 => "photo",
-        3 => "video",
-        4 => "sticker",
-        5 => "location",
-        6 | 7 => "voice",
-        8 => "formatted",
-        9 => "link",
-        10 => "contact",
-        11 => "file",
-        15 => "pin",
-        // 66: deleted by a community admin; 72: deleted for everyone (Body and Info are cleared)
-        66 | 72 => "deleted",
-        77 => "service",
-        80 => "call",
-        _ => return None,
-    })
-}
+use crate::viber::codes::{EVENT_REACTION, GROUP_FLAG, message_type};
+use crate::viber::schema::{Generation, Layout};
+use crate::viber::sql::{self, NOT_A_SHOWN_EDIT};
 
 /// Local time of an epoch-ms timestamp, "YYYY-MM-DD HH:MM:SS".
 pub fn ts_local(ms: &Value) -> String {
@@ -213,9 +182,8 @@ pub struct Data {
     pub contacts: Vec<Contact>,
     by_id: HashMap<i64, usize>,
     pub self_id: i64,
-    /// Viber 29.x keeps message fields in Events and reactions in their own table,
-    /// Viber 27.x has Events (Type 0 message, 3 reaction) joined with Messages.
-    merged: bool,
+    /// The tables of the history: Viber 29.x or 27.x, the optional parts.
+    layout: Layout,
     chats: OnceCell<Vec<Chat>>,
     /// Tokens of messages that were edited (an edit is a separate event naming the original).
     edited: OnceCell<HashSet<i64>>,
@@ -239,7 +207,7 @@ impl Data {
         let mut contacts = Vec::new();
         let mut by_id = HashMap::new();
         {
-            let mut st = con.prepare("select ContactID, Name, ClientName, Number from Contact")?;
+            let mut st = con.prepare(sql::CONTACTS)?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
@@ -263,25 +231,9 @@ impl Data {
                 }
             }
         }
-        let merged = {
-            let mut st = con.prepare("pragma table_info(Events)")?;
-            let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
-            names.iter().any(|n| n == "MessageType")
-        };
+        let layout = Layout::detect(&con)?;
         let deleted = deletion_marks(&con)?;
-        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new(), edited: OnceCell::new(), deleted })
-    }
-
-    /// Whether `table` has `column` (the layouts differ between Viber versions and test fixtures).
-    fn has_column(&self, table: &str, column: &str) -> Result<bool> {
-        let mut st = self.con.prepare(&format!("pragma table_info({table})"))?;
-        let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
-        Ok(names.iter().any(|n| n == column))
-    }
-
-    /// 29.x: reactions have a table of their own (a minimal database may lack it).
-    fn has_reactions(&self) -> Result<bool> {
-        Ok(self.merged && self.has_column("Reactions", "ReactionID")?)
+        Ok(Data { con, contacts, by_id, self_id, layout, chats: OnceCell::new(), edited: OnceCell::new(), deleted })
     }
 
     pub fn contact(&self, id: i64) -> Option<&Contact> {
@@ -305,11 +257,10 @@ impl Data {
         Ok(self.chats.get_or_init(|| chats))
     }
 
-    #[expect(clippy::too_many_lines, reason = "R6: history/mod.rs is cut into files and the record gets a type (R7)")]
     fn load_chats(&self) -> Result<Vec<Chat>> {
         let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
         {
-            let mut st = self.con.prepare("select ChatID, ContactID from ChatRelation")?;
+            let mut st = self.con.prepare(sql::MEMBERS)?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 if let (Some(chat), Some(contact)) =
@@ -321,12 +272,7 @@ impl Data {
         }
         let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
         {
-            let sql = format!(
-                "select ChatID, count(*) n, min(TimeStamp) first, max(TimeStamp) last from {} e \
-                 where {NOT_A_SHOWN_EDIT} group by ChatID",
-                self.events_source(false)
-            );
-            let mut st = self.con.prepare(&sql)?;
+            let mut st = self.con.prepare(&sql::chat_stats(self.layout))?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 if let Some(chat) = sqlite::json(r.get_ref(0)?).as_i64() {
@@ -338,12 +284,11 @@ impl Data {
         // ChatInfo.Flags bit 4 marks a group (checked on 27.x and 29.x: every named chat has it, every
         // chat without it has exactly two members); groups without a name and with 0-1 members left
         // have only this mark
-        let flags = if self.has_column("ChatInfo", "Flags")? { "Flags" } else { "0" };
-        let mut st = self.con.prepare(&format!("select ChatID, Name, {flags} from ChatInfo"))?;
+        let mut st = self.con.prepare(&sql::chats(self.layout))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
-            let group_flag = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
+            let group_flag = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & GROUP_FLAG != 0);
             let others: Vec<i64> = members
                 .get(&id)
                 .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
@@ -440,7 +385,7 @@ impl Data {
         let mut sql = format!(
             // EventID breaks ties of the same time, so that --last N cuts where the full output does
             "select * from {} e where {} order by e.TimeStamp {dir}, e.EventID {dir}",
-            self.events_source(q.reactions),
+            sql::messages(self.layout, q.reactions.then_some(self.self_id)),
             if wheres.is_empty() { "1".to_string() } else { wheres.join(" and ") },
             dir = if q.newest_first { "desc" } else { "asc" }
         );
@@ -452,7 +397,8 @@ impl Data {
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query(rusqlite::params_from_iter(args))?;
         while let Some(r) = rows.next()? {
-            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
+            let cols: Vec<Value> =
+                (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             let mut m = self.message(&cols, &names);
             let was_edited = m.get("token").and_then(Value::as_i64).is_some_and(|t| edited.contains(&t));
             m.insert("edited".into(), Value::Bool(was_edited));
@@ -472,43 +418,9 @@ impl Data {
         if let Some(e) = self.edited.get() {
             return Ok(e);
         }
-        let sql = format!("select {EDIT_OF} t from {} e where t is not null", self.events_source(false));
-        let mut st = self.con.prepare(&sql)?;
+        let mut st = self.con.prepare(&sql::edited(self.layout))?;
         let set = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<HashSet<i64>>>()?;
         Ok(self.edited.get_or_init(|| set))
-    }
-
-    /// Subquery with one row per message (and reaction) in the same columns for both schemas.
-    fn events_source(&self, reactions: bool) -> String {
-        match (self.merged, reactions) {
-            (true, true) => format!("({} union all {})", Self::merged_messages(), self.merged_reactions()),
-            (true, false) => format!("({})", Self::merged_messages()),
-            (false, _) => format!(
-                "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
-                 m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath \
-                 from Events e left join Messages m on m.EventID = e.EventID \
-                 where e.Type in ({}))",
-                if reactions { "0, 3" } else { "0" }
-            ),
-        }
-    }
-
-    /// 29.x: the messages in the columns of events_source.
-    fn merged_messages() -> String {
-        format!(
-            "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
-             MessageType mtype, Body, Info, PayloadPath, ThumbnailPath from Events"
-        )
-    }
-
-    /// 29.x: the reactions in the columns of events_source (EventID is the ReactionID).
-    fn merged_reactions(&self) -> String {
-        format!(
-            "select ReactionID EventID, TimeStamp, ContactID = {} Direction, {EVENT_REACTION} etype, ChatID, \
-             ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath \
-             from Reactions",
-            self.self_id
-        )
     }
 
     // --- following the history (watch, events) -------------------------------------------
@@ -518,8 +430,8 @@ impl Data {
         let max = |sql: &str| -> Result<i64> {
             Ok(self.con.query_row(sql, [], |r| r.get::<_, Option<i64>>(0))?.unwrap_or(0))
         };
-        let reaction = if self.has_reactions()? { max("select max(ReactionID) from Reactions")? } else { 0 };
-        Ok(Cursor { event: max("select max(EventID) from Events")?, reaction, deletion: 0 })
+        let reaction = if self.layout.reactions_table { max(sql::LAST_REACTION_ID)? } else { 0 };
+        Ok(Cursor { event: max(sql::LAST_EVENT_ID)?, reaction, deletion: 0 })
     }
 
     /// What was recorded after `after`, in the order it was recorded, each with the cursor after it:
@@ -536,8 +448,9 @@ impl Data {
             let mut rows = st.query([from])?;
             let mut out = Vec::new();
             while let Some(r) = rows.next()? {
-                let cols: Vec<Value> =
-                    (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
+                let cols: Vec<Value> = (0..sql::MESSAGE_COLUMNS)
+                    .map(|i| r.get_ref(i).map(sqlite::json))
+                    .collect::<rusqlite::Result<_>>()?;
                 let mut m = self.message(&cols, &names);
                 // new: changed later only by an edit of its own; an edit carries the new text
                 let is_edit = m.contains_key("edit_of");
@@ -547,14 +460,14 @@ impl Data {
             Ok(out)
         };
         let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
-        if !self.merged {
+        if self.layout.generation == Generation::V27 {
             // 27.x: reactions are events too, one sequence
-            let all = rows(self.events_source(reactions), after.event)?;
+            let all = rows(sql::messages(self.layout, reactions.then_some(self.self_id)), after.event)?;
             return Ok(all.into_iter().map(|(id, m)| (Cursor { event: id, ..after }, m)).collect());
         }
-        let msgs = rows(format!("({})", Self::merged_messages()), after.event)?;
-        let reacts = if reactions && self.has_reactions()? {
-            rows(format!("({})", self.merged_reactions()), after.reaction)?
+        let msgs = rows(sql::messages(self.layout, None), after.event)?;
+        let reacts = if reactions && self.layout.reactions_table {
+            rows(sql::reactions(self.self_id), after.reaction)?
         } else {
             Vec::new()
         };
@@ -586,11 +499,12 @@ impl Data {
         }
         let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let sql = format!("select * from {} e where e.EventID in ({list})", self.events_source(false));
-        let mut st = self.con.prepare(&sql)?;
+        let query = format!("select * from {} e where e.EventID in ({list})", sql::messages(self.layout, None));
+        let mut st = self.con.prepare(&query)?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
+            let cols: Vec<Value> =
+                (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             out.insert(cols[0].as_i64().unwrap_or(0), self.message(&cols, &names));
         }
         Ok(out)

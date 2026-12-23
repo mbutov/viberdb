@@ -150,6 +150,15 @@ are in `specs/015-code-structure`:
   * `json.rs` - values as text (`plain`, `truthy`), names without bidi
     marks; `hash.rs` - hex, md5 and sha256 of files; `sqlite.rs` - read-only
     connections, column values as JSON and text, one read transaction.
+* `viber/` - what viberdb knows of the database of Viber: `schema.rs` (the
+  schemas 69, 83, 85, `Layout::detect`: the tables of 27.x or 29.x and the
+  optional parts, the schema and Viber version), `codes.rs` (message codes,
+  event types, flags), `sql.rs` (the normalized subquery of messages and
+  reactions with the same columns for every schema, the other queries over
+  Viber's tables), `migrate.rs` (our own translation of a history from schema
+  69 to 83, no SQL of Viber in the repository). Other code does not name
+  Viber's tables; the exception is the merge of a backup history
+  (`store/backup/history.rs`).
 * `store/` - where the bytes come from and where copies go:
   * `profile.rs` - profile directory, accounts in `config.db` (unencrypted,
     read by `profile_file.rs`: the bytes with the committed WAL applied,
@@ -204,8 +213,6 @@ are in `specs/015-code-structure`:
       (contacts and chats matched by MID, phone, token, the other person;
       taken ids become negative), the tables `ViberdbDeleted`,
       `ViberdbOrigin`, `ViberdbMembers`.
-    * `migrate.rs` - our own translation of a history from schema 69 to 83
-      (no SQL of Viber in the repository).
 * `history/mod.rs` - queries and message decoding for both schemas;
   `Attachments`; `Cursor` (last EventID, 29.x last ReactionID, position in
   the deletion journal - all AUTOINCREMENT), `after()` for following the

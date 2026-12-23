@@ -9,9 +9,7 @@ use crate::base::paths::{abspath, show};
 use crate::base::{platform, sqlite};
 use crate::out::{Record, Sink};
 use crate::store::{backup, cache};
-
-/// Schemas of the account database described in docs/en/schema.md.
-const DESCRIBED_SCHEMAS: [i64; 3] = [69, 83, 85];
+use crate::viber::{schema, sql};
 
 /// What `info` found: one object.
 struct Info(Map<String, Value>);
@@ -118,20 +116,13 @@ fn counts(s: &Source, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
         m.insert("sync_report".into(), report);
     }
     // spec 014 FR-008: the schema (the last row of Versions, e.g. 69.0.0.0 -> 69) and the Viber that wrote last
-    let schema = c
-        .query_row("select VersionNumber from Versions order by rowid desc limit 1", [], |r| {
-            r.get_ref(0).map(sqlite::text)
-        })
-        .ok()
-        .and_then(|v| v.split('.').next().and_then(|n| n.trim().parse::<i64>().ok()));
+    let schema = schema::version(c, "main");
     m.insert("schema_version".into(), schema.map_or(Value::Null, Value::from));
-    m.insert("schema_described".into(), Value::Bool(schema.is_some_and(|v| DESCRIBED_SCHEMAS.contains(&v))));
-    let viber_version =
-        c.query_row("select Value from Settings where Title = 'ViberVersion'", [], |r| r.get_ref(0).map(sqlite::text));
-    m.insert("viber_version".into(), viber_version.ok().map_or(Value::Null, Value::from));
-    m.insert("events".into(), one("select count(*) from Events")?);
-    m.insert("chats".into(), one("select count(*) from ChatInfo")?);
-    m.insert("contacts".into(), one("select count(*) from Contact")?);
-    m.insert("last_event".into(), one("select datetime(max(TimeStamp)/1000,'unixepoch','localtime') from Events")?);
+    m.insert("schema_described".into(), Value::Bool(schema::described(schema)));
+    m.insert("viber_version".into(), schema::viber_version(c, "main").map_or(Value::Null, Value::from));
+    m.insert("events".into(), one(sql::COUNT_EVENTS)?);
+    m.insert("chats".into(), one(sql::COUNT_CHATS)?);
+    m.insert("contacts".into(), one(sql::COUNT_CONTACTS)?);
+    m.insert("last_event".into(), one(sql::LAST_EVENT_TIME)?);
     Ok(m)
 }
