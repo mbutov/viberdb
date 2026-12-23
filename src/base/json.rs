@@ -3,6 +3,16 @@
 
 use serde_json::Value;
 
+/// One JSON line, non-ASCII kept as is.
+pub fn json_line(v: &Value) -> String {
+    v.to_string()
+}
+
+/// Indented JSON for a single object (`info --format json`).
+pub fn json_pretty(v: &Value) -> String {
+    serde_json::to_string_pretty(v).unwrap_or_default()
+}
+
 /// A value as text: strings as they are, null empty, lists joined with ", ", objects as JSON.
 pub fn plain(v: &Value) -> String {
     match v {

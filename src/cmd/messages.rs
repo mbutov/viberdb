@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use super::{Ctx, Status, render, time_arg};
 use crate::base::error::Result;
-use crate::history::{Attachments, Query, has_file};
+use crate::history::{Query, has_file};
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -31,12 +31,7 @@ pub struct Params {
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.source.open(sink)?;
     let chat = o.data.resolve_chat(&p.chat)?;
-    let att = match (&o.profile, &o.account, &o.backup) {
-        _ if !p.files => None,
-        (Some(prof), Some(acc), _) => Some(Attachments::new(prof, acc)),
-        (_, _, Some((dir, entry))) => Some(Attachments::in_backup(dir, &entry.files)),
-        _ => None,
-    };
+    let att = if p.files { o.attachments() } else { None };
     if p.files && att.is_none() {
         sink.note("viberdb: --files needs a profile (not --plain): no local paths");
     }

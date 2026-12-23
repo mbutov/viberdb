@@ -1,5 +1,6 @@
 //! viberdb command line. Run `viberdb --help` or `viberdb <command> --help`.
 
+mod backup;
 mod base;
 mod cli;
 mod cmd;

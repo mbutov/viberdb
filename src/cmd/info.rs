@@ -3,12 +3,13 @@
 use serde_json::{Map, Value};
 
 use super::{Ctx, Source, Status};
+use crate::backup;
 use crate::base::error::{Error, Result};
 use crate::base::json::plain;
 use crate::base::paths::{abspath, show};
 use crate::base::{platform, sqlite};
 use crate::out::{Record, Sink};
-use crate::store::{backup, cache};
+use crate::store::cache;
 use crate::viber::{schema, sql};
 
 /// What `info` found: one object.

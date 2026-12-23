@@ -196,29 +196,33 @@ are in `specs/015-code-structure`:
       or its journal open: closing a descriptor drops the POSIX locks of the
       process), `Session` (the key found once, for `watch` and `events
       --wait`), the checks of `decrypt -o`.
-  * The backup copy, `store/backup/` (spec `specs/002-backup`, research.md
-    there); its functions return records and stderr lines, `cmd/backup.rs`
-    gives them to the sink:
-    * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
-      accounts first, a plan (histories whose profile changed by the
-      fingerprint of the cache pages, files not yet in the copy), the free
-      space, then files, new history generations, the manifest (the commit)
-      and the removal of the previous generation; `open` and `info` for
-      `--backup`.
-    * `files.rs` - files and thumbnails of messages, avatars.
-    * `check.rs` - `--check`, `--repair`.
-    * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
-    * `history.rs` - a history: a page copy of the cache, Viber's triggers
-      dropped, the rows of the previous history the profile lost carried over
-      (contacts and chats matched by MID, phone, token, the other person;
-      taken ids become negative), the tables `ViberdbDeleted`,
-      `ViberdbOrigin`, `ViberdbMembers`.
-* `history/mod.rs` - queries and message decoding for both schemas;
-  `Attachments`; `Cursor` (last EventID, 29.x last ReactionID, position in
-  the deletion journal - all AUTOINCREMENT), `after()` for following the
-  history.
+* `history/` - reading a decrypted copy, whatever its schema: `mod.rs`
+  (`Data::open`, contacts), `chats.rs` (names, kinds, CHAT by id, name or
+  phone), `message.rs` (the query and the record of a message), `search.rs`
+  (case folding beyond ASCII in SQL), `files.rs` (`Attachments`: files of
+  messages by given folders or by the files of a copy), `follow.rs` (`Cursor`:
+  last EventID, 29.x last ReactionID, position in the deletion journal - all
+  AUTOINCREMENT; what came after it; event records), `time.rs`.
+* `backup/` - the backup copy (spec `specs/002-backup`, research.md there),
+  a layer above `store` and `history`: it syncs the caches, reads the history
+  and its files and writes the copy; its functions return records and
+  stderr lines, `cmd/backup.rs` gives them to the sink:
+  * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
+    accounts first, a plan (histories whose profile changed by the
+    fingerprint of the cache pages, files not yet in the copy), the free
+    space, then files, new history generations, the manifest (the commit)
+    and the removal of the previous generation; `open` and `info` for
+    `--backup`.
+  * `files.rs` - files and thumbnails of messages, avatars.
+  * `check.rs` - `--check`, `--repair`.
+  * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
+  * `history.rs` - a history: a page copy of the cache, Viber's triggers
+    dropped, the rows of the previous history the profile lost carried over
+    (contacts and chats matched by MID, phone, token, the other person;
+    taken ids become negative), the tables `ViberdbDeleted`,
+    `ViberdbOrigin`, `ViberdbMembers`.
 * `cmd/follow.rs` - `watch` and `events`: event records from the cache and the
-  deletion journal merged by time; cursor checks (ahead, older than the
+  deletion journal (`store/journal.rs`) merged by time (`history/follow.rs`); cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the
   size and mtime of viber.db and its WAL every `--interval` seconds, syncs
   the cache only after a change, opens the cache and the journal, reads and

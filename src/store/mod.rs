@@ -1,7 +1,6 @@
 //! Where the bytes come from and where copies go: the profile, keys, the SEE format, the WAL, the live
 //! database, the cache of an account with its deletion journal, the backup copy.
 
-pub mod backup;
 pub mod cache;
 pub mod decrypt;
 pub mod deletions;

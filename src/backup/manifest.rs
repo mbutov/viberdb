@@ -2,6 +2,7 @@
 //! description `<DIR>/README.txt`. The manifest is also the mark of a backup directory; it is replaced in
 //! one rename, which commits a run of `backup` (research R1).
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths;
+use crate::history::CopyFiles;
 
 /// The manifest file in DIR.
 pub const FILE: &str = "viberdb-backup.json";
@@ -323,7 +325,7 @@ pub fn load(dir: &Path) -> Result<Manifest> {
 
 /// Writes the manifest through a new private file and a rename: the commit of a run.
 pub fn save(dir: &Path, m: &Manifest) -> Result<u64> {
-    let text = crate::out::json_pretty(&m.to_json()) + "\n";
+    let text = crate::base::json::json_pretty(&m.to_json()) + "\n";
     write_private(dir, FILE, text.as_bytes())?;
     Ok(text.len() as u64)
 }
@@ -400,6 +402,21 @@ Without viberdb: sqlite3 <phone>/history-<N>.db, for example
 
 С viberdb - команды выше (viberdb --backup DIR ...). Без viberdb - sqlite3 и запрос выше.
 ";
+
+/// The files and thumbnails of messages of a copy by the key of their message (for `--backup`).
+pub fn message_files(dir: &Path, files: &[FileEntry]) -> HashMap<String, CopyFiles> {
+    let mut copy: HashMap<String, CopyFiles> = HashMap::new();
+    for f in files {
+        let slot = copy.entry(f.key.clone()).or_default();
+        let path = Some(path_in(dir, &f.path));
+        match f.kind.as_str() {
+            "file" => slot.0 = path,
+            "thumbnail" => slot.1 = path,
+            _ => {}
+        }
+    }
+    copy
+}
 
 #[cfg(test)]
 mod tests {

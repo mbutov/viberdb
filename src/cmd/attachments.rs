@@ -32,10 +32,8 @@ pub struct Params {
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.source.open(sink)?;
-    let att = match (&o.profile, &o.account, &o.backup) {
-        (Some(prof), Some(acc), _) => Attachments::new(prof, acc),
-        (_, _, Some((dir, entry))) => Attachments::in_backup(dir, &entry.files),
-        _ => return fail("attachments need a profile: the files are found next to it (not with --plain)"),
+    let Some(att) = o.attachments() else {
+        return fail("attachments need a profile: the files are found next to it (not with --plain)");
     };
     let chat = o.data.resolve_chat(&p.chat)?;
     list(&o.data, &att, &chat, p, sink)?;

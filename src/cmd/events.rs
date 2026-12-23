@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use serde_json::{Map, Value};
 
-use super::follow::{self, Batch, Deletions, Follow};
+use super::follow::{self, Deletions};
 use super::{Ctx, Status, chat_ids, render};
 use crate::base::error::Result;
 use crate::base::paths;
+use crate::history::{Batch, Follow};
 use crate::history::{Cursor, Data};
 use crate::out::{Record, Row, Sink};
 use crate::store::cache::Sync;
@@ -66,7 +67,7 @@ fn batch(data: &Data, deletions: Deletions<'_>, from: Option<Cursor>, p: &Params
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let pause = follow::interval(p.interval)?;
-    let from = p.after.as_deref().filter(|s| !s.is_empty()).map(follow::parse_cursor).transpose()?;
+    let from = p.after.as_deref().filter(|s| !s.is_empty()).map(crate::history::parse_cursor).transpose()?;
     let s = &ctx.source;
     if s.plain.is_some() {
         // a plain copy does not change: no waiting, no deletions (002 FR-004)
@@ -106,7 +107,7 @@ fn print(sink: &mut dyn Sink, batch: &Batch) -> Result<Status> {
     for w in &batch.warnings {
         sink.note(&format!("viberdb: {w}"));
     }
-    sink.columns(follow::COLUMNS);
+    sink.columns(crate::history::COLUMNS);
     for r in &batch.records {
         sink.record(&Row { json: r.clone(), text: render::event(r) })?;
     }
