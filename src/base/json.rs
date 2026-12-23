@@ -1,7 +1,7 @@
 //! Values as people read them: JSON values as text, whether a value counts as given, names without the
 //! marks Viber wraps them in.
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// One JSON line, non-ASCII kept as is.
 pub fn json_line(v: &Value) -> String {
@@ -21,6 +21,11 @@ pub fn plain(v: &Value) -> String {
         Value::Array(a) => a.iter().map(plain).collect::<Vec<_>>().join(", "),
         other => other.to_string(),
     }
+}
+
+/// A string field of a JSON object ("" when absent or not a string).
+pub fn field<'a>(m: &'a Map<String, Value>, k: &str) -> &'a str {
+    m.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
 /// Whether a value counts as given: null, false, 0, "" and empty containers do not.

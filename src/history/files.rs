@@ -6,37 +6,9 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
-
-use super::message::{Message, field};
+use super::record::{Message, text_of};
 use crate::base::hash::md5_file;
-use crate::base::json::truthy;
 use crate::base::paths::show;
-
-pub fn has_file(m: &Message) -> bool {
-    ["payload_path", "file_name", "thumbnail_path"].iter().any(|k| m.get(*k).is_some_and(truthy))
-}
-
-/// The size of the file of a message (fileInfo.FileSize, a number or a string), if known.
-pub fn file_size(m: &Message) -> Option<u64> {
-    match m.get("file_size") {
-        Some(Value::Number(n)) => n.as_u64(),
-        Some(Value::String(s)) => s.parse().ok(),
-        _ => None,
-    }
-}
-
-/// The key of a message in a backup copy: its token, or `c<chat>-<time>` for a message without one.
-pub fn message_key(m: &Message) -> String {
-    match m.get("token").and_then(Value::as_i64).filter(|&t| t != 0) {
-        Some(t) => t.to_string(),
-        None => format!(
-            "c{}-{}",
-            m.get("chat_id").and_then(Value::as_i64).unwrap_or(0),
-            m.get("ts").and_then(Value::as_i64).unwrap_or(0)
-        ),
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Found {
@@ -144,7 +116,7 @@ impl Attachments {
     /// (path, found); ("", Missing) when nothing is on disk.
     pub fn resolve(&self, m: &Message) -> (String, Found) {
         if let Some(copy) = &self.copy {
-            return match copy.get(&message_key(m)) {
+            return match copy.get(&m.key()) {
                 Some((Some(f), _)) => (show(f), Found::File),
                 Some((None, Some(t))) => (show(t), Found::Thumbnail),
                 _ => (String::new(), Found::Missing),
@@ -162,7 +134,7 @@ impl Attachments {
     /// The file of a message on disk: the stored path, the same name in the downloads folders, a
     /// download with its md5 (and size).
     pub fn find_file(&self, m: &Message) -> Option<PathBuf> {
-        let p = field(m, "payload_path");
+        let p = text_of(&m.payload_path);
         if !p.is_empty() {
             if Path::new(p).is_file() {
                 return Some(PathBuf::from(p));
@@ -174,16 +146,16 @@ impl Attachments {
                 }
             }
         }
-        let md5 = field(m, "file_md5");
+        let md5 = m.file_md5.as_str();
         if md5.is_empty() {
             return None;
         }
-        self.find_by_md5(md5, file_size(m))
+        self.find_by_md5(md5, m.file_bytes())
     }
 
     /// The thumbnail of a message on disk: the stored path, or the same name in the thumbnails folder.
     pub fn find_thumbnail(&self, m: &Message) -> Option<PathBuf> {
-        let t = field(m, "thumbnail_path");
+        let t = text_of(&m.thumbnail_path);
         if t.is_empty() {
             return None;
         }
@@ -207,14 +179,16 @@ mod tests {
         fs::write(downloads.join(".hidden"), "photo").unwrap();
         let att = Attachments::with_dirs(vec![downloads.clone()], d.path().join("Thumbnails"));
         let md5 = md5_file(&downloads.join("sub").join("renamed.jpg")).unwrap();
-        let mut m = Message::new();
-        m.insert("payload_path".into(), json!("/elsewhere/photo.jpg"));
-        m.insert("file_md5".into(), json!(md5));
-        m.insert("file_size".into(), json!(5));
+        let mut m = Message {
+            payload_path: json!("/elsewhere/photo.jpg"),
+            file_md5: md5,
+            file_size: json!(5),
+            ..Message::default()
+        };
         let (path, found) = att.resolve(&m);
         assert_eq!((path, found), (show(&downloads.join("sub").join("renamed.jpg")), Found::File));
         assert!(att.hashed.borrow().len() <= 2); // the two files of 5 bytes, never the video
-        m.insert("file_size".into(), json!(7));
+        m.file_size = json!(7);
         assert_eq!(att.resolve(&m).1, Found::Missing);
     }
 }

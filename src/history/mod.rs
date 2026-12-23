@@ -5,6 +5,7 @@ mod chats;
 mod files;
 mod follow;
 mod message;
+mod record;
 mod search;
 mod time;
 
@@ -16,11 +17,10 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 pub use chats::Chat;
-pub use files::{Attachments, CopyFiles, Found, file_size, has_file, message_key};
-pub use follow::{
-    Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since, record,
-};
-pub use message::{Message, Query, field};
+pub use files::{Attachments, CopyFiles, Found};
+pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
+pub use message::Query;
+pub use record::{Body, Deleted, Event, Message, text_of};
 pub use time::{parse_time, ts_local};
 
 use crate::base::error::Result;
@@ -37,7 +37,8 @@ pub struct Contact {
 }
 
 impl Contact {
-    pub fn to_json(&self) -> Map<String, Value> {
+    /// The record of `contacts`.
+    pub fn json(&self) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("id".into(), Value::from(self.id));
         m.insert("name".into(), Value::from(self.name.clone()));
@@ -155,12 +156,13 @@ pub mod fixtures {
 mod tests {
     use super::fixtures::make_db;
     use super::*;
+    use crate::base::json::field;
     use serde_json::json;
 
     fn found(data: &Data, text: &str) -> Vec<String> {
         let mut out = Vec::new();
         data.messages(&Query { text: Some(text), ..Default::default() }, |m| {
-            out.push(field(&m, "text").to_string());
+            out.push(m.json()["text"].as_str().unwrap_or("").to_string());
             Ok(())
         })
         .unwrap();
@@ -227,7 +229,7 @@ mod tests {
         let texts = |q: &Query| {
             let mut v = Vec::new();
             data.messages(q, |m| {
-                v.push(field(&m, "text").to_string());
+                v.push(m.json()["text"].as_str().unwrap_or("").to_string());
                 Ok(())
             })
             .unwrap();
@@ -254,7 +256,7 @@ mod tests {
         let data = Data::open(&db, Some("375000000001")).unwrap();
         let mut got = Vec::new();
         data.messages(&Query::default(), |m| {
-            got.push(m);
+            got.push(m.json());
             Ok(())
         })
         .unwrap();

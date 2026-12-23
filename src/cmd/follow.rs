@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::base::error::{Result, fail};
-use crate::history::{Batch, Cursor, Data, Follow, Message, Noticed, merge, not_ahead, ts_local};
+use crate::history::{Batch, Body, Cursor, Data, Deleted, Follow, Noticed, merge, not_ahead, ts_local};
 use crate::store::cache::{Cache, Sync, SyncReport};
 use crate::store::journal::{Entry, Journal};
 use crate::store::live::State;
@@ -129,11 +129,11 @@ fn journal_records(
         let (event, record) = if e.kind == "call" {
             // as it is now; gone meanwhile: its deletion follows
             let Some(mut m) = e.event_id.and_then(|id| calls.remove(&id)) else { continue };
-            m.insert("edited".into(), Value::Bool(true));
-            m.insert("edit_of".into(), m["token"].clone());
-            ("edited", m)
+            m.edited = true;
+            m.edit_of = Some(m.token.clone());
+            ("edited", Body::Message(Box::new(m)))
         } else {
-            ("deleted", deleted(data, &e)?)
+            ("deleted", Body::Deleted(deleted(data, &e)?))
         };
         out.push(Noticed { pos: e.pos, noticed: e.noticed, event, record });
     }
@@ -141,16 +141,15 @@ fn journal_records(
 }
 
 /// A deletion: when it was noticed, the chat, the token; no text.
-fn deleted(data: &Data, e: &Entry) -> Result<Message> {
-    let mut m = Message::new();
-    m.insert("time".into(), Value::from(ts_local(&Value::from(e.noticed))));
-    m.insert("ts".into(), Value::from(e.noticed));
-    m.insert("chat_id".into(), e.chat_id.map_or(Value::Null, Value::from));
-    m.insert("chat".into(), Value::from(e.chat_id.map(|c| data.chat_name(c)).transpose()?.unwrap_or_default()));
-    m.insert("type".into(), Value::from("deleted"));
-    m.insert("token".into(), e.token.clone());
-    m.insert("deleted_for".into(), Value::from(e.kind.clone()));
-    Ok(m)
+fn deleted(data: &Data, e: &Entry) -> Result<Deleted> {
+    Ok(Deleted {
+        time: ts_local(&Value::from(e.noticed)),
+        ts: e.noticed,
+        chat_id: e.chat_id,
+        chat: e.chat_id.map(|c| data.chat_name(c)).transpose()?.unwrap_or_default(),
+        token: e.token.clone(),
+        deleted_for: e.kind.clone(),
+    })
 }
 
 /// `--interval`: the pause between two looks at viber.db, 0.2-60 s (FR-003).

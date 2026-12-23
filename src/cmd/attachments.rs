@@ -12,8 +12,8 @@ use crate::base::error::{IoContext, Result, fail};
 use crate::base::hash::md5_file;
 use crate::base::json::{plain, truthy};
 use crate::base::paths::{extension, show};
-use crate::history::{Attachments, Chat, Data, Found, Message, Query, field, has_file};
-use crate::out::{Row, Sink};
+use crate::history::{Attachments, Chat, Data, Found, Message, Query};
+use crate::out::{Record, Sink};
 
 #[derive(Args)]
 pub struct Params {
@@ -59,7 +59,7 @@ fn list(data: &Data, att: &Attachments, chat: &Chat, p: &Params, sink: &mut dyn 
         ..Default::default()
     };
     data.messages(&q, |m| {
-        if !has_file(&m) {
+        if !m.has_file() {
             return Ok(());
         }
         let (path, kind) = att.resolve(&m);
@@ -75,34 +75,47 @@ fn list(data: &Data, att: &Attachments, chat: &Chat, p: &Params, sink: &mut dyn 
             Some(c) if !path.is_empty() => c.copy(&m, &path, kind)?,
             _ => String::new(),
         };
-        sink.record(&row(&m, &path, kind, &copied))
+        sink.record(&Attachment { m: &m, path: &path, status: kind, copied: &copied })
     })?;
     let copies = copier.map_or_else(String::new, |c| format!("; copied {}, already there {}", c.fresh, c.already));
     sink.note(&format!("files {}, thumbnails only {}, missing {}{copies}", n.files, n.thumbs, n.absent));
     Ok(())
 }
 
-/// The record of a file of a message.
-fn row(m: &Message, path: &str, kind: Found, copied: &str) -> Row {
-    let time = field(m, "time");
-    let sender = field(m, "sender");
-    let mut d = Map::new();
-    d.insert("time".into(), Value::from(time));
-    d.insert("sender".into(), Value::from(sender));
-    d.insert("type".into(), m["type"].clone());
-    d.insert("file_name".into(), m["file_name"].clone());
-    d.insert("status".into(), Value::from(kind.as_str()));
-    d.insert("path".into(), Value::from(path));
-    d.insert("copied_to".into(), Value::from(copied));
-    d.insert("token".into(), m["token"].clone());
-    let what = if truthy(&m["file_name"]) { plain(&m["file_name"]) } else { field(m, "type").to_string() };
-    let text = format!(
-        "{time}  {:9}  {:20}  {what}  {}",
-        kind.as_str(),
-        chars(sender, 20),
-        if copied.is_empty() { path } else { copied }
-    );
-    Row { json: d, text }
+/// The record of a file of a message: where it is, where it was copied.
+struct Attachment<'a> {
+    m: &'a Message,
+    path: &'a str,
+    status: Found,
+    copied: &'a str,
+}
+
+impl Record for Attachment<'_> {
+    fn json(&self) -> Map<String, Value> {
+        let m = self.m;
+        let mut d = Map::new();
+        d.insert("time".into(), Value::from(m.time.clone()));
+        d.insert("sender".into(), Value::from(m.sender.clone()));
+        d.insert("type".into(), Value::from(m.kind.clone()));
+        d.insert("file_name".into(), m.file_name.clone());
+        d.insert("status".into(), Value::from(self.status.as_str()));
+        d.insert("path".into(), Value::from(self.path));
+        d.insert("copied_to".into(), Value::from(self.copied));
+        d.insert("token".into(), m.token.clone());
+        d
+    }
+
+    fn text(&self) -> String {
+        let m = self.m;
+        let what = if truthy(&m.file_name) { plain(&m.file_name) } else { m.kind.clone() };
+        format!(
+            "{}  {:9}  {:20}  {what}  {}",
+            m.time,
+            self.status.as_str(),
+            chars(&m.sender, 20),
+            if self.copied.is_empty() { self.path } else { self.copied }
+        )
+    }
 }
 
 /// Copies of files as DIR/YYYY-MM/<time>_<sender>.<ext>; a file copied by an earlier run is reused.
@@ -121,13 +134,12 @@ impl Copier {
 
     /// The copy of the file `path` of a message: its path.
     fn copy(&mut self, m: &Message, path: &str, kind: Found) -> Result<String> {
-        let time = field(m, "time");
+        let time = &m.time;
         let ext = match extension(path) {
-            "" => extension(&plain(&m["file_name"])).to_string(),
+            "" => extension(&plain(&m.file_name)).to_string(),
             e => e.to_string(),
         };
-        let safe: String =
-            field(m, "sender").chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).take(30).collect();
+        let safe: String = m.sender.chars().map(|c| if c.is_alphanumeric() { c } else { '_' }).take(30).collect();
         let name = format!(
             "{}_{safe}{}",
             time.replace(':', "").replace(' ', "_"),

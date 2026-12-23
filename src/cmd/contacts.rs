@@ -26,7 +26,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             continue;
         }
         let text = format!("{:>6}  {:16}  {}", c.id, c.phone, c.name);
-        sink.record(&Row { json: c.to_json(), text })?;
+        sink.record(&Row { json: c.json(), text })?;
     }
     Ok(Status::Ok)
 }

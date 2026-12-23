@@ -1,12 +1,12 @@
 //! `chats`: ids, names, kinds, message counts, last activity; newest first.
 
 use clap::{Args, ValueEnum};
-use serde_json::{Map, Value};
 
 use super::render::chars;
 use super::{Ctx, Status, grep_hit};
 use crate::base::error::Result;
-use crate::history::{Chat, field};
+use crate::base::json::field;
+use crate::history::Chat;
 use crate::out::{Row, Sink};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -29,19 +29,6 @@ pub struct Params {
     pub limit: Option<usize>,
 }
 
-fn chat_row(c: &Chat) -> Map<String, Value> {
-    let mut d = Map::new();
-    d.insert("id".into(), Value::from(c.id));
-    d.insert("kind".into(), Value::from(c.kind));
-    d.insert("name".into(), Value::from(c.name.clone()));
-    d.insert("members".into(), Value::from(c.members));
-    d.insert("messages".into(), Value::from(c.messages));
-    d.insert("first".into(), Value::from(c.first.clone()));
-    d.insert("last".into(), Value::from(c.last.clone()));
-    d.insert("phones".into(), Value::from(if c.kind == "direct" { c.phones.join(" ") } else { String::new() }));
-    d
-}
-
 /// Whether a chat is listed.
 fn wanted(p: &Params, c: &Chat) -> bool {
     if let Some(g) = p.grep.as_deref().filter(|g| !g.is_empty())
@@ -60,7 +47,7 @@ fn wanted(p: &Params, c: &Chat) -> bool {
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.source.open(sink)?;
     for (n, c) in o.data.chats()?.iter().filter(|c| wanted(p, c)).enumerate() {
-        let d = chat_row(c);
+        let d = c.json();
         let phones = field(&d, "phones");
         let text = format!(
             "{:>6}  {:6}  {:>6}  {:16}  {}{}",

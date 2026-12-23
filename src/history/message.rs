@@ -7,6 +7,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use super::Data;
+use super::record::{Deletion, Message};
 use super::time::ts_local;
 use crate::base::error::Result;
 use crate::base::hash::hex;
@@ -22,9 +23,6 @@ pub fn md5_hex(file_hash: Option<&Value>) -> String {
         None => String::new(),
     }
 }
-
-/// One message (or reaction) as an ordered JSON object, the record printed by `messages` and `search`.
-pub type Message = Map<String, Value>;
 
 #[derive(Default)]
 pub struct Query<'a> {
@@ -85,13 +83,11 @@ impl Data {
             let cols: Vec<Value> =
                 (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             let mut m = self.message(&cols, &names);
-            let was_edited = m.get("token").and_then(Value::as_i64).is_some_and(|t| edited.contains(&t));
-            m.insert("edited".into(), Value::Bool(was_edited));
-            if let Some((noticed, scope)) = cols[0].as_i64().and_then(|id| self.deleted.get(&id))
-                && field(&m, "type") != "reaction"
+            m.edited = m.token.as_i64().is_some_and(|t| edited.contains(&t));
+            if let Some((noticed, scope)) = self.deleted.get(&m.event_id)
+                && m.kind != "reaction"
             {
-                m.insert("deleted_in_viber".into(), Value::from(ts_local(&Value::from(*noticed))));
-                m.insert("deleted_for".into(), Value::from(scope.clone()));
+                m.deleted = Some(Deletion { noticed: ts_local(&Value::from(*noticed)), scope: scope.clone() });
             }
             each(m)?;
         }
@@ -109,11 +105,10 @@ impl Data {
     }
 
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
-    /// PayloadPath, ThumbnailPath.
-    #[expect(clippy::too_many_lines, reason = "R6: history/mod.rs is cut into files and the record gets a type (R7)")]
+    /// PayloadPath, ThumbnailPath (`sql::MESSAGE_COLUMNS`); not edited, no mark of a backup copy.
     pub(super) fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
-        let [_, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
-            unreachable!("events_source has 12 columns")
+        let [id, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
+            unreachable!("the subquery of messages has 12 columns")
         };
         let info: Map<String, Value> = match info.as_str().filter(|s| !s.is_empty()).map(serde_json::from_str) {
             Some(Ok(Value::Object(m))) => m,
@@ -123,62 +118,67 @@ impl Data {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
-        let kind = if etype.as_i64() == Some(EVENT_REACTION) {
-            "reaction".to_string()
-        } else {
-            mtype.as_i64().and_then(message_type).map_or_else(
-                || if mtype.is_null() { "unknown".into() } else { format!("type{}", plain(mtype)) },
-                str::to_string,
-            )
-        };
-        let body = if truthy(body) { plain(body) } else { String::new() };
-        let get = |k: &str| info.get(k).cloned().unwrap_or(Value::from(""));
-        let text = match kind.as_str() {
-            "contact" => {
-                Value::from(format!("{} {}", plain(&get("Name")), plain(&get("PhoneNumber"))).trim().to_string())
-            }
-            "reaction" => Value::from(format!("reaction to message {body}")),
-            "deleted" | "service" | "voice" | "call" => Value::from(""),
-            "link" if body.is_empty() => get("URL"),
-            _ => Value::from(body.clone()),
-        };
+        let kind = kind(etype, mtype);
         let quote = match info.get("quote") {
             Some(Value::Object(m)) => Some(m),
             _ => None,
         };
         let from_quote = |k: &str| quote.and_then(|q| q.get(k)).cloned().unwrap_or(Value::Null);
         let outgoing = direction.as_f64() == Some(1.0);
-        let chat_name = chat_id.as_i64().and_then(|i| chat_names.get(&i)).cloned().unwrap_or_default();
         let sender_phone = if outgoing {
             String::new()
         } else {
             contact_id.as_i64().and_then(|i| self.contact(i)).map(|c| c.phone.clone()).unwrap_or_default()
         };
         let path_or_empty = |v: &Value| if truthy(v) { v.clone() } else { Value::from("") };
-
-        let mut m = Map::new();
-        m.insert("time".into(), Value::from(ts_local(ts)));
-        m.insert("ts".into(), ts.clone());
-        m.insert("chat_id".into(), chat_id.clone());
-        m.insert("chat".into(), Value::from(chat_name));
-        m.insert("outgoing".into(), Value::Bool(outgoing));
-        m.insert("sender".into(), Value::from(if outgoing { "me".to_string() } else { self.contact_name(contact_id) }));
-        m.insert("sender_phone".into(), Value::from(sender_phone));
-        m.insert("type".into(), Value::from(kind));
-        m.insert("text".into(), text);
-        m.insert("token".into(), token.clone());
-        m.insert("reply_to".into(), from_quote("token"));
-        m.insert("reply_text".into(), from_quote("text"));
-        m.insert("file_name".into(), fi.get("FileName").cloned().unwrap_or(Value::from("")));
-        m.insert("file_size".into(), fi.get("FileSize").cloned().unwrap_or(Value::Null));
-        m.insert("file_md5".into(), Value::from(md5_hex(fi.get("FileHash"))));
-        m.insert("payload_path".into(), path_or_empty(payload));
-        m.insert("thumbnail_path".into(), path_or_empty(thumb));
-        // an edit (shown when its original is not in the history, and by watch): the token it changes
-        if let Some(t) = info.get("edit").and_then(|e| e.get("token")) {
-            m.insert("edit_of".into(), t.clone());
+        Message {
+            event_id: id.as_i64().unwrap_or(0),
+            time: ts_local(ts),
+            ts: ts.clone(),
+            chat_id: chat_id.clone(),
+            chat: chat_id.as_i64().and_then(|i| chat_names.get(&i)).cloned().unwrap_or_default(),
+            outgoing,
+            sender: if outgoing { "me".to_string() } else { self.contact_name(contact_id) },
+            sender_phone,
+            text: text(&kind, body, &info),
+            kind,
+            token: token.clone(),
+            reply_to: from_quote("token"),
+            reply_text: from_quote("text"),
+            file_name: fi.get("FileName").cloned().unwrap_or(Value::from("")),
+            file_size: fi.get("FileSize").cloned().unwrap_or(Value::Null),
+            file_md5: md5_hex(fi.get("FileHash")),
+            payload_path: path_or_empty(payload),
+            thumbnail_path: path_or_empty(thumb),
+            edit_of: info.get("edit").and_then(|e| e.get("token")).cloned(),
+            edited: false,
+            deleted: None,
+            local_path: None,
         }
-        m
+    }
+}
+
+/// The kind of a message by its event type and code: text, photo, ... reaction, typeN, unknown.
+fn kind(etype: &Value, mtype: &Value) -> String {
+    if etype.as_i64() == Some(EVENT_REACTION) {
+        return "reaction".to_string();
+    }
+    mtype.as_i64().and_then(message_type).map_or_else(
+        || if mtype.is_null() { "unknown".into() } else { format!("type{}", plain(mtype)) },
+        str::to_string,
+    )
+}
+
+/// The text of a message of a kind: the body, the shared contact, the URL of a link without text.
+fn text(kind: &str, body: &Value, info: &Map<String, Value>) -> Value {
+    let body = if truthy(body) { plain(body) } else { String::new() };
+    let get = |k: &str| info.get(k).cloned().unwrap_or(Value::from(""));
+    match kind {
+        "contact" => Value::from(format!("{} {}", plain(&get("Name")), plain(&get("PhoneNumber"))).trim().to_string()),
+        "reaction" => Value::from(format!("reaction to message {body}")),
+        "deleted" | "service" | "voice" | "call" => Value::from(""),
+        "link" if body.is_empty() => get("URL"),
+        _ => Value::from(body),
     }
 }
 
@@ -195,11 +195,6 @@ pub(super) fn deletion_marks(con: &Connection) -> Result<HashMap<i64, (i64, Stri
     let mut st = con.prepare("select EventID, Noticed, DeletedFor from ViberdbDeleted")?;
     let marks = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
     Ok(marks)
-}
-
-/// A string field of a message ("" when absent or not a string).
-pub fn field<'a>(m: &'a Message, k: &str) -> &'a str {
-    m.get(k).and_then(Value::as_str).unwrap_or("")
 }
 
 #[cfg(test)]

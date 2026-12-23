@@ -240,7 +240,7 @@ pub fn to_83(con: &Connection) -> Result<()> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::history::{Data, Query, field};
+    use crate::history::{Data, Query};
     use serde_json::Value;
 
     /// A database in schema 69 with the cases the translation must get right: text, a sticker, a voice
@@ -350,7 +350,7 @@ pub mod tests {
         let data = Data::open(&db, Some("375000000001")).unwrap();
         let mut got = Vec::new();
         data.messages(&Query { reactions: true, ..Default::default() }, |m| {
-            got.push(field(&m, "type").to_string());
+            got.push(m.kind.clone());
             Ok(())
         })
         .unwrap();
