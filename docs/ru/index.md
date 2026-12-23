@@ -175,8 +175,9 @@ viberdb --format json search --deleted            # сообщения, удал
 
 Поля JSON: `time` (местное время), `ts` (мс от эпохи), `chat_id`, `chat`, `outgoing`, `sender` (`me` -
 свои сообщения), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
-`file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (текст изменяли, показан новый) и
-`local_path` с `--files`.
+`file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (текст изменяли, показан новый),
+`forwarded` (сообщение переслано: Viber хранит такую отметку; null у сообщения, содержимое которого
+Viber стёр, тип `deleted`) и `local_path` с `--files`.
 `token` и `reply_to` - 64-битные целые больше 2^53: разбирайте их без потери точности.
 В резервной копии (`--backup`) у сообщения, удалённого в Viber после того, как оно попало в копию, есть
 ещё `deleted_in_viber` (местное время, когда удаление замечено) и `deleted_for` (`everyone` - удалено у

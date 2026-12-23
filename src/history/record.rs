@@ -42,6 +42,8 @@ pub struct Message {
     /// an edit (shown when its original is not in the history, and by watch): the token it changes
     pub edit_of: Option<Value>,
     pub edited: bool,
+    /// a mark of a forward (spec 005 FR-020); None for a message whose content Viber erased
+    pub forwarded: Option<bool>,
     pub deleted: Option<Deletion>,
     /// `messages --files`: where the file is on disk ("" when it is not)
     pub local_path: Option<String>,
@@ -72,6 +74,7 @@ impl Message {
             m.insert("edit_of".into(), t.clone());
         }
         m.insert("edited".into(), Value::Bool(self.edited));
+        m.insert("forwarded".into(), self.forwarded.map_or(Value::Null, Value::Bool));
         if let Some(d) = &self.deleted {
             m.insert("deleted_in_viber".into(), Value::from(d.noticed.clone()));
             m.insert("deleted_for".into(), Value::from(d.scope.clone()));

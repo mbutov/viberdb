@@ -97,12 +97,12 @@ records, FR-017).
 
 ## Phase 6: FR-020 - forwarded
 
-- [ ] T024 `src/viber/schema.rs`, `src/viber/sql.rs`: the flag columns in the normalized subquery
+- [x] T024 `src/viber/schema.rs`, `src/viber/sql.rs`: the flag columns in the normalized subquery
   (0 without the column); `src/viber/codes.rs`: the bits (R11)
-- [ ] T025 `src/history/message.rs`, `src/history/record.rs`: `forwarded` after `edited`; null for
+- [x] T025 `src/history/message.rs`, `src/history/record.rs`: `forwarded` after `edited`; null for
   `deleted`
-- [ ] T026 `tests/support/history.rs`: `Messages.Flag` (69), `Events.MessageFlag` (83, 85), a message
-  with `generalFwdInfo`, one with bit 23, an outgoing one with client flag 4 (85); golden outputs
+- [x] T026 `tests/support/history.rs`: `Messages.Flag` (69), `Events.MessageFlag` (83, 85), a message
+  with `generalFwdInfo`, one with bit 23; the client flag 4 in a unit test (`history/mod.rs`); golden outputs
   blessed; docs, `changes.md`
 
 ## Phase 7: FR-019 - `--phones`

@@ -82,6 +82,11 @@ Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65, 67,
   message is changed in place (new `Body`, `Info.desktop_info.edit_token`); seen in 27.x and 29.x.
 * `messageReactions`: counts of reactions.
 * `pin`: pinned message.
+* `generalFwdInfo`: the message was forwarded (the number of forwards, the kind and id of the source
+  chat). Incoming forwards also have bit 23 (0x800000) of `Messages.Flag` (27.x) or
+  `Events.MessageFlag` (29.x), the only mark of forwards older than the key (about 2021); an own forward
+  of 29.9.2 had client flag 4 (`ClientFlag`). `Info.desktop_info.hasForwardIndication` is on only a part
+  of them. viberdb shows any of these marks as `forwarded`.
 
 ## From schema 69 to 83
 

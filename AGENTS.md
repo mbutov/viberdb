@@ -100,7 +100,9 @@ Ambiguous names fail with the list of candidates; then use the id.
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 `sender` (`me` for own messages), `sender_phone`, `type`, `text`, `token`,
 `reply_to`, `reply_text`, `file_name`, `file_size`, `file_md5`,
-`payload_path`, `thumbnail_path`, `edited`, and `local_path` with `--files`;
+`payload_path`, `thumbnail_path`, `edited`, `forwarded` (a mark of a forward:
+`Info.generalFwdInfo`, bit 23 of the message flag, client flag 4 of an own
+message; null for `deleted`), and `local_path` with `--files`;
 from a backup copy also `deleted_in_viber` and `deleted_for` (`everyone`,
 `me`) on messages deleted in Viber.
 An edit is an event of its own (`Info.edit.token` names the original, which

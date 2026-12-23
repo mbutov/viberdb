@@ -1,2 +1,2 @@
-time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	hit	block	match
-2025-12-06 05:48:40	1765000120000	10	Alice	true	me		text	hello / second line	1002	1001	Привет						true	true		text
+time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	forwarded	hit	block	match
+2025-12-06 05:48:40	1765000120000	10	Alice	true	me		text	hello / second line	1002	1001	Привет						true	false	true		text

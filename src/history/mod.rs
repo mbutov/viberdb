@@ -232,6 +232,36 @@ mod tests {
         assert_eq!(texts(&last), ["third"], "--last 1 is the last of the full output");
     }
 
+    /// FR-020: the key of Info, the bit of the message flag, the client flag of an own message; null when
+    /// Viber erased the content.
+    #[test]
+    fn forwarded_by_any_mark() {
+        let d = tempfile::tempdir().unwrap();
+        let db = d.path().join("plain.db");
+        let fwd = json!({"generalFwdInfo": {"forwardCount": 1}});
+        let texts = ["plain", "by info", "by flag", "own, client flag", "incoming, client flag", "erased"];
+        let infos = [None, Some(fwd), None, None, None, None];
+        make_db(&db, &texts.iter().zip(infos).map(|(t, i)| (*t, i, None)).collect::<Vec<_>>());
+        let con = Connection::open(&db).unwrap();
+        con.execute_batch(
+            "alter table Events add column MessageFlag INTEGER; alter table Events add column ClientFlag INTEGER;
+             update Events set MessageFlag = 8388608 where EventID = 3;
+             update Events set ClientFlag = 4, Direction = 1 where EventID = 4;
+             update Events set ClientFlag = 4 where EventID = 5;
+             update Events set MessageType = 72, MessageFlag = 8388608 where EventID = 6;",
+        )
+        .unwrap();
+        drop(con);
+        let data = Data::open(&db, None).unwrap();
+        let mut got = Vec::new();
+        data.messages(&Query::default(), |m| {
+            got.push(m.json()["forwarded"].clone());
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(got, [json!(false), json!(true), json!(true), json!(true), json!(false), json!(null)]);
+    }
+
     #[test]
     fn message_record() {
         let d = tempfile::tempdir().unwrap();
@@ -273,7 +303,8 @@ mod tests {
                 "file_md5",
                 "payload_path",
                 "thumbnail_path",
-                "edited"
+                "edited",
+                "forwarded"
             ]
         );
         let m = &got[0];

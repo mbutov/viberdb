@@ -82,6 +82,8 @@ pub struct Row {
     pub info: &'static str,
     pub payload: &'static str,
     pub thumbnail: &'static str,
+    /// Messages.Flag (27.x), Events.MessageFlag (29.x)
+    pub flag: i64,
 }
 
 /// A message of `(chat, author)`.
@@ -98,6 +100,7 @@ const fn row(id: i64, (chat, contact): (i64, i64), code: i64, body: &'static str
         info,
         payload: "",
         thumbnail: "",
+        flag: 0,
     }
 }
 
@@ -133,9 +136,11 @@ pub fn messages() -> Vec<Row> {
         row(7, (10, 2), 66, "gone", ""),
         row(8, (10, 2), 99, "", ""),
         Row { code: None, ..row(9, (10, 2), 0, "no type", "") },
-        row(10, (20, 3), 1, "tab\there, \"quoted\"", ""),
+        // forwarded: the bit of the message flag (old forwards have only it)
+        Row { flag: 0x80_0000, ..row(10, (20, 3), 1, "tab\there, \"quoted\"", "") },
         row(11, (20, 1), 4, "", ""),
-        row(12, (30, 4), 1, "yo", ""),
+        // forwarded: the key of Info
+        row(12, (30, 4), 1, "yo", r#"{"generalFwdInfo": {"forwardCount": 1}}"#),
         // an edit of message 2: the original already has the new text, so the edit is left out
         row(13, (10, 1), 1, "hello!\nsecond line", r#"{"edit": {"token": 1002}}"#),
         // an edit of a message that is not in the history: kept, it is all there is
@@ -209,13 +214,13 @@ fn tables_27(s: &mut String) {
         "create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER, Direction INTEGER,
                              Type INTEGER, ChatID INTEGER, ContactID INTEGER, Token INTEGER);
          create table Messages(EventID INTEGER PRIMARY KEY, Type INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT,
-                               ThumbnailPath TEXT);\n",
+                               ThumbnailPath TEXT, Flag INTEGER DEFAULT 0);\n",
     );
     for m in messages() {
         let _ = writeln!(
             s,
             "insert into Events values ({}, {}, {}, 0, {}, {}, {});
-             insert into Messages values ({}, {}, {}, {}, {}, {});",
+             insert into Messages values ({}, {}, {}, {}, {}, {}, {});",
             m.id,
             T0 + m.minute * 60000,
             i64::from(m.outgoing),
@@ -227,14 +232,15 @@ fn tables_27(s: &mut String) {
             quote(m.body),
             info(m.info),
             quote(m.payload),
-            quote(m.thumbnail)
+            quote(m.thumbnail),
+            m.flag
         );
     }
     for (id, minute, chat, contact, token, liked) in REACTIONS {
         let _ = writeln!(
             s,
             "insert into Events values ({id}, {}, {}, 3, {chat}, {contact}, {token});
-             insert into Messages values ({id}, null, '{liked}', null, '', '');",
+             insert into Messages values ({id}, null, '{liked}', null, '', '', 0);",
             T0 + minute * 60000,
             i64::from(contact == 1)
         );
@@ -248,7 +254,8 @@ fn tables_29(s: &mut String, schema: Schema) {
         s,
         "create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER NOT NULL,
                              Direction INTEGER NOT NULL, ChatID INTEGER, ContactID INTEGER, Token INTEGER NOT NULL,
-                             MessageType INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT{extra});
+                             MessageType INTEGER, Body TEXT, Info TEXT, PayloadPath TEXT, ThumbnailPath TEXT,
+                             MessageFlag INTEGER DEFAULT 0{extra});
          create table Reactions(ReactionID INTEGER PRIMARY KEY AUTOINCREMENT, ChatID INTEGER NOT NULL,
                                 MessageToken INTEGER NOT NULL, ContactID INTEGER, ReactionType TEXT NOT NULL,
                                 TimeStamp INTEGER NOT NULL, Token INTEGER NOT NULL DEFAULT 0);"
@@ -257,8 +264,8 @@ fn tables_29(s: &mut String, schema: Schema) {
         let _ = writeln!(
             s,
             "insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body, Info,
-                                PayloadPath, ThumbnailPath)
-             values ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {});",
+                                PayloadPath, ThumbnailPath, MessageFlag)
+             values ({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {});",
             m.id,
             T0 + m.minute * 60000,
             i64::from(m.outgoing),
@@ -269,7 +276,8 @@ fn tables_29(s: &mut String, schema: Schema) {
             quote(m.body),
             info(m.info),
             quote(m.payload),
-            quote(m.thumbnail)
+            quote(m.thumbnail),
+            m.flag
         );
     }
     for (id, minute, chat, contact, token, liked) in REACTIONS {

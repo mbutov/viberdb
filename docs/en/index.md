@@ -176,7 +176,8 @@ Around the matches and overview:
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`, `sender` (`me` for own
 messages), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
 `file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (the text was changed; it is the
-new one), and `local_path` with `--files`.
+new one), `forwarded` (the message was forwarded: Viber keeps a mark of it; null for a message whose
+content Viber erased, type `deleted`), and `local_path` with `--files`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
 From a backup copy (`--backup`), a message deleted in Viber after it got into the copy also has
 `deleted_in_viber` (local time it was noticed) and `deleted_for` (`everyone`, or `me`: gone from the

@@ -14,7 +14,7 @@ use crate::base::error::Result;
 use crate::base::hash::hex;
 use crate::base::json::{plain, truthy};
 use crate::base::sqlite;
-use crate::viber::codes::{EVENT_REACTION, TypeSet, message_type};
+use crate::viber::codes::{EVENT_REACTION, FORWARD_INFO, FORWARDED_CLIENT_FLAG, FORWARDED_FLAG, TypeSet, message_type};
 use crate::viber::sql::{self, NOT_A_SHOWN_EDIT};
 
 /// fileInfo.FileHash (base64 of md5) as hex; "" when it is absent or malformed.
@@ -185,10 +185,12 @@ impl Data {
     }
 
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
-    /// PayloadPath, ThumbnailPath (`sql::MESSAGE_COLUMNS`); not edited, no mark of a backup copy.
+    /// PayloadPath, ThumbnailPath, flag, cflag (`sql::MESSAGE_COLUMNS`); not edited, no mark of a backup
+    /// copy.
     pub(super) fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
-        let [id, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
-            unreachable!("the subquery of messages has 12 columns")
+        let [id, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb, flag, cflag] = c
+        else {
+            unreachable!("the subquery of messages has 14 columns")
         };
         let info: Map<String, Value> = match info.as_str().filter(|s| !s.is_empty()).map(serde_json::from_str) {
             Some(Ok(Value::Object(m))) => m,
@@ -211,6 +213,12 @@ impl Data {
             contact_id.as_i64().and_then(|i| self.contact(i)).map(|c| c.phone.clone()).unwrap_or_default()
         };
         let path_or_empty = |v: &Value| if truthy(v) { v.clone() } else { Value::from("") };
+        // a message whose content Viber erased may have lost the mark with it
+        let forwarded = (kind != "deleted").then(|| {
+            info.contains_key(FORWARD_INFO)
+                || flag.as_i64().is_some_and(|f| f & FORWARDED_FLAG != 0)
+                || (outgoing && cflag.as_i64().is_some_and(|f| f & FORWARDED_CLIENT_FLAG != 0))
+        });
         Message {
             event_id: id.as_i64().unwrap_or(0),
             time: ts_local(ts),
@@ -232,6 +240,7 @@ impl Data {
             thumbnail_path: path_or_empty(thumb),
             edit_of: info.get("edit").and_then(|e| e.get("token")).cloned(),
             edited: false,
+            forwarded,
             deleted: None,
             local_path: None,
         }

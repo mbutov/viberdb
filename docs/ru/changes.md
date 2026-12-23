@@ -83,6 +83,10 @@ viberdb сам расшифровывает базу Viber: ни Viber, ни е�
 * `search --context N` (`--context-before N`, `--context-after N`) показывает сообщения вокруг
   каждого совпадения блоками (`hit`, `block`), `--oldest` - сначала старые, `--summary --by chat` -
   строку на чат с `messages`, `first` и `last` вместо сообщений (спецификация 005).
+* У записей сообщений всех команд (`messages`, `search`, `watch`, `events`) после `edited` есть
+  `forwarded`: true, если у Viber есть отметка пересылки (`Info.generalFwdInfo`, бит 23 флага
+  сообщения, флаг клиента 4 у своего сообщения), null у сообщения, содержимое которого Viber стёр
+  (спецификация 005).
 
 ## 0.6.0 (2026-12-22)
 
