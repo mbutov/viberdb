@@ -21,7 +21,11 @@ fn commands() -> Vec<String> {
 fn llms_txt_and_agents_md_name_every_command() {
     let commands = commands();
     assert!(commands.len() > 10, "{commands:?}");
-    for (file, text) in [("llms.txt", include_str!("../llms.txt")), ("AGENTS.md", include_str!("../AGENTS.md"))] {
+    for (file, text) in [
+        ("llms.txt", include_str!("../llms.txt")),
+        ("llms.ru.txt", include_str!("../llms.ru.txt")),
+        ("AGENTS.md", include_str!("../AGENTS.md")),
+    ] {
         for c in &commands {
             assert!(text.contains(&format!("`{c}")), "{file} does not mention the command {c}");
         }
@@ -75,4 +79,29 @@ fn the_site_has_the_same_pages_and_headings_in_both_languages() {
             assert!(index.contains(&format!("`{c}")), "docs/{lang}/index.md does not mention the command {c}");
         }
     }
+}
+
+#[test]
+fn llms_txt_has_the_same_headings_in_both_languages() {
+    assert_eq!(
+        heading_levels(include_str!("../llms.txt")),
+        heading_levels(include_str!("../llms.ru.txt")),
+        "headings of llms.txt and llms.ru.txt differ"
+    );
+}
+
+#[test]
+fn docs_prints_both_languages() {
+    let run = |args: &[&str]| {
+        let out = Command::new(BIN).arg("docs").args(args).output().unwrap();
+        assert!(out.status.success(), "{args:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    assert_eq!(run(&[]).trim_end(), include_str!("../llms.txt").trim_end());
+    assert_eq!(run(&["--lang", "ru"]).trim_end(), include_str!("../llms.ru.txt").trim_end());
+    let ru = run(&["schema", "--lang", "ru"]);
+    assert!(ru.starts_with(include_str!("../docs/ru/schema.md").lines().next().unwrap()), "{ru:.80}");
+    assert!(run(&["--full", "--lang", "ru"]).contains(include_str!("../docs/ru/versions.md")));
+    let bad = Command::new(BIN).args(["docs", "--lang", "de"]).output().unwrap();
+    assert!(!bad.status.success());
 }

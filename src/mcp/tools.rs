@@ -309,6 +309,7 @@ mod tests {
         assert!(events["description"].as_str().unwrap().contains("only when the owner asked"));
         let docs = tools.iter().find(|t| t["name"] == "docs").unwrap();
         assert!(docs["inputSchema"]["properties"].get("account").is_none());
+        assert_eq!(docs["inputSchema"]["properties"]["lang"]["enum"], json!(["en", "ru"]));
     }
 
     #[test]

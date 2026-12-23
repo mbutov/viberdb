@@ -20,8 +20,9 @@ Ask the user before downloading or installing anything.
   `viberdb install` copies it into `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`),
   `viberdb upgrade` replaces it with the newest release (sha256-checked).
 - It needs only a Viber profile: not Viber itself, its libraries or the network. The binary carries
-  this documentation (`viberdb docs`, `viberdb docs --full`) and keeps a decrypted copy per account in
-  its cache (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).
+  this documentation (`viberdb docs`, `viberdb docs --full`, in Russian with `--lang ru`) and keeps a
+  decrypted copy per account in its cache (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`,
+  Windows `%LOCALAPPDATA%\viberdb`).
 - Other architectures: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Rules
@@ -96,9 +97,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
-- `docs [schema] [--full] [--section TITLE]` - this text (or the database for `sql` in full: tables,
-  codes, query samples, Viber versions and schemas; or the whole documentation, or one section of it, for example
-  `--section "Message types"`) from the binary, without network.
+- `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - this text (or the database for `sql` in
+  full: tables, codes, query samples, Viber versions and schemas; or the whole documentation, or one
+  section of it, for example `--section "Message types"`) from the binary, without network;
+  `--lang ru` - in Russian.
 - `mcp` - an MCP server on stdin/stdout for agents (see "MCP server" below); the user starts it from the
   settings of their agent.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.

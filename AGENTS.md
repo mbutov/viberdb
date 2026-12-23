@@ -85,9 +85,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
-* `docs [schema] [--full] [--section TITLE]` - `llms.txt` (or the pages of the
-  database, `docs/en/{schema,codes,queries,versions}.md`; or `llms-full.txt`, or one
-  section of it) from the binary.
+* `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - `llms.txt` (or the
+  pages of the database, `docs/en/{schema,codes,queries,versions}.md`; or
+  `llms-full.txt`, or one section of it) from the binary; `--lang ru` - the same in
+  Russian (`llms.ru.txt`, `docs/ru`).
 * `mcp` - an MCP server on stdin and stdout (spec 011): the reading commands
   (`info`, `chats`, `contacts`, `messages`, `search`, `attachments` without
   `--copy-to`, `sql`, `events`, `docs`) are its tools, with the same
@@ -325,10 +326,12 @@ Layers in detail:
   command puts records and notes) and `Out`, the sink of the CLI: JSON Lines,
   TSV quoted like a CSV writer, text.
 * `setup/` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS;
-  `bundle.rs` (with `build.rs`) - the files the binary carries: the
-  documentation (`llms.txt`, `llms-full.txt` from `docs/en`, and the pages of
-  the database for `docs schema`); `install`
-  writes it into the data directory (`~/.local/share/viberdb`, Windows the
+  `files.rs` (with `build.rs`) - the files the binary carries (`llms.txt`,
+  `llms.ru.txt`, `docs/en/*.md`, `docs/ru/*.md`), a text by its path: the
+  only way to them, string constants now, an archive may replace them;
+  `bundle.rs` - the documentation in English and Russian made of them
+  (`llms.txt`, `llms-full.txt`, the pages of the database for `docs schema`);
+  `install` writes it into the data directory (`~/.local/share/viberdb`, Windows the
   installation directory) and removes the viberdb-unsee of earlier versions,
   `uninstall` removes it.
 
@@ -370,7 +373,9 @@ Documentation for people is the site https://mbutov.github.io/viberdb/
 pages and their headings must match (`tests/docs.rs`).
 `llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
 short version of this file for agents outside the repository; keep both in
-step (`tests/docs.rs` checks that they name every command). README and
+step (`tests/docs.rs` checks that they name every command). `llms.ru.txt`
+(published at https://mbutov.github.io/viberdb/ru/llms.txt) is its Russian
+version with the same headings; change both together. README and
 README.ru are short and point to the site.
 The development documentation (`specs/`, the constitution, this file, code
 comments, commit messages and PRs) is in English only (owner decision

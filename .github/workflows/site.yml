@@ -7,7 +7,7 @@ on:
   push:
     branches: [master]
   pull_request:
-    paths: ['docs/**', 'zensical.*.toml', 'llms.txt', '.github/workflows/site.yml']
+    paths: ['docs/**', 'zensical.*.toml', 'llms.txt', 'llms.ru.txt', '.github/workflows/site.yml']
   # a release is created with the workflow token, whose events start no workflows: follow the run instead
   workflow_run:
     workflows: [release]
@@ -48,9 +48,17 @@ jobs:
               mkdir -p "$3/$sub"
               cp -r "$1/local/out/$lang/." "$3/$sub"
             done
-            cp "$1/llms.txt" "$3/"
-            # for agents: the English documentation in one file
-            for f in index changes keys schema; do cat "$1/docs/en/$f.md"; echo; done > "$3/llms-full.txt"
+            # for agents: llms.txt and the documentation in one file, in each language (the pages of
+            # llms-full.txt are those of src/setup/bundle.rs PAGES); a release before 0.7.0 has no Russian
+            for lang in en ru; do
+              sub=$([ "$lang" = en ] || echo "$lang/")
+              src=$([ "$lang" = en ] && echo llms.txt || echo "llms.$lang.txt")
+              [ -f "$1/$src" ] || continue
+              cp "$1/$src" "$3/${sub}llms.txt"
+              for f in index changes keys schema codes queries versions; do
+                if [ -f "$1/docs/$lang/$f.md" ]; then cat "$1/docs/$lang/$f.md"; echo; fi
+              done > "$3/${sub}llms-full.txt"
+            done
           }
           # the newest published release X.Y.Z that already has the site; until there is one, master is the root
           TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \

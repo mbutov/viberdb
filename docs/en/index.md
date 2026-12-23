@@ -104,7 +104,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
 | `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
-| `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section) from the binary, without network |
+| `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section, `--lang ru` in Russian) from the binary, without network |
 | `mcp` | an MCP server for agents on stdin and stdout ([MCP server](#mcp-server)) |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 

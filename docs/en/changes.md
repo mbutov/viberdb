@@ -102,6 +102,10 @@ Other changes:
   schema` prints them, `docs --full` and the MCP tool `docs` (`topic`) have them. `info` shows the
   string schema of Viber 13.9 as `"13.9.0.2"` (it read as 13), and `schema_described` is true for
   every schema the documentation describes (spec 014, 016).
+* The binary carries the documentation in Russian too: `viberdb docs --lang ru` (and the argument
+  `lang` of the MCP tool `docs`) prints `llms.txt`, `--full`, `--section` and `docs schema` in Russian;
+  `install` writes the Russian `llms.txt` and `llms-full.txt` into `docs/ru/` of the data directory,
+  and the site publishes them at `/ru/llms.txt` and `/ru/llms-full.txt` (#147).
 * Code 66 is the group service message "a member was added", not a deleted message: its `type` is
   `service` (was `deleted`), and `--deleted` and `--type deleted` no longer find it; 67 (several
   members added) and 69 (a member removed) are `service` too (were `type67`, `type69`) (spec 014).
