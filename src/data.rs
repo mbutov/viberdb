@@ -221,6 +221,9 @@ pub struct Data {
     chats: OnceCell<Vec<Chat>>,
     /// Tokens of messages that were edited (an edit is a separate event naming the original).
     edited: OnceCell<HashSet<i64>>,
+    /// The history of a backup copy: messages marked "deleted in Viber" (ViberdbDeleted, spec 002
+    /// FR-023) by EventID, with the time it was noticed (ms) and for whom.
+    deleted: HashMap<i64, (i64, String)>,
 }
 
 impl Data {
@@ -267,7 +270,8 @@ impl Data {
             let names: Vec<String> = st.query_map([], |r| r.get::<_, String>(1))?.collect::<rusqlite::Result<_>>()?;
             names.iter().any(|n| n == "MessageType")
         };
-        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new(), edited: OnceCell::new() })
+        let deleted = deletion_marks(&con)?;
+        Ok(Data { con, contacts, by_id, self_id, merged, chats: OnceCell::new(), edited: OnceCell::new(), deleted })
     }
 
     /// Whether `table` has `column` (the layouts differ between Viber versions and test fixtures).
@@ -453,6 +457,12 @@ impl Data {
             let mut m = self.message(&cols, &names);
             let was_edited = m.get("token").and_then(Value::as_i64).is_some_and(|t| edited.contains(&t));
             m.insert("edited".into(), Value::Bool(was_edited));
+            if let Some((noticed, scope)) = cols[0].as_i64().and_then(|id| self.deleted.get(&id))
+                && field(&m, "type") != "reaction"
+            {
+                m.insert("deleted_in_viber".into(), Value::from(ts_local(&Value::from(*noticed))));
+                m.insert("deleted_for".into(), Value::from(scope.clone()));
+            }
             each(m)?;
         }
         Ok(())
@@ -663,6 +673,21 @@ impl Data {
         }
         m
     }
+}
+
+/// The marks "deleted in Viber" of the history of a backup copy; none in other databases.
+fn deletion_marks(con: &Connection) -> Result<HashMap<i64, (i64, String)>> {
+    let exists: i64 = con.query_row(
+        "select count(*) from sqlite_master where type = 'table' and name = 'ViberdbDeleted'",
+        [],
+        |r| r.get(0),
+    )?;
+    if exists == 0 {
+        return Ok(HashMap::new());
+    }
+    let mut st = con.prepare("select EventID, Noticed, DeletedFor from ViberdbDeleted")?;
+    let marks = st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?;
+    Ok(marks)
 }
 
 /// A string field of a message ("" when absent or not a string).
