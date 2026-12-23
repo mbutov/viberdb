@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Резервная копия истории
+# Specification Quality Checklist: History backup
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- 2026-12-22, решения владельца: одна постоянно обновляемая копия вместо ряда снимков (FR-001, FR-006, FR-007, FR-009; FR-008 снято, его правило о том, что из копии ничего не удаляется, перенесено в FR-006); без исполняемого файла viberdb (FR-018 снято); прерванное обновление оставляет прежнюю копию, лишние файлы убирает `backup --check --repair` (FR-009, FR-019).
-- Проверено на живых профилях 2026-12-23: версия Viber (`Settings.ViberVersion`) и версия схемы (`Versions`: 69, 83, 85) есть во всех профилях (FR-017); переход 69 -> 83 воспроизведён своими запросами (Assumptions). Открыт вопрос владельцу: пометка удалений при чистке сообществ самим Viber (Assumptions). Пороги SC-002 - оценка, замерить.
+- 2026-12-22, owner decisions: one backup that is kept up to date instead of a series of snapshots (FR-001, FR-006, FR-007, FR-009; FR-008 removed, its rule that nothing is deleted from the backup moved to FR-006); no viberdb executable in the backup (FR-018 removed); an interrupted update leaves the previous backup, `backup --check --repair` removes the extra files (FR-009, FR-019).
+- Checked on live profiles 2026-12-23: the Viber version (`Settings.ViberVersion`) and the schema version (`Versions`: 69, 83, 85) are present in all profiles (FR-017); the 69 -> 83 schema migration was reproduced with our own queries (Assumptions). Open question to the owner: marking of deletions when Viber itself cleans up communities (Assumptions). The SC-002 thresholds are an estimate, to be measured.

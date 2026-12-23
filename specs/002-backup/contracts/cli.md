@@ -1,59 +1,61 @@
-# Contract: командная строка
+# Contract: command line
 
 ## `viberdb backup DIR [--no-files] [--force]`
 
-- Источник - профиль (`--profile`, `--account`, `--machine-id`, `--user`, `--key`, `--downloads`,
-  `--refresh` как у остальных команд); без `--account` - все аккаунты профиля с `viber.db`.
-- `DIR` должен существовать (иначе код 1, ничего не создаётся); внутри профиля Viber - код 1 и с
-  `--force`; непустой и без `viberdb-backup.json` - код 1 без `--force`.
-- `--no-files` - только история (без файлов, миниатюр и аватаров).
-- `--force` - принять непустой чужой каталог; чужие файлы не трогаются.
-- С `--backup` или `--plain` - код 1 (источник копии - только профиль).
-- Второй запуск на тот же `DIR` во время первого - код 1, `DIR` не меняется.
-- Нет места - код 1 до записи. Ключ не подошёл, аккаунтов нет - код 1, копия не меняется.
-- Схема профиля новее известных - история профиля сохраняется в `unsupported/`, код 1, подсказка
-  `viberdb upgrade`.
-- stdout - сводка по аккаунту в `--format`:
+- The source is the profile (`--profile`, `--account`, `--machine-id`, `--user`, `--key`, `--downloads`,
+  `--refresh` as in the other commands); without `--account` - all profile accounts with `viber.db`.
+- `DIR` must exist (otherwise exit code 1, nothing is created); inside the Viber profile - exit code 1, also
+  with `--force`; non-empty and without `viberdb-backup.json` - exit code 1 without `--force`.
+- `--no-files` - only the history (without files, thumbnails and avatars).
+- `--force` - accept a foreign non-empty directory; foreign files are not touched.
+- With `--backup` or `--plain` - exit code 1 (the source of the backup is only the profile).
+- A second run on the same `DIR` during the first one - exit code 1, `DIR` does not change.
+- No space - exit code 1 before writing. The key did not fit, no accounts - exit code 1, the backup does not
+  change.
+- A profile schema newer than the known ones - the profile history is saved to `unsupported/`, exit code 1,
+  hint `viberdb upgrade`.
+- stdout - a summary per account in `--format`:
 
-| Поле | Тип | Смысл |
+| Field | Type | Meaning |
 | --- | --- | --- |
-| `account` | строка | телефон |
-| `path` | строка | файл истории |
-| `state` | строка | местное время состояния профиля |
-| `messages` | число | сообщений в истории копии |
-| `new_messages` | число | сообщений профиля, которых не было в копии |
-| `files` | число | файлов, скопированных этим запуском (с миниатюрами и аватарами) |
-| `missing_files` | число | файлов сообщений, которых нет ни в копии, ни на машине |
-| `deleted` | число | сообщений с пометкой "удалено в Viber" |
-| `bytes` | число | записано в `DIR` этим запуском |
+| `account` | string | phone |
+| `path` | string | history file |
+| `state` | string | local time of the profile state |
+| `messages` | number | messages in the backup history |
+| `new_messages` | number | profile messages that were not in the backup |
+| `files` | number | files copied by this run (with thumbnails and avatars) |
+| `missing_files` | number | message files that are neither in the backup nor on the machine |
+| `deleted` | number | messages with the "deleted in Viber" mark |
+| `bytes` | number | written to `DIR` by this run |
 
-- stderr при успехе пуст; предупреждения - ответ по прежнему кэшу (001), не удалось сделать `DIR` личным.
+- stderr is empty on success; warnings - the answer is from the previous cache (001), `DIR` could not be
+  made private.
 
 ## `viberdb backup --check [--repair] DIR`
 
-- Код 0 - копия цела (после `--repair` - если проблем не осталось), иначе 1.
-- stderr - по строке на проблему: `<путь относительно DIR>: <что>` (`missing`, `size`, `md5`,
-  `damaged`, `extra`, `removed`, `restored`); без текста сообщений.
-- stdout - запись на аккаунт: `account`, `files`, `problems`, `removed`, `restored`.
-- `--repair` без `--check` - ошибка разбора аргументов, код 1.
+- Exit code 0 - the backup is intact (after `--repair` - if no problems are left), otherwise 1.
+- stderr - one line per problem: `<path relative to DIR>: <what>` (`missing`, `size`, `md5`,
+  `damaged`, `extra`, `removed`, `restored`); without message text.
+- stdout - a record per account: `account`, `files`, `problems`, `removed`, `restored`.
+- `--repair` without `--check` - argument parsing error, exit code 1.
 
-## Глобальный `--backup DIR`
+## Global `--backup DIR`
 
-- Открывает историю аккаунта копии: `--account PHONE`, иначе аккаунт по умолчанию описи.
-- Работают: `info`, `chats`, `contacts`, `messages` (с `--files` - пути внутри копии), `search`,
-  `attachments` (файлы из копии, `--copy-to` копирует из неё), `sql`.
-- Код 1 с объяснением: `decrypt`, `watch`, `events`, `backup`; `--backup` вместе с `--plain`.
-- Записи сообщений помеченных: `deleted_in_viber` (местное время), `deleted_for` (`everyone`, `me`);
-  у остальных этих полей нет.
+- Opens the history of a backup account: `--account PHONE`, otherwise the default account of the manifest.
+- Work: `info`, `chats`, `contacts`, `messages` (with `--files` - paths inside the backup), `search`,
+  `attachments` (files from the backup, `--copy-to` copies from it), `sql`.
+- Exit code 1 with an explanation: `decrypt`, `watch`, `events`, `backup`; `--backup` together with `--plain`.
+- Records of marked messages: `deleted_in_viber` (local time), `deleted_for` (`everyone`, `me`);
+  other records do not have these fields.
 
 ## `info --backup DIR`
 
-Поля: `backup` (путь), `created`, `updated`, `viberdb`, `machine`, `platform`, `accounts` (список:
+Fields: `backup` (path), `created`, `updated`, `viberdb`, `machine`, `platform`, `accounts` (list:
 `id`, `nick`, `default`, `in_profile`, `state`, `viber_version`, `schema_version`, `key_scheme`,
-`messages`, `deleted`, `files`, `schema_changes`), а для выбранного аккаунта - `account`, `decrypted`
-(путь истории), `schema_version`, `schema_described`, `viber_version`, `events`, `chats`, `contacts`,
+`messages`, `deleted`, `files`, `schema_changes`), and for the selected account - `account`, `decrypted`
+(history path), `schema_version`, `schema_described`, `viber_version`, `events`, `chats`, `contacts`,
 `last_event`.
 
 ## `uninstall`
 
-Не трогает каталоги копий (FR-021): удаляет только кэш и установленную команду.
+Does not touch backup directories (FR-021): it deletes only the cache and the installed command.

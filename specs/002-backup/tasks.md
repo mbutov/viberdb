@@ -1,112 +1,112 @@
-# Tasks: Резервная копия истории
+# Tasks: History backup
 
 **Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md),
 [data-model.md](./data-model.md), [contracts/cli.md](./contracts/cli.md), [quickstart.md](./quickstart.md)
 
-**Tests**: обязательны (конституция, VI); только синтетические профили (`tests/support/sample.rs`).
-`backup --add` (004) в эту функцию не входит.
+**Tests**: required (constitution, VI); synthetic profiles only (`tests/support/sample.rs`).
+`backup --add` (004) is not part of this feature.
 
 ## Format: `[ID] [P?] [Story] Description`
 
-- **[P]**: можно делать параллельно (разные файлы, нет зависимостей от незавершённых задач)
-- **[Story]**: история из spec.md (US1, US2, US3) или требование (FR-xxx) для фаз после историй
+- **[P]**: can run in parallel (different files, no dependencies on unfinished tasks)
+- **[Story]**: a story from spec.md (US1, US2, US3) or a requirement (FR-xxx) for the phases after the stories
 
 ## Phase 1: Setup
 
-- [x] T001 Пустые модули `src/backup.rs`, `src/manifest.rs`, `src/history.rs`, `src/migrate.rs`, подключить в `src/main.rs`; возможность `Win32_Storage_FileSystem` у `windows-sys` в `Cargo.toml`
+- [x] T001 Empty modules `src/backup.rs`, `src/manifest.rs`, `src/history.rs`, `src/migrate.rs`, wire them in `src/main.rs`; the `Win32_Storage_FileSystem` feature of `windows-sys` in `Cargo.toml`
 
-## Phase 2: Foundational (блокирует все истории)
+## Phase 2: Foundational (blocks all stories)
 
-- [x] T002 [P] Опись в `src/manifest.rs` (data-model.md `Manifest`, `Manifest.accounts`, `Manifest.files`): чтение, запись через временный файл и переименование (0600, `fsync`), README.txt (английский и русский, переписывается только при изменении текста); тесты: туда и обратно, токен больше 2^53 без потерь, повреждённая опись - ошибка
-- [x] T003 [P] Имя машины и свободное место в `src/platform.rs` (`gethostname`, `statvfs`; Windows - `COMPUTERNAME`, `GetDiskFreeSpaceExW`); тест: место во временном каталоге больше 0
-- [x] T004 [P] Отпечаток кэша в `src/cache.rs` (research R3): SHA-256 nonce страниц под блокировкой аккаунта и отпечаток файла; тест: одинаковый у кэша и его копии, другой после записи Viber
-- [x] T005 Каталог копии в `src/backup.rs` (data-model.md `BackupDir`): проверки `DIR` (нет, внутри профиля, чужой непустой без `--force`), права 0700/0600, блокировка `.viberdb-backup.lock` (`try_lock`, занято - код 1); тесты на каждый отказ
+- [x] T002 [P] Manifest in `src/manifest.rs` (data-model.md `Manifest`, `Manifest.accounts`, `Manifest.files`): read, write through a temporary file and a rename (0600, `fsync`), README.txt (English and Russian, rewritten only when the text changes); tests: round trip, a token greater than 2^53 without loss, a damaged manifest - error
+- [x] T003 [P] Machine name and free space in `src/platform.rs` (`gethostname`, `statvfs`; Windows - `COMPUTERNAME`, `GetDiskFreeSpaceExW`); test: the space in the temporary directory is greater than 0
+- [x] T004 [P] Cache fingerprint in `src/cache.rs` (research R3): SHA-256 of the page nonces under the account lock, and the file fingerprint; test: the same for a cache and its copy, different after a Viber write
+- [x] T005 Backup directory in `src/backup.rs` (data-model.md `BackupDir`): checks of `DIR` (does not exist, inside the profile, foreign non-empty without `--force`), modes 0700/0600, lock `.viberdb-backup.lock` (`try_lock`, taken - exit code 1); tests for each refusal
 
-**Checkpoint**: опись, каталог и отпечаток готовы.
+**Checkpoint**: manifest, directory and fingerprint are ready.
 
-## Phase 3: User Story 1 - История, которая переживёт машину (P1) - MVP
+## Phase 3: User Story 1 - History that outlives the machine (P1) - MVP
 
-**Goal**: `backup DIR` из cron пишет историю каждого аккаунта, опись и описание; `--backup DIR` читает её.
+**Goal**: `backup DIR` from cron writes the history of each account, the manifest and the backup description; `--backup DIR` reads it.
 
-**Independent Test**: `tests/backup.rs`: синтетический профиль, `backup DIR`, затем без профиля и
-с другим идентификатором машины `--backup DIR chats|messages|search` дают то же, что профиль.
+**Independent Test**: `tests/backup.rs`: a synthetic profile, `backup DIR`, then without the profile and
+with a different machine id `--backup DIR chats|messages|search` give the same output as the profile.
 
-- [x] T006 [US1] История аккаунта в `src/history.rs` (research R2): копия кэша (`cache::copy_to`) во временный файл в `DIR/<телефон>/`, удаление триггеров, таблицы viberdb (data-model.md `History`), счётчик сообщений; тест: история открывается без ключа, `integrity_check` ok
-- [x] T007 [US1] Команда `backup DIR` в `src/backup.rs` и `src/main.rs` (contracts/cli.md): сверка кэшей всех аккаунтов до записи, план, проверка места, поколение `history-<N+1>.db`, опись (фиксация), удаление прежнего поколения, сводка в `--format` (data-model.md `Summary`), `--account`, `--no-files`; без изменений профиля ничего не пишется (R3)
-- [x] T008 [US1] Глобальный `--backup DIR` в `src/main.rs` (research R11): выбор аккаунта, исключения FR-004 (`decrypt`, `watch`, `events`, `backup`; `--backup` с `--plain`), `info` по описи (FR-031)
-- [x] T009 [P] [US1] Тесты `tests/backup.rs`: первая копия (код 0, сводка, права), чтение без профиля (SC-001), повторный запуск без изменений ничего не пишет (SC-002), новое сообщение - новое поколение, `DIR` нет / внутри профиля / чужой без `--force` / с `--force`, второй запуск во время первого, ключ не подошёл - копия не меняется, исключения `--backup`
+- [x] T006 [US1] Account history in `src/history.rs` (research R2): copy of the cache (`cache::copy_to`) to a temporary file in `DIR/<phone>/`, deletion of triggers, viberdb tables (data-model.md `History`), message counter; test: the history opens without a key, `integrity_check` ok
+- [x] T007 [US1] Command `backup DIR` in `src/backup.rs` and `src/main.rs` (contracts/cli.md): check of the caches of all accounts before writing, plan, space check, generation `history-<N+1>.db`, manifest (commit), deletion of the previous generation, summary in `--format` (data-model.md `Summary`), `--account`, `--no-files`; without profile changes nothing is written (R3)
+- [x] T008 [US1] Global `--backup DIR` in `src/main.rs` (research R11): account selection, FR-004 exceptions (`decrypt`, `watch`, `events`, `backup`; `--backup` with `--plain`), `info` from the manifest (FR-031)
+- [x] T009 [P] [US1] Tests `tests/backup.rs`: first backup (exit code 0, summary, modes), reading without the profile (SC-001), a repeated run without changes writes nothing (SC-002), a new message - a new generation, `DIR` does not exist / inside the profile / foreign without `--force` / with `--force`, a second run during the first, the key did not fit - the backup does not change, `--backup` exceptions
 
-**Checkpoint**: MVP - копия истории из cron и её чтение.
+**Checkpoint**: MVP - history backup from cron and reading it.
 
-## Phase 4: User Story 2 - Медиа и файлы сообщений (P2)
+## Phase 4: User Story 2 - Media and message files (P2)
 
-**Goal**: файлы сообщений, миниатюры и аватары в копии, один раз каждый.
+**Goal**: message files, thumbnails and avatars in the backup, each one once.
 
-**Independent Test**: `backup DIR`, два новых файла, `backup DIR`: скопированы только они;
-`--backup DIR attachments <чат> --copy-to out` достаёт их.
+**Independent Test**: `backup DIR`, two new files, `backup DIR`: only they are copied;
+`--backup DIR attachments <chat> --copy-to out` gets them out.
 
-- [x] T010 [US2] `src/data.rs`: `Attachments` - файл и миниатюра по отдельности; поиск файлов в копии по описи (ключ сообщения)
-- [x] T011 [US2] Файлы сообщений в `src/backup.rs` (research R7, FR-020): ключ сообщения, имена `files/ГГГГ-ММ/...` (UTC), пропуск уже скопированных без поиска, недокачанные (размер), MD5 при копировании, `missing_files`, записи `Manifest.files`
-- [x] T012 [US2] Аватары (FR-028): `Avatars/<DownloadID>`, `Icons/<IconID>.jpg`, новый файл того же контакта добавляется, прежний остаётся
-- [x] T013 [US2] `--backup`: `attachments`, `messages --files` - пути внутри копии
-- [x] T014 [P] [US2] Тесты `tests/backup.rs`: файлы и миниатюры скопированы, повторно не читаются, удалённый с машины файл остаётся, недокачанный не копируется, отсутствующий - в сводке, аватары, `--no-files`, `attachments` по копии
+- [x] T010 [US2] `src/data.rs`: `Attachments` - file and thumbnail separately; lookup of files in the backup by the manifest (message key)
+- [x] T011 [US2] Message files in `src/backup.rs` (research R7, FR-020): message key, names `files/YYYY-MM/...` (UTC), skip already copied ones without a lookup, not fully downloaded (size), MD5 during copying, `missing_files`, `Manifest.files` entries
+- [x] T012 [US2] Avatars (FR-028): `Avatars/<DownloadID>`, `Icons/<IconID>.jpg`, a new file of the same contact is added, the previous one stays
+- [x] T013 [US2] `--backup`: `attachments`, `messages --files` - paths inside the backup
+- [x] T014 [P] [US2] Tests `tests/backup.rs`: files and thumbnails are copied, not read again, a file deleted from the machine stays, a not fully downloaded one is not copied, a missing one is in the summary, avatars, `--no-files`, `attachments` from the backup
 
-## Phase 5: User Story 3 - Проверка и починка (P3)
+## Phase 5: User Story 3 - Check and repair (P3)
 
 **Goal**: `backup --check [--repair] DIR` (FR-019).
 
-**Independent Test**: испортить файл копии - `--check` код 1 и путь в stderr; лишние файлы прерванного запуска убирает `--repair`.
+**Independent Test**: damage a backup file - `--check` exit code 1 and the path in stderr; `--repair` removes the extra files of an interrupted run.
 
-- [x] T015 [US3] `--check` в `src/backup.rs` (research R9, data-model.md `CheckReport`): опись, истории (`quick_check`, размер, MD5), файлы (наличие, размер, MD5), лишние файлы
-- [x] T016 [US3] `--repair`: удаление лишних, повторное копирование из `source` с проверкой размера и MD5
-- [x] T017 [P] [US3] Тесты: целая копия - 0; изменённый и удалённый файл - 1 и пути; прерванный запуск (лишние файлы и поколение) - `--repair` убирает, затем 0; пропавший файл, который есть на машине, восстановлен
+- [x] T015 [US3] `--check` in `src/backup.rs` (research R9, data-model.md `CheckReport`): manifest, histories (`quick_check`, size, MD5), files (presence, size, MD5), extra files
+- [x] T016 [US3] `--repair`: deletion of extra files, copying again from `source` with a size and MD5 check
+- [x] T017 [P] [US3] Tests: an intact backup - 0; a changed and a deleted file - 1 and the paths; an interrupted run (extra files and generation) - `--repair` removes them, then 0; a missing file that is on the machine is restored
 
-## Phase 6: Пометки "удалено в Viber" (FR-006, FR-022 - FR-024, FR-027, FR-033)
+## Phase 6: "Deleted in Viber" marks (FR-006, FR-022 - FR-024, FR-027, FR-033)
 
-**Goal**: прежняя история не теряется; удалённое помечено.
+**Goal**: the previous history is not lost; deleted items are marked.
 
-**Independent Test**: удалить сообщение у себя и у всех в синтетическом профиле, `backup`: оба остались
-с прежним текстом и `deleted_for` `me`/`everyone`.
+**Independent Test**: delete a message for me and for everyone in a synthetic profile, `backup`: both stay
+with the previous text and `deleted_for` `me`/`everyone`.
 
-- [x] T018 Перенос прежней истории в `src/history.rs` (research R4): сопоставление контактов и чатов, сообщения по токену, перенос пропавших с номерами (свои или отрицательные), замена кода 72 прежним содержимым
-- [x] T019 Пометки: правило периода (FR-024, время > 0), сообщества (FR-033), `ViberdbOrigin` (FR-030, 004 FR-023), повторное появление снимает `me`
-- [x] T020 Записи: `deleted_in_viber`, `deleted_for` в `src/data.rs` (FR-023)
-- [x] T021 Аккаунт вне профиля остаётся без изменений (FR-027), новый аккаунт добавляется
-- [x] T022 [P] Тесты (модульные `src/history.rs` для обеих раскладок и `tests/backup.rs`): удалено у себя, у всех, вне периода после "переустановки" (новые номера), чистка сообщества, пустой профиль, повторное появление, аккаунт вне профиля
+- [x] T018 Carry-over of the previous history in `src/history.rs` (research R4): matching of contacts and chats, messages by token, carry-over of lost ones with numbers (their own or negative), replacement of code 72 with the previous content
+- [x] T019 Marks: the period rule (FR-024, time > 0), communities (FR-033), `ViberdbOrigin` (FR-030, 004 FR-023), a reappearance removes `me`
+- [x] T020 Records: `deleted_in_viber`, `deleted_for` in `src/data.rs` (FR-023)
+- [x] T021 An account outside the profile stays unchanged (FR-027), a new account is added
+- [x] T022 [P] Tests (unit tests in `src/history.rs` for both layouts and `tests/backup.rs`): deleted for me, for everyone, outside the period after a "reinstall" (new numbers), community cleanup, empty profile, reappearance, account outside the profile
 
-## Phase 7: Журнал состава групп (FR-029)
+## Phase 7: Group membership log (FR-029)
 
-- [x] T023 `ViberdbMembers` в `src/history.rs` (research R6): `joined`/`left` при обновлении, первая копия и чаты вне профиля без изменений
-- [x] T024 [P] Тесты: участник вошёл, вышел (остался в `Contact`), первая копия пустая
+- [x] T023 `ViberdbMembers` in `src/history.rs` (research R6): `joined`/`left` on update, the first backup and chats outside the profile without changes
+- [x] T024 [P] Tests: a member joined, left (stayed in `Contact`), the first backup is empty
 
-## Phase 8: Реакции (FR-032)
+## Phase 8: Reactions (FR-032)
 
-- [x] T025 Реакции в `src/history.rs`: как в профиле; у перенесённых сообщений - прежние (27.x `Type = 3`, 29.x `Reactions`)
-- [x] T026 [P] Тесты: снятая реакция исчезла, реакция к удалённому сообщению осталась (обе раскладки)
+- [x] T025 Reactions in `src/history.rs`: as in the profile; for carried-over messages - the previous ones (27.x `Type = 3`, 29.x `Reactions`)
+- [x] T026 [P] Tests: a removed reaction disappeared, a reaction to a deleted message stayed (both layouts)
 
-## Phase 9: Перевод схемы (FR-025, FR-026)
+## Phase 9: Schema migration (FR-025, FR-026)
 
-- [x] T027 `src/migrate.rs`: перевод 69 -> 83 своими запросами (research R10), без SQL Viber; тест на синтетической базе 69 со всеми крайними случаями исследования (звонок без `Calls`, стикер, голосовое, тема, лайки, эмодзи, статус 128, лайк без чата)
-- [x] T028 `src/backup.rs`: профиль новее копии - `previous/` и перевод копии; профиль старее - перевод копии кэша; `schema_changes` в описи; `ViberdbOrigin.Schema`
-- [x] T029 Неизвестная схема: `unsupported/`, запись в опись, код 1, история не меняется
-- [x] T030 [P] Тесты `tests/backup.rs`: копия 69, профиль 83 - переход, `info --backup` показывает его; неизвестная схема 90
+- [x] T027 `src/migrate.rs`: migration 69 -> 83 by our own queries (research R10), without Viber SQL; test on a synthetic schema 69 database with all edge cases of the research (call without `Calls`, sticker, voice message, topic, likes, emoji, status 128, like without a chat)
+- [x] T028 `src/backup.rs`: profile newer than the backup - `previous/` and migration of the backup; profile older - migration of the cache copy; `schema_changes` in the manifest; `ViberdbOrigin.Schema`
+- [x] T029 Unknown schema: `unsupported/`, manifest entry, exit code 1, the history does not change
+- [x] T030 [P] Tests `tests/backup.rs`: backup 69, profile 83 - migration, `info --backup` shows it; unknown schema 90
 
 ## Phase 10: Polish & Cross-Cutting Concerns
 
-- [x] T031 [P] Документация: `docs/{en,ru}/index.md` (раздел копии), `docs/{en,ru}/schema.md` (таблицы viberdb, перевод схемы), `docs/{en,ru}/changes.md` (0.7.0), `llms.txt`, `AGENTS.md`
-- [x] T032 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; research.md "Решения при реализации"
-- [ ] T033 Проверка на живых профилях по quickstart.md (владелец)
-  Частично 2026-12-23, рабочий компьютер (27.3, схема 69): первый `backup` - 15,8 с, код 0, stderr пуст, история 130 тыс. сообщений и файлы 163 МБ; вывод `chats --all`, `contacts`, `messages` самого большого чата и `search` по копии совпал с выводом по профилю (хэши); повторный запуск - 1,3 с, в каталоге ничего не изменилось; права 0700/0600; `--check` - 0, после порчи файла - 1, `--repair` восстановил, `integrity_check` = ok. Не проверено: перевод 69 -> 83 на копии лаптопа (лаптоп недоступен), пометки удаления в виртуалке.
+- [x] T031 [P] Documentation: `docs/{en,ru}/index.md` (backup section), `docs/{en,ru}/schema.md` (viberdb tables, schema migration), `docs/{en,ru}/changes.md` (0.7.0), `llms.txt`, `AGENTS.md`
+- [x] T032 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; research.md "Implementation decisions"
+- [ ] T033 Check on live profiles by quickstart.md (owner)
+  Partly 2026-12-23, work machine (27.3, schema 69): first `backup` - 15.8 s, exit code 0, stderr empty, history of 130 thousand messages and files of 163 MB; the output of `chats --all`, `contacts`, `messages` of the largest chat and `search` from the backup matched the output from the profile (hashes); repeated run - 1.3 s, nothing changed in the directory; modes 0700/0600; `--check` - 0, after damaging a file - 1, `--repair` restored it, `integrity_check` = ok. Not checked: migration 69 -> 83 on the laptop backup (laptop not available), deletion marks in the VM.
 
 ## Dependencies & Execution Order
 
 - Phase 1 -> Phase 2 -> Phase 3 (MVP).
-- Phase 4 и Phase 5 - после Phase 3, независимы друг от друга (Phase 5 проверяет и файлы, если Phase 4 сделана).
-- Phase 6 -> Phase 7, Phase 8 (используют сопоставление контактов, чатов и сообщений из T018).
-- Phase 9 - после Phase 6 (перевод идёт перед переносом).
-- Phase 10 - в конце, документация каждой фазы - вместе с ней.
+- Phase 4 and Phase 5 - after Phase 3, independent of each other (Phase 5 also checks files if Phase 4 is done).
+- Phase 6 -> Phase 7, Phase 8 (they use the matching of contacts, chats and messages from T018).
+- Phase 9 - after Phase 6 (the migration runs before the carry-over).
+- Phase 10 - at the end; the documentation of each phase goes together with it.
 
 ## Implementation Strategy
 
-MVP - Phase 1-3: копия истории из cron и её чтение. Затем файлы (US2), проверка (US3), пометки
-удалений, журнал состава, реакции, перевод схемы. Каждая фаза доводится до зелёных тестов и коммита.
+MVP - Phase 1-3: history backup from cron and reading it. Then files (US2), check (US3), deletion
+marks, membership log, reactions, schema migration. Each phase is brought to green tests and a commit.
