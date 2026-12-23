@@ -22,7 +22,7 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   its WAL page by page (only changed pages are decrypted and written; nothing
   when nothing changed), then reads the copy. `--refresh` builds it anew.
   When Viber keeps changing the database during five reads, another viberdb
-  keeps reading the copy for over 10 s, or (Windows) a rebuilt copy cannot
+  keeps reading the copy for over 5 s, or (Windows) a rebuilt copy cannot
   replace the open one, the previous copy answers with "<why>; the data may
   lag behind (cache of <time>)" on stderr.
 * Prefer `--format json` (JSON Lines) or `--format tsv` when parsing output.

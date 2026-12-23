@@ -32,7 +32,7 @@ pub const FORMAT: i64 = 3;
 /// A sync that would keep more changed pages than this in memory builds the cache anew instead.
 const MAX_CHANGED_BYTES: usize = 64 << 20;
 /// How long a sync waits for readers of the cache to finish; then the previous cache answers.
-const BUSY_TIMEOUT: Duration = Duration::from_secs(10);
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 /// The size and mtime of the live files are trusted to mean "no change" only for files changed this long
 /// before the state was taken ("racy git"): a write within one tick of a coarse clock keeps the mtime.
 const RACY_SECONDS: i64 = 2;
