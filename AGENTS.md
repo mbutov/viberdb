@@ -322,6 +322,9 @@ pages and their headings must match (`tests/docs.rs`).
 short version of this file for agents outside the repository; keep both in
 step (`tests/docs.rs` checks that they name every command). README and
 README.ru are short and point to the site.
+The development documentation (`specs/`, the constitution, this file, code
+comments, commit messages and PRs) is in English only (owner decision
+2026-12-23).
 
 Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
 nothing where there is none; sessions that must not touch the real history
