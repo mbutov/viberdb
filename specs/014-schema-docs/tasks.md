@@ -83,11 +83,11 @@ In the PR of Phase 3: the pages link each other.
 
 **Independent Test**: `tests/samples.rs` runs each sample on 69, 83 and 85 and compares the output.
 
-- [ ] T015 [US1] `tests/support/history.rs`: `samples_sql` - calls, likes, roles, quotes in the real
+- [x] T015 [US1] `tests/support/history.rs`: `samples_sql` - calls, likes, roles, quotes in the real
   tables of each schema (R4)
-- [ ] T016 [US1] `tests/samples.rs`: the samples read from `docs/en/queries.md`, one block per schema,
+- [x] T016 [US1] `tests/samples.rs`: the samples read from `docs/en/queries.md`, one block per schema,
   the same SQL in `docs/ru/queries.md`, the outputs against `tests/golden/samples/`
-- [ ] T017 [US1] `docs/{en,ru}/queries.md`: the 10 samples of FR-004 (a chat for a period, who wrote
+- [x] T017 [US1] `docs/{en,ru}/queries.md`: the 10 samples of FR-004 (a chat for a period, who wrote
   how much, replies, edits and deleted messages, reactions, files, calls, members, text search,
   message with contact, chat and local time); the golden outputs; `changes.md`
 
@@ -106,6 +106,8 @@ In the PR of Phase 3: the pages link each other.
   list made on the owner's machine, not published)
 - [ ] T023 SC-001: an agent with only `viberdb docs` and `viberdb sql` solves at least 8 of 10 control
   tasks on each schema
+- [ ] T024 a new (encrypted) profile of Windows 26.8.4 or 27.3: whether viberdb reads it with the
+  `machine-id` key; then `versions.md` says "read" for it
 
 ## Dependencies
 

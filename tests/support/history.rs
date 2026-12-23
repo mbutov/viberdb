@@ -293,3 +293,39 @@ fn tables_29(s: &mut String, schema: Schema) {
 pub fn write(path: &std::path::Path, schema: Schema) {
     rusqlite::Connection::open(path).unwrap().execute_batch(&sql(schema)).unwrap();
 }
+
+/// What the query samples of docs/en/queries.md read beyond the columns viberdb needs, in the tables of
+/// `schema` (spec 014 FR-005): the roles of members, the call (message 17) as each schema keeps it, the
+/// likes of 69 with their kinds and `LikeRelation`, the kinds of `Reactions`, and one more reaction, of the
+/// owner to message 2. Only the samples read it, so the golden outputs of the commands stay.
+pub fn samples_sql(schema: Schema) -> String {
+    let roles = "alter table ChatRelation add column PGRole INTEGER;
+         update ChatRelation set PGRole = case when ChatID = 20 and ContactID = 1 then 2 else 1 end;";
+    let like_time = T0 + 32 * 60000;
+    if schema.is_27() {
+        format!(
+            "{roles}
+             create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
+             update Events set Type = 1 where EventID = 17;
+             delete from Messages where EventID = 17;
+             insert into Calls values (17, 0, 42, 4);
+             alter table Messages add column PGIsLiked INTEGER;
+             create table LikeRelation(MessageToken INTEGER NOT NULL, LikeEventID INTEGER NOT NULL);
+             insert into Events values (53, {like_time}, 1, 3, 10, 1, 2053);
+             insert into Messages(EventID, Type, Body) values (53, 0, '1002');
+             insert into LikeRelation select cast(Body as integer), EventID from Messages
+                 where EventID in (select EventID from Events where Type = 3);
+             update Messages set Type = 0, PGIsLiked = case EventID when 51 then 1 when 52 then 6 else 2 end
+                 where EventID in (51, 52, 53);"
+        )
+    } else {
+        format!(
+            "{roles}
+             alter table Events add column Duration INTEGER DEFAULT 0;
+             update Events set Duration = 42, Info = '{{\"desktop_info\": {{\"call_type\": 0, \"call_status\": 4}}}}'
+                 where EventID = 17;
+             update Reactions set ReactionType = case ReactionID when 51 then '1' else '6' end;
+             insert into Reactions values (53, 10, 1002, 1, '2', {like_time}, 2053);"
+        )
+    }
+}

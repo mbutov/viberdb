@@ -13,7 +13,8 @@ use crate::base::platform::home;
 pub const LLMS: &str = include_str!("../../llms.txt");
 /// The English pages of the documentation site in one file.
 pub const LLMS_FULL: &str = include_str!(concat!(env!("OUT_DIR"), "/llms-full.txt"));
-/// The pages of the database: the tables, the codes, the Viber versions and transitions (`docs schema`).
+/// The pages of the database: the tables, the codes, the query samples, the Viber versions and transitions
+/// (`docs schema`).
 pub const SCHEMA: &str = include_str!(concat!(env!("OUT_DIR"), "/schema.txt"));
 
 /// Where `install` puts the files: $XDG_DATA_HOME/viberdb or ~/.local/share/viberdb, on Windows the
@@ -82,7 +83,9 @@ mod tests {
     fn documentation_is_inside() {
         assert!(LLMS.starts_with("# viberdb"));
         assert!(LLMS_FULL.contains("# History of versions") && LLMS_FULL.contains("# Keys of viber.db"));
-        for page in ["# Viber Desktop database", "# Codes of the database", "# Viber versions and schemas"] {
+        for page in
+            ["# Viber Desktop database", "# Codes of the database", "# Query samples", "# Viber versions and schemas"]
+        {
             assert!(SCHEMA.contains(page) && LLMS_FULL.contains(page), "{page}");
         }
     }

@@ -9,7 +9,7 @@ use crate::setup::bundle;
 
 #[derive(Args)]
 pub struct Params {
-    /// schema: the documentation of the database in full (tables, codes, Viber versions)
+    /// schema: the documentation of the database in full (tables, codes, query samples, Viber versions)
     #[arg(value_name = "TOPIC", value_parser = ["schema"], conflicts_with_all = ["full", "section"])]
     pub topic: Option<String>,
     /// the whole documentation (llms-full.txt)
