@@ -4,7 +4,7 @@
 use std::env;
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
@@ -46,14 +46,39 @@ pub fn decrypt_in(
     explicit_key: Option<&str>,
     refresh: bool,
 ) -> Result<Decrypted> {
-    let (key_scheme, key) = find_key(profile, account, explicit_key)?;
-    let cache = Cache::new(cache_dir, &account.id);
-    let report = cache::sync(&cache, &Source { db: &account.db, key: &key, scheme: key_scheme }, refresh)?;
+    let session = Session::new(cache_dir, profile, account, explicit_key)?;
+    let report = session.sync(refresh)?;
     if report.sync == Sync::Stale {
-        let why = report.lag.map_or("the cache was not synced", |l| l.warning());
-        crate::note!("viberdb: {why}; the data may lag behind (cache of {})", report.synced);
+        crate::note!("viberdb: {}; the data may lag behind (cache of {})", lag_reason(&report), report.synced);
     }
-    Ok(Decrypted { cache, key_scheme, report })
+    Ok(Decrypted { cache: session.cache, key_scheme: session.scheme, report })
+}
+
+/// Why a sync answered with the previous cache, for stderr.
+pub fn lag_reason(report: &SyncReport) -> &'static str {
+    report.lag.map_or("the cache was not synced", |l| l.warning())
+}
+
+/// The cache of an account synced again and again (`watch`, `events --wait`): the key is found once.
+pub struct Session {
+    pub cache: Cache,
+    db: PathBuf,
+    key: Key,
+    /// the key scheme that opened viber.db
+    pub scheme: &'static str,
+}
+
+impl Session {
+    pub fn new(cache_dir: &Path, profile: &Profile, account: &Account, explicit_key: Option<&str>) -> Result<Session> {
+        let (scheme, key) = find_key(profile, account, explicit_key)?;
+        Ok(Session { cache: Cache::new(cache_dir, &account.id), db: account.db.clone(), key, scheme })
+    }
+
+    /// Brings the cache to the state of viber.db; a stale answer is only in the report (no warning).
+    /// The caller must not have the cache or its journal open (cache.rs, write_changes).
+    pub fn sync(&self, refresh: bool) -> Result<SyncReport> {
+        cache::sync(&self.cache, &Source { db: &self.db, key: &self.key, scheme: self.scheme }, refresh)
+    }
 }
 
 /// The first key candidate (`--key`, machine-id, username) that opens page 1 of viber.db. Page 1 is read

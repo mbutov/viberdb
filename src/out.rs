@@ -64,6 +64,8 @@ pub struct Out {
     pub fmt: Format,
     w: BufWriter<Box<dyn Write>>,
     header: bool,
+    /// TSV: these columns, whatever the keys of a row (records of different kinds in one table)
+    columns: Option<Vec<String>>,
 }
 
 impl Out {
@@ -72,19 +74,27 @@ impl Out {
     }
 
     pub fn to(fmt: Format, w: Box<dyn Write>) -> Out {
-        Out { fmt, w: BufWriter::new(w), header: false }
+        Out { fmt, w: BufWriter::new(w), header: false, columns: None }
+    }
+
+    /// TSV rows with these columns: a key a row lacks is an empty cell, one not listed is left out.
+    pub fn columns(&mut self, cols: &[&str]) {
+        self.columns = Some(cols.iter().map(|c| c.to_string()).collect());
     }
 
     pub fn row(&mut self, d: &Map<String, Value>, text: &str) -> io::Result<()> {
         match self.fmt {
             Format::Json => writeln!(self.w, "{}", json_line(&Value::Object(d.clone()))),
             Format::Tsv => {
+                let cell = |v: &Value| plain(v).replace('\n', " / ");
+                let (keys, vals): (Vec<String>, Vec<String>) = match &self.columns {
+                    Some(cols) => (cols.clone(), cols.iter().map(|k| d.get(k).map(cell).unwrap_or_default()).collect()),
+                    None => (d.keys().cloned().collect(), d.values().map(cell).collect()),
+                };
                 if !self.header {
-                    let keys: Vec<String> = d.keys().cloned().collect();
                     self.w.write_all(tsv_row(&keys).as_bytes())?;
                     self.header = true;
                 }
-                let vals: Vec<String> = d.values().map(|v| plain(v).replace('\n', " / ")).collect();
                 self.w.write_all(tsv_row(&vals).as_bytes())
             }
             Format::Text => writeln!(self.w, "{text}"),
@@ -117,6 +127,32 @@ mod tests {
         assert_eq!(f(&["a", "b c", ""]), "a\tb c\t\n");
         assert_eq!(f(&["x\ty", "say \"hi\"", "r\r"]), "\"x\ty\"\t\"say \"\"hi\"\"\"\t\"r\r\"\n");
         assert_eq!(f(&[""]), "\"\"\n");
+    }
+
+    #[test]
+    fn tsv_with_fixed_columns() {
+        let shared = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+        impl Write for Sink {
+            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+                self.0.borrow_mut().extend_from_slice(b);
+                Ok(b.len())
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut out = Out::to(Format::Tsv, Box::new(Sink(shared.clone())));
+        out.columns(&["event", "text", "deleted_for"]);
+        let row = |v: Value| v.as_object().unwrap().clone();
+        out.row(&row(json!({"event": "message", "text": "hi", "extra": 1})), "").unwrap();
+        out.row(&row(json!({"event": "deleted", "deleted_for": "me"})), "").unwrap();
+        out.flush().unwrap();
+        drop(out);
+        assert_eq!(
+            String::from_utf8(shared.borrow().clone()).unwrap(),
+            "event\ttext\tdeleted_for\nmessage\thi\t\ndeleted\t\tme\n"
+        );
     }
 
     #[test]

@@ -98,6 +98,21 @@ pub fn machine_guid(text: &str) -> Option<String> {
     (!id.is_empty() && id.chars().all(|c| c.is_ascii_hexdigit())).then_some(id)
 }
 
+/// The reader of stdout has gone (a closed pipe), seen without writing: `watch` stops instead of waiting
+/// for the next event to fail. Unix: poll(2) reports POLLERR or POLLHUP; elsewhere only a write tells.
+#[cfg(unix)]
+pub fn stdout_closed() -> bool {
+    let mut fd = libc::pollfd { fd: libc::STDOUT_FILENO, events: 0, revents: 0 };
+    // SAFETY: one valid pollfd, a zero timeout
+    let n = unsafe { libc::poll(&mut fd, 1, 0) };
+    n > 0 && fd.revents & (libc::POLLERR | libc::POLLHUP) != 0
+}
+
+#[cfg(not(unix))]
+pub fn stdout_closed() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

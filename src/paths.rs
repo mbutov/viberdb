@@ -83,6 +83,13 @@ pub fn plain_windows_path(p: &Path) -> PathBuf {
     }
 }
 
+/// `p` with `suffix` appended to its file name (`viber.db` -> `viber.db-wal`).
+pub fn with_suffix(p: &Path, suffix: &str) -> PathBuf {
+    let mut s = p.as_os_str().to_owned();
+    s.push(suffix);
+    PathBuf::from(s)
+}
+
 pub fn show(p: &Path) -> String {
     p.to_string_lossy().into_owned()
 }
