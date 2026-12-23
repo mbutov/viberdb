@@ -76,6 +76,9 @@ Other changes:
   have three more fields: `hit`, `block` and `match` (where it matched: `text`, `file_name`, `link`,
   `contact`, `pin`, `invite`, `meta`). When there are more matches than `--limit`, stderr says how
   many. `messages` and `attachments` take `--deleted` (spec 005).
+* `search --word` finds whole words, `--regex` a regular expression (case-insensitive, in linear
+  time, an error shows its place), `--forms` any form of Russian and English words (Snowball),
+  `--fuzzy` words with typos (spec 005). New dependencies: `regex` and `rust-stemmers`.
 
 ## 0.6.0 (2026-12-22)
 

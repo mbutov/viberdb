@@ -1,27 +1,95 @@
 //! What `search` looks for and where it matched (spec 005 FR-022, research R3): the text of a message, then
 //! the fields of its JSON metadata a person would search for, then (with --meta) the whole metadata.
 
+use std::sync::Arc;
+
+use regex::{Regex, RegexBuilder};
 use serde_json::Value;
 
-use super::fold::fold;
+use super::fold::{fold, fold_yo};
+use super::stem::{Stems, consecutive, is_word_char, stem_prefix, typos, within, words};
+use crate::base::error::{Result, fail};
+
+/// How the text of a search is read (`search --word`, `--regex`, `--forms`, `--fuzzy`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// a part of the text
+    #[default]
+    Substring,
+    /// whole words only
+    Words,
+    /// a regular expression; with `words` it must match whole words
+    Regex { words: bool },
+    /// the forms of the words (stemming)
+    Forms,
+    /// the words with typos (Levenshtein)
+    Fuzzy,
+}
 
 /// How a text is compared with the query.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 enum Pattern {
     /// a part of the text, folded
     Substring(String),
+    /// the folded query, as whole words
+    Words(String),
+    /// on the text with "ё" folded, case-insensitive
+    Regex(Regex),
+    /// the stems of the words of the query, in order
+    Forms(Arc<Stems>, Vec<String>),
+    /// the folded words of the query, in order
+    Fuzzy(Vec<String>),
 }
 
 impl Pattern {
     fn hit(&self, text: &str) -> bool {
         match self {
             Pattern::Substring(needle) => fold(text).contains(needle.as_str()),
+            Pattern::Words(needle) => whole_words(&fold(text), needle),
+            Pattern::Regex(re) => re.is_match(&fold_yo(text)),
+            Pattern::Forms(stems, want) => {
+                let text = fold(text);
+                want.iter().all(|s| text.contains(stem_prefix(s)))
+                    && consecutive(&text, want, |stem, w| stems.stem(w) == *stem)
+            }
+            Pattern::Fuzzy(want) => consecutive(&fold(text), want, |q, w| within(q, w, typos(q))),
         }
     }
 }
 
+/// Whether `needle` stands in `text` as whole words: no letter, digit or `_` right before or after it (an
+/// edge of the needle that is not a word character needs no boundary).
+fn whole_words(text: &str, needle: &str) -> bool {
+    if needle.is_empty() {
+        return false;
+    }
+    let starts = needle.chars().next().is_some_and(is_word_char);
+    let ends = needle.chars().next_back().is_some_and(is_word_char);
+    text.match_indices(needle).any(|(i, _)| {
+        let before = text[..i].chars().next_back().is_some_and(is_word_char);
+        let after = text[i + needle.len()..].chars().next().is_some_and(is_word_char);
+        !(starts && before) && !(ends && after)
+    })
+}
+
+/// A regular expression of `--regex`: case-insensitive, "ё" as "е"; an error shows its place; one that
+/// matches an empty text would find everything and is refused.
+fn regex(text: &str, words: bool) -> Result<Regex> {
+    let text = fold_yo(text);
+    let pattern = if words { format!(r"\b(?:{text})\b") } else { text.clone() };
+    let re = match RegexBuilder::new(&pattern).case_insensitive(true).build() {
+        Ok(re) => re,
+        // the error of the expression as given, not of the one with the word boundaries around it
+        Err(e) => return fail(format!("--regex: {}", RegexBuilder::new(&text).build().err().unwrap_or(e))),
+    };
+    if re.is_match("") {
+        return fail("--regex: the expression matches an empty text (it would find everything)");
+    }
+    Ok(re)
+}
+
 /// The pattern of a search and whether the whole metadata counts.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Matcher {
     pattern: Pattern,
     meta: bool,
@@ -48,8 +116,25 @@ const INFO_FIELDS: [(&str, &[&[&str]]); 5] = [
 
 impl Matcher {
     /// A part of the text, case and "ё" folded (FR-001).
+    #[cfg(test)]
     pub fn substring(text: &str, meta: bool) -> Matcher {
         Matcher { pattern: Pattern::Substring(fold(text)), meta }
+    }
+
+    /// The text of a search read as `mode`; a bad regular expression fails.
+    pub fn new(text: &str, mode: Mode, meta: bool) -> Result<Matcher> {
+        let pattern = match mode {
+            Mode::Substring => Pattern::Substring(fold(text)),
+            Mode::Words => Pattern::Words(fold(text)),
+            Mode::Regex { words } => Pattern::Regex(regex(text, words)?),
+            Mode::Forms => {
+                let stems = Stems::new();
+                let want = words(&fold(text)).map(|w| stems.stem(w)).collect();
+                Pattern::Forms(Arc::new(stems), want)
+            }
+            Mode::Fuzzy => Pattern::Fuzzy(words(&fold(text)).map(str::to_string).collect()),
+        };
+        Ok(Matcher { pattern, meta })
     }
 
     /// Where a message with this body and metadata (JSON text) matched: `text`, `file_name`, `link`,
@@ -82,6 +167,51 @@ impl Matcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn found(texts: &[&str], query: &str, mode: Mode) -> Vec<String> {
+        let m = Matcher::new(query, mode, false).unwrap();
+        texts.iter().filter(|t| m.field(t, "").is_some()).map(std::string::ToString::to_string).collect()
+    }
+
+    /// User Story 3: whole words and regular expressions.
+    #[test]
+    fn words_and_regular_expressions() {
+        let texts = ["кот", "Кот пришёл", "который час", "котик", "Договор N 12-345", "договор nr.12/345"];
+        assert_eq!(found(&texts, "кот", Mode::Words), ["кот", "Кот пришёл"]);
+        assert_eq!(found(&texts, "кот пришел", Mode::Words), ["Кот пришёл"]);
+        let contracts = found(&texts, r"договор\W*(nr?)?\W*\d+[-/]\d+", Mode::Regex { words: false });
+        assert_eq!(contracts, ["Договор N 12-345", "договор nr.12/345"]);
+        assert_eq!(found(&texts, "кот", Mode::Regex { words: true }), ["кот", "Кот пришёл"]);
+        assert_eq!(found(&texts, "ПРИШЁЛ", Mode::Regex { words: false }), ["Кот пришёл"]);
+        assert_eq!(found(&["a.b", "axb"], "a.b", Mode::Words), ["a.b"], "not a pattern");
+        assert_eq!(found(&["(x)", "x"], "(x)", Mode::Words), ["(x)"]);
+    }
+
+    #[test]
+    fn bad_and_empty_regular_expressions_fail() {
+        let err = |q: &str| Matcher::new(q, Mode::Regex { words: false }, false).err().map(|e| e.to_string());
+        let bad = err("договор(").unwrap();
+        assert!(bad.starts_with("--regex: ") && bad.contains('^') && bad.contains("unclosed group"), "{bad}");
+        assert!(err("a*").unwrap().contains("empty text"));
+        assert!(err("(a|)").is_some() && err(r"\d+").is_none());
+        assert!(Matcher::new("x(", Mode::Regex { words: true }, false).err().unwrap().to_string().contains("x("));
+    }
+
+    /// User Story 6 and FR-018: word forms and typos.
+    #[test]
+    fn forms_and_typos() {
+        let texts = ["выставил счёт", "по счету", "два счета", "счастье", "Invoices sent", "в 2025 году"];
+        assert_eq!(found(&texts, "счёт", Mode::Forms), ["выставил счёт", "по счету", "два счета"]);
+        assert_eq!(found(&texts, "invoice", Mode::Forms), ["Invoices sent"]);
+        assert_eq!(found(&texts, "2025", Mode::Forms), ["в 2025 году"]);
+        assert_eq!(found(&texts, "202", Mode::Forms), Vec::<String>::new(), "a number is a whole word");
+        assert_eq!(found(&texts, "выставлю счета", Mode::Forms), Vec::<String>::new());
+        let typos = ["продаю гараж", "продаю гаражь", "гарж", "кит", "квартира", "кваритра"];
+        assert_eq!(found(&typos, "гараж", Mode::Fuzzy), ["продаю гараж", "продаю гаражь", "гарж"]);
+        assert_eq!(found(&typos, "кот", Mode::Fuzzy), Vec::<String>::new(), "short words exactly");
+        assert_eq!(found(&typos, "квартира", Mode::Fuzzy), ["квартира", "кваритра"]);
+        assert_eq!(found(&typos, "продаю гараж", Mode::Fuzzy), ["продаю гараж", "продаю гаражь"]);
+    }
 
     #[test]
     fn fields_in_their_order() {

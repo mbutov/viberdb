@@ -15,6 +15,10 @@ Options:
       --until <TIME>       
       --limit <LIMIT>      at most N matches [default: 200]
       --meta               also match anywhere in the JSON metadata of messages (keys and technical values too)
+      --word               whole words only
+      --regex              TEXT is a regular expression (case-insensitive, no backreferences or lookaround)
+      --forms              any form of the words of TEXT (Russian and English)
+      --fuzzy              the words of TEXT with typos: 1 edit, 2 in words longer than 7 letters, none up to 3 letters
   -h, --help               Print help
 
 where the data is:

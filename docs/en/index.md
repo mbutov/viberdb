@@ -127,6 +127,23 @@ previews (text, title, address), shared contacts (name, phone), pins and invitat
 of a reply; `--meta` in the whole JSON metadata (keys and technical values too). Newest first, at
 most `--limit` matches (200); when there are more, stderr says `N matches, M shown`.
 
+How the text is read (without these options it is a part of the text; several words are one part):
+
+* `--word` - whole words only: `кот` finds "кот" and "Кот пришёл", not "который" (letters of any
+  alphabet, digits and `_` make words);
+* `--regex` - a regular expression, case-insensitive: classes, groups, alternatives, quantifiers,
+  `\b` word boundaries; no backreferences and lookaround, so any expression runs in time linear in the
+  text (syntax: <https://docs.rs/regex/latest/regex/#syntax>); with `--word` it must match whole words.
+  An error shows its place; an expression that matches an empty text is refused;
+* `--forms` - any form of the words: `счёт` finds "счета", "счету", "счётом" (Snowball rules of
+  Russian and English endings; a number or another word is a whole word; false matches such as "стал"
+  and "сталь" happen);
+* `--fuzzy` - words with typos: one edit (a letter added, dropped or changed), two in words longer
+  than 7 letters; words up to 3 letters only exactly.
+
+`--regex`, `--forms` and `--fuzzy` exclude each other; `--word` goes alone or with `--regex`. Several
+words with `--forms` or `--fuzzy` must follow each other in the text.
+
 Filters, joined by "and"; without a text at least one is needed:
 
 * `--chat CHAT`, `--kind group|direct`, `--since`, `--until`;

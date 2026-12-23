@@ -15,6 +15,14 @@ pub fn fold(s: &str) -> String {
     out
 }
 
+/// Only "ё" -> "е" and "Ё" -> "Е": the text of a regular expression, which folds case itself.
+pub fn fold_yo(s: &str) -> String {
+    if !s.contains(['ё', 'Ё']) {
+        return s.to_string();
+    }
+    s.replace('ё', "е").replace('Ё', "Е")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -23,5 +31,6 @@ mod tests {
     fn folds_case_yo_and_marks() {
         assert_eq!(fold("\u{2068}Пётр\u{2069}"), "петр");
         assert_eq!(fold("ЁЛКА Tree"), "елка tree");
+        assert_eq!(fold_yo("Ёж ёлка"), "Еж елка");
     }
 }

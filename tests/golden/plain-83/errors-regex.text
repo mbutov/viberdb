@@ -1,0 +1,6 @@
+--- stderr
+viberdb: --regex: regex parse error:
+    a(b
+     ^
+error: unclosed group
+--- exit 1
