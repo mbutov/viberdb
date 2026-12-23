@@ -46,6 +46,7 @@ fn history_sound(path: &Path) -> bool {
 /// `backup --check [--repair] DIR` (FR-019, research R9): the histories, the files of the manifest and
 /// the files that are not in it. Problems go to stderr as paths inside the copy, without any text of
 /// the history.
+#[expect(clippy::too_many_lines, reason = "002 code: split when it is changed next (spec 015, open)")]
 pub fn check(dir: &Path, repair: bool) -> Result<Outcome> {
     let dir = abspath(dir);
     let m = manifest::load(&dir)?;

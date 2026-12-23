@@ -89,7 +89,7 @@ thread_local! {
 
 #[cfg(test)]
 fn pending_byte() -> u64 {
-    TEST_PENDING_BYTE.with(|c| c.get())
+    TEST_PENDING_BYTE.with(std::cell::Cell::get)
 }
 
 /// An AES key of a database. Debug does not show the key, nothing else prints it.

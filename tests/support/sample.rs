@@ -7,7 +7,11 @@
 //! integration tests in `tests/` share it. Its cipher is a second, independent implementation of the one in
 //! `src/see.rs`: the tests decrypt its output with see.rs, which is checked against vectors of the
 //! research lab.
-#![allow(dead_code)]
+#![allow(
+    dead_code,
+    unsafe_code,
+    reason = "each test crate uses a part; the reserve of a page is set through the C API"
+)]
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,7 +38,7 @@ pub fn aes_key() -> [u8; 16] {
 pub fn plain_db(path: &Path, page_size: u32, sql: &str) {
     let con = Connection::open(path).unwrap();
     con.execute_batch(&format!("PRAGMA page_size={page_size};")).unwrap();
-    let mut reserve = RESERVE as std::os::raw::c_int;
+    let mut reserve = std::os::raw::c_int::try_from(RESERVE).unwrap();
     // SAFETY: a valid open connection, the "main" schema and a pointer to an int, as the file control wants
     let rc = unsafe {
         rusqlite::ffi::sqlite3_file_control(
@@ -77,7 +81,7 @@ pub fn wal_path(db: &Path) -> PathBuf {
 pub fn fresh_nonce() -> [u8; 12] {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let seed = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
     let mut out = [0u8; 12];
     out[..8].copy_from_slice(&splitmix(seed ^ n.rotate_left(32) ^ u64::from(std::process::id())).to_le_bytes());
     out[8..].copy_from_slice(&(n as u32).to_le_bytes());
@@ -102,7 +106,7 @@ pub fn key_of_hexkey(hexkey: &str) -> [u8; 16] {
 
 /// Encrypts a plain page of `pgno` in place with `nonce` (into the reserve), with the sample key.
 pub fn encrypt_page(pgno: u32, page: &mut [u8], nonce: [u8; 12]) {
-    encrypt_page_with(&aes_key(), pgno, page, nonce)
+    encrypt_page_with(&aes_key(), pgno, page, nonce);
 }
 
 pub fn encrypt_page_with(key: &[u8; 16], pgno: u32, page: &mut [u8], nonce: [u8; 12]) {

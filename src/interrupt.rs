@@ -1,5 +1,6 @@
 //! An interruption (Ctrl+C; on Unix also SIGTERM and SIGHUP) while viberdb writes a file with the history
 //! outside its cache (`decrypt -o`): the half-written temporary file is deleted before the process ends.
+#![allow(unsafe_code, reason = "signal and console handlers are calls into the C library and the Windows API")]
 
 use std::path::Path;
 

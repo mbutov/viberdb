@@ -35,7 +35,7 @@ fn command_name() -> String {
 /// Whether `dir` is one of the directories in $PATH.
 pub fn in_path(dir: &Path) -> bool {
     let dir = fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf());
-    env::var_os("PATH").map(|p| env::split_paths(&p).any(|d| fs::canonicalize(&d).unwrap_or(d) == dir)).unwrap_or(false)
+    env::var_os("PATH").is_some_and(|p| env::split_paths(&p).any(|d| fs::canonicalize(&d).unwrap_or(d) == dir))
 }
 
 /// The running binary, symlinks resolved: the file to replace on upgrade.

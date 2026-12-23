@@ -212,6 +212,7 @@ fn is_true(v: &Value) -> bool {
 
 /// The login name of a uid, None when the uid has no passwd entry.
 #[cfg(unix)]
+#[allow(unsafe_code, reason = "getpwuid_r of the C library")]
 fn user_name(uid: u32) -> Option<String> {
     let mut buf = vec![0 as libc::c_char; 16384];
     let mut pwd: libc::passwd = unsafe { std::mem::zeroed() };

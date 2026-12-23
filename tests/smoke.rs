@@ -3,6 +3,7 @@
 //! messages carry only the exit status and stderr, which has no data); the decrypted copy goes into a
 //! temporary cache that is deleted afterwards, not into the cache of the user.
 //! VIBERDB_NO_SMOKE=1 skips it: for sessions that must not touch the real history.
+#![allow(clippy::print_stderr, reason = "the test says why it was skipped")]
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

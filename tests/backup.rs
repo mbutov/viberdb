@@ -8,7 +8,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "only the key of a machine id")]
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "support/sample.rs"]
@@ -91,7 +91,11 @@ impl Viber {
     }
 
     fn write_live(&self) {
-        sample::write_live(&self.profile.join(PHONE), &self.enc_db, self.wal.as_ref().map(|w| w.bytes()).as_deref());
+        sample::write_live(
+            &self.profile.join(PHONE),
+            &self.enc_db,
+            self.wal.as_ref().map(sample::WalWriter::bytes).as_deref(),
+        );
     }
 
     /// Viber commits `sql` into its WAL (the previous WAL checkpointed first).
@@ -198,6 +202,7 @@ const NEW_MESSAGE: &str =
     values (5, 1765000240000, 0, 10, 2, 1004, 1, 'новое')";
 
 #[test]
+#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn the_copy_reads_like_the_profile_without_it() {
     let v = Viber::new();
     let profile = snapshot(&v.profile);
@@ -395,6 +400,7 @@ fn manifest_files(v: &Viber) -> Vec<(String, String, String)> {
 }
 
 #[test]
+#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn files_of_messages_and_avatars_are_copied_once() {
     let v = with_files();
     let r = &v.backup(&[])[0];
@@ -774,6 +780,7 @@ const PROFILE_83_ANEW: &str = "
     insert into EventsMetaData values (3, 'x');";
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one scenario checked step by step")]
 fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
     let mut v = Viber::with_history(COPY_69_FK);
     let r = &v.backup(&[])[0];

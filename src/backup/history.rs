@@ -219,6 +219,7 @@ fn digits(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
 
+#[expect(clippy::too_many_lines, reason = "002 code: split when it is changed next (spec 015, open)")]
 fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
     let mut side = Side {
         contacts: BTreeMap::new(),
@@ -397,6 +398,7 @@ const UNIQUE_CONTACT_KEYS: [&str; 3] = ["MID", "EncryptedMID", "Number"];
 /// Copies the rows of `old.<table>` whose `key` is in `temp.<pick>` into `main.<table>` with `key` set to
 /// the new id and the columns of `remap` translated through their temporary maps; only the columns both
 /// tables have.
+#[expect(clippy::too_many_arguments, reason = "002 code: split when it is changed next (spec 015, open)")]
 fn carry(con: &Connection, table: &str, key: &str, pick: &str, remap: &[(&str, &str)], ignore: bool) -> Result<usize> {
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
@@ -425,6 +427,11 @@ fn carry(con: &Connection, table: &str, key: &str, pick: &str, remap: &[(&str, &
     Ok(con.execute(&sql, [])?)
 }
 
+/// A number of rows as the i64 of the records.
+fn count_of(n: usize) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
 /// A mark "deleted in Viber": when it was noticed (ms) and for whom.
 type Mark = (i64, String);
 
@@ -440,6 +447,11 @@ enum Fate {
 
 /// Merges the previous history (attached as `old`) into the new one (main, the profile): research R4 - R6.
 /// Returns the messages of the profile the previous history did not have.
+#[expect(
+    clippy::too_many_lines,
+    clippy::cognitive_complexity,
+    reason = "002 code: split when it is changed next (spec 015, open)"
+)]
 fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
     let (lay_new, lay_old) = (layout(con, "main")?, layout(con, "old")?);
     if lay_new != lay_old {
@@ -454,7 +466,7 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
     let theirs = load_messages(con, lay_old, "old")?;
     let in_profile: HashMap<Key, (i64, Option<i64>)> = mine.iter().map(|m| (m.key(m.chat), (m.id, m.code))).collect();
     let before: HashSet<Key> = theirs.iter().map(|m| m.key(chat_of(m.chat))).collect();
-    let new_messages = mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count() as i64;
+    let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
     // the period of the profile (FR-024) and of each community (FR-033); time 0 does not count
     let start = mine.iter().filter(|m| m.ts > 0).map(|m| m.ts).min();
     let mut community_start: HashMap<i64, i64> = HashMap::new();
@@ -660,7 +672,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
     drop_triggers(&con)?;
     con.execute_batch(TABLES)?;
-    let mut new_messages = load_messages(&con, layout(&con, "main")?, "main")?.len() as i64;
+    let mut new_messages = count_of(load_messages(&con, layout(&con, "main")?, "main")?.len());
     if let Some(old) = old {
         let profile = schema_version(&con, "main");
         let history = describe(old)?.0;
@@ -711,7 +723,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
     }
     let layout = layout(&con, "main")?;
     Ok(Built {
-        messages: load_messages(&con, layout, "main")?.len() as i64,
+        messages: count_of(load_messages(&con, layout, "main")?.len()),
         new_messages,
         deleted: count(&con, "select count(*) from ViberdbDeleted")?,
         schema: schema_version(&con, "main"),
@@ -759,6 +771,7 @@ mod tests {
         reactions: Vec<(i64, i64, i64, i64, i64, i64)>,
     }
 
+    #[expect(clippy::too_many_lines, reason = "one scenario checked step by step")]
     fn make(path: &Path, split: bool, h: &Hist) {
         let con = Connection::open(path).unwrap();
         con.execute_batch(

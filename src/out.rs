@@ -79,7 +79,7 @@ impl Out {
 
     /// TSV rows with these columns: a key a row lacks is an empty cell, one not listed is left out.
     pub fn columns(&mut self, cols: &[&str]) {
-        self.columns = Some(cols.iter().map(|c| c.to_string()).collect());
+        self.columns = Some(cols.iter().map(std::string::ToString::to_string).collect());
     }
 
     pub fn row(&mut self, d: &Map<String, Value>, text: &str) -> io::Result<()> {
@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn tsv_quoting() {
-        let f = |v: &[&str]| tsv_row(&v.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let f = |v: &[&str]| tsv_row(&v.iter().map(std::string::ToString::to_string).collect::<Vec<_>>());
         assert_eq!(f(&["a", "b c", ""]), "a\tb c\t\n");
         assert_eq!(f(&["x\ty", "say \"hi\"", "r\r"]), "\"x\ty\"\t\"say \"\"hi\"\"\"\t\"r\r\"\n");
         assert_eq!(f(&[""]), "\"\"\n");

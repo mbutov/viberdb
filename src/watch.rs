@@ -310,7 +310,7 @@ pub fn interval(secs: f64) -> Result<Duration> {
     if !(0.2..=60.0).contains(&secs) {
         return fail("--interval must be between 0.2 and 60 seconds");
     }
-    Ok(Duration::from_millis((secs * 1000.0) as u64))
+    Ok(Duration::from_secs_f64(secs))
 }
 
 /// `events --wait`: how long to wait for the first event, and how often to look.

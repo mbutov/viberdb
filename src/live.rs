@@ -480,7 +480,7 @@ mod tests {
         let path = sample::write_live(dir.path(), &encrypted(3), Some(&WalWriter::new(512, (1, 2), false).bytes()));
         let before: Vec<_> = [path.clone(), wal_path(&path)].iter().map(|p| fs::read(p).unwrap()).collect();
         let state = State::of(&path);
-        read_consistent(&path, &mut no_pause(), |s| s.nonces()).unwrap().unwrap();
+        read_consistent(&path, &mut no_pause(), super::Snapshot::nonces).unwrap().unwrap();
         let after: Vec<_> = [path.clone(), wal_path(&path)].iter().map(|p| fs::read(p).unwrap()).collect();
         assert_eq!(before, after);
         assert_eq!(state, State::of(&path));
