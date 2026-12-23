@@ -3,7 +3,7 @@ list chats, newest first
 Usage: viberdb chats [OPTIONS]
 
 Options:
-      --grep <TEXT>    name or phone contains TEXT
+      --grep <TEXT>    the name, the phone (in any form) or a member of the chat contains TEXT
       --kind <KIND>    [possible values: group, direct]
       --all            also chats without messages
       --limit <LIMIT>  

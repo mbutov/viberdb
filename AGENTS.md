@@ -36,8 +36,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   and Viber version, counts, time of the last event.
   Start here when something fails.
 * `chats [--grep T] [--kind group|direct] [--limit N]` - ids, names,
-  message counts, last activity.
-* `contacts [--grep T]` - contact ids, phones, names.
+  message counts, last activity; `--grep` also finds groups by members.
+* `contacts [--grep T]` - contact ids, phones, names; `--grep` also the name in
+  Viber. Names ignore case, "ё"/"е" and the isolation marks; a phone matches in
+  any form by its last 9 digits; rows get `match`.
 * `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]`
   - one chat in time order; `--files` adds `local_path` of attachments.
 * `search TEXT [--chat CHAT] [--since T] [--limit N] [--meta]` -
@@ -238,8 +240,10 @@ Layers in detail:
       process), `Session` (the key found once, for `watch` and `events
       --wait`), the checks of `decrypt -o`.
 * `history/` - reading a decrypted copy, whatever its schema: `mod.rs`
-  (`Data::open`, contacts), `chats.rs` (names, kinds, CHAT by id, name or
-  phone), `record.rs` (the records: `Message`, `Deleted`, `Event`, each with
+  (`Data::open`), `contacts.rs` (`Contact`, `Grep`: `--grep` and what it
+  matched), `fold.rs` (how names and text compare: case, "ё", isolation marks),
+  `phone.rs` (phones in any form, by the last 9 digits), `chats.rs` (names,
+  kinds, members, CHAT by id, name or phone), `record.rs` (the records: `Message`, `Deleted`, `Event`, each with
   its `json()`; fields stored by Viber stay JSON values), `message.rs` (the
   query, a row as a `Message`), `search.rs`
   (case folding beyond ASCII in SQL), `files.rs` (`Attachments`: files of

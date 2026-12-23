@@ -81,6 +81,14 @@ A chat is given by its id, its exact name, a unique part of the name or, for a d
 number of the other person; an ambiguous name fails with the list of candidates.
 Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 
+Names are compared without case, "ё" as "е" and without the marks Viber puts around some names. A
+phone is found in any form (`+375 29 123-45-67`, `80291234567`, `(029) 123 45 67`): only the digits
+count, from 7 digits on the last 9 decide, fewer digits are a part of the number. `contacts --grep`
+searches the name of the address book, the name a person gave in Viber and the phone; `chats --grep`
+the chat name, the phone of the other person and the names and phones of group members. With
+`--grep` each row says what it matched by, `match`: `name`, `client_name`, `phone` (contacts);
+`name`, `phone`, `member` (chats).
+
 ### Commands
 
 | Command | What it does |

@@ -3,10 +3,10 @@
 use clap::{Args, ValueEnum};
 
 use super::render::chars;
-use super::{Ctx, Status, grep_hit};
+use super::{Ctx, Status};
 use crate::base::error::Result;
 use crate::base::json::field;
-use crate::history::Chat;
+use crate::history::{Chat, Data, Grep};
 use crate::out::{Row, Sink};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -17,7 +17,7 @@ pub enum Kind {
 
 #[derive(Args)]
 pub struct Params {
-    /// name or phone contains TEXT
+    /// the name, the phone (in any form) or a member of the chat contains TEXT
     #[arg(long, value_name = "TEXT")]
     pub grep: Option<String>,
     #[arg(long, value_enum)]
@@ -29,27 +29,29 @@ pub struct Params {
     pub limit: Option<usize>,
 }
 
-/// Whether a chat is listed.
-fn wanted(p: &Params, c: &Chat) -> bool {
-    if let Some(g) = p.grep.as_deref().filter(|g| !g.is_empty())
-        && !grep_hit(g, &c.name, c.phones.iter().map(String::as_str))
-    {
-        return false;
-    }
+/// Whether a chat is listed, and with --grep what it matched by.
+fn wanted(data: &Data, grep: Option<&Grep>, p: &Params, c: &Chat) -> Option<Option<&'static str>> {
+    let matched = match grep {
+        Some(g) => Some(data.chat_grep(c, g)?),
+        None => None,
+    };
     let kind = match p.kind {
         Some(Kind::Group) => "group",
         Some(Kind::Direct) => "direct",
         None => c.kind,
     };
-    c.kind == kind && (p.all || c.messages != 0)
+    (c.kind == kind && (p.all || c.messages != 0)).then_some(matched)
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.open(sink)?;
-    for (n, c) in o.data.chats()?.iter().filter(|c| wanted(p, c)).enumerate() {
-        let d = c.json();
+    let grep = p.grep.as_deref().filter(|g| !g.is_empty()).map(Grep::new);
+    let mut n = 0;
+    for c in o.data.chats()? {
+        let Some(matched) = wanted(&o.data, grep.as_ref(), p, c) else { continue };
+        let mut d = c.json();
         let phones = field(&d, "phones");
-        let text = format!(
+        let mut text = format!(
             "{:>6}  {:6}  {:>6}  {:16}  {}{}",
             c.id,
             c.kind,
@@ -58,8 +60,13 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             c.name,
             if phones.is_empty() { String::new() } else { format!("  {phones}") }
         );
+        if let Some(m) = matched {
+            text += &format!("  [{m}]");
+            d.insert("match".into(), m.into());
+        }
         sink.record(&Row { json: d, text })?;
-        if p.limit.is_some_and(|l| l > 0 && n + 1 >= l) {
+        n += 1;
+        if p.limit.is_some_and(|l| l > 0 && n >= l) {
             break;
         }
     }

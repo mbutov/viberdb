@@ -2,12 +2,14 @@
 
 use clap::Args;
 
-use super::{Ctx, Status, grep_hit};
+use super::{Ctx, Status};
 use crate::base::error::Result;
+use crate::history::Grep;
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
 pub struct Params {
+    /// the name, the name in Viber or the phone (in any form) contains TEXT
     #[arg(long, value_name = "TEXT")]
     pub grep: Option<String>,
 }
@@ -16,17 +18,25 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.open(sink)?;
     let mut contacts = o.data.contacts.clone();
     contacts.sort_by_key(|c| c.name.to_lowercase());
+    let grep = p.grep.as_deref().filter(|g| !g.is_empty()).map(Grep::new);
     for c in contacts {
-        if let Some(g) = p.grep.as_deref().filter(|g| !g.is_empty())
-            && !grep_hit(g, &c.name, [c.phone.as_str()])
-        {
-            continue;
-        }
+        let matched = match &grep {
+            Some(g) => match c.grep(g) {
+                Some(m) => Some(m),
+                None => continue,
+            },
+            None => None,
+        };
         if c.name.is_empty() && c.phone.is_empty() {
             continue;
         }
-        let text = format!("{:>6}  {:16}  {}", c.id, c.phone, c.name);
-        sink.record(&Row { json: c.json(), text })?;
+        let mut text = format!("{:>6}  {:16}  {}", c.id, c.phone, c.name);
+        let mut json = c.json();
+        if let Some(m) = matched {
+            text += &format!("  [{m}]");
+            json.insert("match".into(), m.into());
+        }
+        sink.record(&Row { json, text })?;
     }
     Ok(Status::Ok)
 }

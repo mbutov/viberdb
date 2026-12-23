@@ -5,6 +5,9 @@ use std::collections::HashMap;
 use serde_json::{Map, Value};
 
 use super::Data;
+use super::contacts::Grep;
+use super::fold::fold;
+use super::phone::PhoneQuery;
 use super::time::ts_local;
 use crate::base::error::{Result, fail};
 use crate::base::json::clean;
@@ -19,6 +22,8 @@ pub struct Chat {
     pub kind: &'static str,
     pub members: usize,
     pub phones: Vec<String>,
+    /// the contacts of the other members
+    pub others: Vec<i64>,
     pub messages: i64,
     pub first: String,
     pub last: String,
@@ -105,6 +110,7 @@ impl Data {
                 kind,
                 members: others.len() + 1,
                 phones: others.iter().filter_map(|&c| self.contact(c)).map(|c| c.phone.clone()).collect(),
+                others,
                 messages: s.map_or(0, |s| s.0),
                 first: s.map(|s| ts_local(&s.1)).unwrap_or_default(),
                 last: s.map(|s| ts_local(&s.2)).unwrap_or_default(),
@@ -124,21 +130,19 @@ impl Data {
         {
             return Ok(c.clone());
         }
-        let low = spec.to_lowercase();
-        let exact: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase() == low).collect();
+        let low = fold(spec);
+        let exact: Vec<&Chat> = chats.iter().filter(|c| fold(&c.name) == low).collect();
         if exact.len() == 1 {
             return Ok(exact[0].clone());
         }
-        let digits: String = spec.chars().filter(char::is_ascii_digit).collect();
-        if digits.len() >= 7 {
-            let tail = &digits[digits.len().saturating_sub(9)..];
+        if let Some(phone) = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole) {
             let byphone: Vec<&Chat> =
-                chats.iter().filter(|c| c.kind == "direct" && c.phones.iter().any(|p| p.ends_with(tail))).collect();
+                chats.iter().filter(|c| c.kind == "direct" && c.phones.iter().any(|p| phone.matches(p))).collect();
             if byphone.len() == 1 {
                 return Ok(byphone[0].clone());
             }
         }
-        let part: Vec<&Chat> = chats.iter().filter(|c| c.name.to_lowercase().contains(&low)).collect();
+        let part: Vec<&Chat> = chats.iter().filter(|c| fold(&c.name).contains(&low)).collect();
         if part.len() == 1 {
             return Ok(part[0].clone());
         }
@@ -149,6 +153,23 @@ impl Data {
         let listing: Vec<String> =
             many.iter().take(20).map(|c| format!("  {}\t{}\t{} messages", c.id, c.name, c.messages)).collect();
         fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+    }
+
+    /// What a chat matched `--grep` by (FR-004, FR-022): `name` (the chat, or the names of the other
+    /// person of a direct chat), `phone` (of the other person), `member` (a name or phone of a member of a
+    /// group).
+    pub fn chat_grep(&self, c: &Chat, g: &Grep) -> Option<&'static str> {
+        let others = || c.others.iter().filter_map(|&id| self.contact(id));
+        let direct = c.kind == "direct";
+        if g.name(&c.name) || (direct && others().any(|o| o.named(g))) {
+            Some("name")
+        } else if direct && others().any(|o| g.phone(&o.phone)) {
+            Some("phone")
+        } else if !direct && others().any(|o| o.named(g) || g.phone(&o.phone)) {
+            Some("member")
+        } else {
+            None
+        }
     }
 
     /// The name of a chat (as `chats` shows it).

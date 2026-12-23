@@ -2,9 +2,12 @@
 //! The tables of Viber are known only through `crate::viber`.
 
 mod chats;
+mod contacts;
 mod files;
+mod fold;
 mod follow;
 mod message;
+mod phone;
 mod record;
 mod search;
 mod time;
@@ -14,9 +17,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::Connection;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 pub use chats::Chat;
+pub use contacts::{Contact, Grep};
 pub use files::{Attachments, CopyFiles, Found};
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
 pub use message::Query;
@@ -28,24 +32,6 @@ use crate::base::json::clean;
 use crate::base::sqlite;
 use crate::viber::schema::Layout;
 use crate::viber::sql;
-
-#[derive(Clone, Debug)]
-pub struct Contact {
-    pub id: i64,
-    pub name: String,
-    pub phone: String,
-}
-
-impl Contact {
-    /// The record of `contacts`.
-    pub fn json(&self) -> Map<String, Value> {
-        let mut m = Map::new();
-        m.insert("id".into(), Value::from(self.id));
-        m.insert("name".into(), Value::from(self.name.clone()));
-        m.insert("phone".into(), Value::from(self.phone.clone()));
-        m
-    }
-}
 
 pub struct Data {
     pub con: Connection,
@@ -73,9 +59,10 @@ impl Data {
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
-                let name = clean(&sqlite::text(r.get_ref(1)?));
-                let name = if name.is_empty() { clean(&sqlite::text(r.get_ref(2)?)) } else { name };
-                let c = Contact { id, name, phone: sqlite::text(r.get_ref(3)?) };
+                let book_name = clean(&sqlite::text(r.get_ref(1)?));
+                let client_name = clean(&sqlite::text(r.get_ref(2)?));
+                let name = if book_name.is_empty() { client_name.clone() } else { book_name.clone() };
+                let c = Contact { id, name, phone: sqlite::text(r.get_ref(3)?), book_name, client_name };
                 match by_id.get(&id) {
                     Some(&i) => contacts[i] = c, // a repeated id replaces the earlier row
                     None => {
