@@ -22,7 +22,7 @@ The machine id is taken as the system stores it:
 | --- | --- | --- |
 | Linux | `/etc/machine-id` | 32 hex digits, lower case |
 | macOS | `IOPlatformUUID` (`ioreg -rd1 -c IOPlatformExpertDevice`) | upper case, with dashes |
-| Windows | `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` without the dashes | 32 hex digits, lower case |
+| Windows | `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` without `{`, `}`, `-` and `/` | 32 hex digits, lower case |
 
 ```text
 A = machine_id[0:30] zero-padded to 30 bytes + "0987654321" + str(timestamp)
@@ -32,12 +32,15 @@ key = sha256( hex( sha1(A)[-15:] + sha1(B)[:5] ) )      # 64 hex chars
 
 The same formula is used by Windows tools for Viber.
 It opens databases of current builds: Linux 27.3.0.2 and 29.7.0.15, macOS
-29.9.2, Windows 29.9.2 (a GUID with dashes or in upper case does not work on
-Windows). The encryption is the same everywhere: a copy from any of them opens
+29.9.2, Windows 29.9.2 (Viber for Windows removes `{`, `}`, `-` and `/` from
+the GUID and keeps its case: in upper case it does not work). The encryption is the same everywhere: a copy from any of them opens
 on Linux with the right machine id.
 
 A profile copied to another machine opens only with the original
 machine-id: keep it as `<copy>/machine-id` or pass `--machine-id`.
+viberdb tries the value as given and, when it has `{`, `}`, `-` or `/`, also
+without them: a MachineGuid copied from the registry with the dashes works,
+and an `IOPlatformUUID` of macOS keeps its dashes.
 `Accounts.TimeStamp` changes when the account is activated again, so the
 `config.db` must come from the same profile as `viber.db`.
 
@@ -59,8 +62,9 @@ It opened a profile created by a 2025 build of Viber.
   reserve (byte 20 of the header, 12 in Viber) holds the nonce of the page,
   in the clear and new on every write. IV = page number (4 bytes,
   little-endian) + the 12 bytes of the nonce. There is no MAC.
-* On page 1 the bytes 16-27 (page size, versions, reserve, change counter)
-  stay in the clear; `SQLite format 3` in bytes 0-15 is encrypted.
+* On page 1 the bytes 16-23 (page size, versions, reserve, payload
+  fractions) stay in the clear; `SQLite format 3` in bytes 0-15 and the
+  bytes from 24 on (the change counter included) are encrypted.
 * The WAL keeps its headers and checksums in the clear; its pages are
   encrypted like those of the file, and the checksums cover the encrypted
   bytes.

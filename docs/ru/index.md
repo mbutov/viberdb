@@ -258,7 +258,8 @@ rsync -a host:.ViberPC/<телефон>/Thumbnails/ copy/<телефон>/Thumbn
 ```
 
 Идентификатор машины в других системах: macOS `ioreg -rd1 -c IOPlatformExpertDevice` (`IOPlatformUUID`
-как напечатан), Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` без дефисов.
+как напечатан), Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (с дефисами или без: viberdb пробует его
+и без них).
 
 ## Приватность
 

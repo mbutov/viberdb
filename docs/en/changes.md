@@ -61,6 +61,10 @@ Other changes:
   `--refresh` only at the start. Events in TSV have the same columns whatever their kind.
 * `sql` only reads: `VACUUM INTO` could write a decrypted copy to any path, and `ATTACH`, temporary
   tables and setting pragmas passed; such statements are refused now (#81).
+* The decryption leaves only bytes 16-23 of page 1 in the clear, as Viber's SEE does: the change
+  counter (24-27) is decrypted too. `--machine-id` and `<profile>/machine-id` are tried as given and,
+  when they have `{`, `}`, `-` or `/`, also without them, so a MachineGuid of Windows with the dashes
+  opens the database (#110).
 
 ## 0.6.0 (2026-12-22)
 
