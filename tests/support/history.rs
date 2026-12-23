@@ -83,7 +83,8 @@ pub struct Row {
     pub thumbnail: &'static str,
 }
 
-const fn row(id: i64, chat: i64, contact: i64, code: i64, body: &'static str, info: &'static str) -> Row {
+/// A message of `(chat, author)`.
+const fn row(id: i64, (chat, contact): (i64, i64), code: i64, body: &'static str, info: &'static str) -> Row {
     Row {
         id,
         minute: id,
@@ -103,17 +104,16 @@ const fn row(id: i64, chat: i64, contact: i64, code: i64, body: &'static str, in
 /// message that is not), files found by name, by md5, by thumbnail only, and missing.
 pub fn messages() -> Vec<Row> {
     vec![
-        row(1, 10, 2, 1, "Привет", ""),
-        row(2, 10, 1, 1, "hello\nsecond line", r#"{"quote": {"token": 1001, "text": "Привет"}}"#),
-        row(3, 10, 2, 10, "", r#"{"Name": "Bob", "PhoneNumber": "+375000000003"}"#),
-        row(4, 10, 2, 9, "", r#"{"URL": "https://example.org/a", "Title": "Example page", "Text": "a preview"}"#),
+        row(1, (10, 2), 1, "Привет", ""),
+        row(2, (10, 1), 1, "hello\nsecond line", r#"{"quote": {"token": 1001, "text": "Привет"}}"#),
+        row(3, (10, 2), 10, "", r#"{"Name": "Bob", "PhoneNumber": "+375000000003"}"#),
+        row(4, (10, 2), 9, "", r#"{"URL": "https://example.org/a", "Title": "Example page", "Text": "a preview"}"#),
         Row {
             payload: "/elsewhere/photo.jpg",
             thumbnail: "/elsewhere/thumb-5.jpg",
             ..row(
                 5,
-                10,
-                2,
+                (10, 2),
                 2,
                 "look",
                 r#"{"fileInfo": {"FileName": "photo.jpg", "FileSize": 5, "FileHash": "WuDByKUmC8e2ZI9vvRFcNQ=="}}"#,
@@ -123,37 +123,36 @@ pub fn messages() -> Vec<Row> {
             payload: "/elsewhere/report.pdf",
             ..row(
                 6,
-                10,
-                2,
+                (10, 2),
                 11,
                 "",
                 r#"{"fileInfo": {"FileName": "report.pdf", "FileSize": "7", "FileHash": "c0UmVJqlRW0HETnWHpC5wA=="}}"#,
             )
         },
-        row(7, 10, 2, 66, "gone", ""),
-        row(8, 10, 2, 99, "", ""),
-        Row { code: None, ..row(9, 10, 2, 0, "no type", "") },
-        row(10, 20, 3, 1, "tab\there, \"quoted\"", ""),
-        row(11, 20, 1, 4, "", ""),
-        row(12, 30, 4, 1, "yo", ""),
+        row(7, (10, 2), 66, "gone", ""),
+        row(8, (10, 2), 99, "", ""),
+        Row { code: None, ..row(9, (10, 2), 0, "no type", "") },
+        row(10, (20, 3), 1, "tab\there, \"quoted\"", ""),
+        row(11, (20, 1), 4, "", ""),
+        row(12, (30, 4), 1, "yo", ""),
         // an edit of message 2: the original already has the new text, so the edit is left out
-        row(13, 10, 1, 1, "hello!\nsecond line", r#"{"edit": {"token": 1002}}"#),
+        row(13, (10, 1), 1, "hello!\nsecond line", r#"{"edit": {"token": 1002}}"#),
         // an edit of a message that is not in the history: kept, it is all there is
-        row(14, 30, 4, 1, "yo!", r#"{"edit": {"token": 999}}"#),
-        row(15, 30, 4, 72, "", ""),
-        row(16, 20, 2, 77, "", ""),
-        row(17, 10, 2, 80, "", r#"{"desktop_info": {"call_type": 1, "call_status": 2}}"#),
-        row(18, 10, 1, 6, "ptt-1", r#"{"audio_ptt": {"duration": 3}}"#),
-        row(19, 20, 1, 15, "", r#"{"pin": {"text": "Pinned plan", "action": "pin"}}"#),
-        row(20, 70, 5, 8, "*bold* text", r#"{"fmtMsgContent": []}"#),
-        row(21, 70, 1, 5, "", r#"{"Latitude": 53.9, "Longitude": 27.56}"#),
+        row(14, (30, 4), 1, "yo!", r#"{"edit": {"token": 999}}"#),
+        row(15, (30, 4), 72, "", ""),
+        row(16, (20, 2), 77, "", ""),
+        row(17, (10, 2), 80, "", r#"{"desktop_info": {"call_type": 1, "call_status": 2}}"#),
+        row(18, (10, 1), 6, "ptt-1", r#"{"audio_ptt": {"duration": 3}}"#),
+        row(19, (20, 1), 15, "", r#"{"pin": {"text": "Pinned plan", "action": "pin"}}"#),
+        row(20, (70, 5), 8, "*bold* text", r#"{"fmtMsgContent": []}"#),
+        row(21, (70, 1), 5, "", r#"{"Latitude": 53.9, "Longitude": 27.56}"#),
         Row {
             thumbnail: "/elsewhere/thumb-22.jpg",
-            ..row(22, 70, 5, 3, "", r#"{"fileInfo": {"FileName": "clip.mp4"}}"#)
+            ..row(22, (70, 5), 3, "", r#"{"fileInfo": {"FileName": "clip.mp4"}}"#)
         },
         Row {
             payload: "/elsewhere/lost.zip",
-            ..row(23, 70, 5, 11, "", r#"{"fileInfo": {"FileName": "lost.zip", "FileSize": 9}}"#)
+            ..row(23, (70, 5), 11, "", r#"{"fileInfo": {"FileName": "lost.zip", "FileSize": 9}}"#)
         },
     ]
 }
@@ -197,9 +196,9 @@ pub fn sql(schema: Schema) -> String {
         let _ = writeln!(s, "insert into Versions values ('{v}.0.0.0', {i});");
     }
     if schema.is_27() {
-        tables_27(&mut s)
+        tables_27(&mut s);
     } else {
-        tables_29(&mut s, schema)
+        tables_29(&mut s, schema);
     }
     s
 }
