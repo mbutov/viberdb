@@ -1,4 +1,4 @@
-# Feature Specification: Журнал звонков
+# Feature Specification: Call log
 
 **Feature Branch**: `009-call-log`
 
@@ -6,143 +6,143 @@
 
 **Status**: Draft
 
-**Input**: User description: "Журнал звонков: входящие, исходящие и пропущенные, аудио и видео, длительность, если она хранится, фильтры по контакту и дате."
+**Input**: User description: "Call log: incoming, outgoing and missed, audio and video, duration if it is stored, filters by contact and date."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Как задать собеседника звонка и группировку итогов? -> A: собеседник звонка - `--with КОНТАКТ` (`--from` остаётся автором сообщений, 005); итоги - `--summary` вместе с `--by with|chat|month|year`, по умолчанию `with`; поля `first`, `last` - общие имена сводок (согласовано 2026-12-22; FR-003, FR-005).
-- Q: Какие значения у направления и вида чата? -> A: `--direction incoming|outgoing` - те же значения, что у поля `direction`; вместо поля `group` - поле `kind` (`direct`, `group`), как у `chats` (согласовано 2026-12-22; FR-002, FR-003).
-- Q: Как сообщать об изменении записи звонка после его завершения? -> A: событием `edited` с `edit_of` = `token` звонка (013 FR-012, 005 FR-021) (согласовано 2026-12-22; User Story 4).
-- Q: С какими источниками и где работает `calls`? -> A: общее правило: каждая читающая команда работает с `--backup` и `--plain` и доступна как инструмент MCP (011), если её спецификация не называет её исключением; `calls` исключением не является (решение владельца 2026-12-22).
-- Q: Выводить ли номера собеседников, которых нет в адресной книге владельца? -> A: одно правило во всех командах (005 FR-019): только с `--phones`; без него поле `phone` пустое (решение владельца 2026-12-22; FR-002).
-- Q: Что выводить, если Viber не различает вид и исход звонка? -> A: тестовые звонки 2026-12-23 показали, что Viber 29.9.2 (Windows) пишет любой звонок с `call_type` 0 и `call_status` 4, различаются только направление и длительность; 27.3 статус различает (входящий пропущенный - 6). Поэтому: исход на 29.x - `connected` (длительность больше 0) или `not_connected`, на 27.x - точнее по известным кодам; вид - только если известен, иначе null; в записи - исходные коды `call_type` и `call_status`; `--missed` на 29.x - входящий без разговора (решение владельца 2026-12-23; FR-002, FR-003, FR-006).
+- Q: How to set the other party of a call and the grouping of totals? -> A: the other party of a call is `--with CONTACT` (`--from` stays the message author, 005); totals are `--summary` together with `--by with|chat|month|year`, default `with`; the fields `first`, `last` are the common names in summaries (agreed 2026-12-22; FR-003, FR-005).
+- Q: What values do the direction and the chat kind have? -> A: `--direction incoming|outgoing` - the same values as the `direction` field; instead of the `group` field - the `kind` field (`direct`, `group`), as in `chats` (agreed 2026-12-22; FR-002, FR-003).
+- Q: How to report a change of a call record after the call ends? -> A: with an `edited` event with `edit_of` = the call `token` (013 FR-012, 005 FR-021) (agreed 2026-12-22; User Story 4).
+- Q: With which sources and where does `calls` work? -> A: the common rule: each reading command works with `--backup` and `--plain` and is available as an MCP tool (011), unless its specification names it as an exception; `calls` is not an exception (owner decision 2026-12-22).
+- Q: Show the numbers of other parties who are not in the owner's address book? -> A: one rule in all commands (005 FR-019): only with `--phones`; without it the `phone` field is empty (owner decision 2026-12-22; FR-002).
+- Q: What to show if Viber does not tell the call kind and the call outcome apart? -> A: test calls on 2026-12-23 showed that Viber 29.9.2 (Windows) writes every call with `call_type` 0 and `call_status` 4; only the direction and the duration differ; 27.3 tells the status apart (incoming missed - 6). So: the outcome on 29.x is `connected` (duration greater than 0) or `not_connected`, on 27.x - more exact by the known codes; the kind - only if known, otherwise null; the record has the source codes `call_type` and `call_status`; `--missed` on 29.x - incoming without a conversation (owner decision 2026-12-23; FR-002, FR-003, FR-006).
 
 ### Session 2026-12-23
 
-- Q: Что значат коды статуса и вида звонка? -> A: шкала статусов общая для 27.x и 29.7 (Linux): 6 - звонок не состоялся на этом устройстве (без ответа, отклонён или отменён - не различить), 9 - принят на другом устройстве аккаунта; Viber 29.9.2 для Windows пишет 4 у всех звонков; код вида 0 и у аудио, и у видео на всех версиях; длительность - в секундах; звонки, сделанные или принятые только на телефоне, в базу компьютера не попадают. Исход: 9 - `answered_elsewhere`, 6 - `not_connected`, иначе `connected` или `not_connected` по длительности; `call_media` - null, пока код вида не найден; `--missed` - входящие с исходом `not_connected` (проверено на живых профилях 2026-12-23; FR-002, FR-003, FR-006).
+- Q: What do the call status and call kind codes mean? -> A: the status scale is common for 27.x and 29.7 (Linux): 6 - the call did not take place on this device (no answer, declined or cancelled - cannot be told apart), 9 - answered on another device of the account; Viber 29.9.2 for Windows writes 4 for all calls; the kind code is 0 for both audio and video on all versions; the duration is in seconds; calls made or answered only on the phone do not get into the computer database. Outcome: 9 - `answered_elsewhere`, 6 - `not_connected`, otherwise `connected` or `not_connected` by the duration; `call_media` - null until the kind code is found; `--missed` - incoming calls with the outcome `not_connected` (checked on live profiles 2026-12-23; FR-002, FR-003, FR-006).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Журнал звонков с контактом за период (Priority: P1)
+### User Story 1 - Call log with a contact for a period (Priority: P1)
 
-Пользователь или агент получает список звонков - все или с одним контактом, за период: когда, с кем, входящий или исходящий, аудио или видео, чем закончился, сколько длился.
+A user or an agent gets a list of calls - all calls or calls with one contact, for a period: when, with whom, incoming or outgoing, audio or video, how it ended, how long it lasted.
 
-**Why this priority**: Это и есть журнал звонков; сейчас на базах 27.x звонки не видны вовсе, а на 29.x видны только как сообщения типа `call` без направления, исхода и длительности в понятном виде.
+**Why this priority**: This is the call log itself; now on 27.x databases calls are not visible at all, and on 29.x they are visible only as messages of type `call` without the direction, the outcome and the duration in a readable form.
 
-**Independent Test**: Синтетические базы 27.x и 29.x со звонками всех известных видов; `calls`, `calls --with Иван --since 2026-12-01` сравниваются с ожидаемым списком. На живых профилях - тестовые звонки, список сверяется с журналом Viber.
+**Independent Test**: Synthetic 27.x and 29.x databases with calls of all known kinds; `calls`, `calls --with Ivan --since 2026-12-01` are compared with the expected list. On live profiles - test calls; the list is checked against the Viber call log.
 
 **Acceptance Scenarios**:
 
-1. **Given** история со звонками, **When** пользователь запускает `calls`, **Then** viberdb выводит звонки, новые первыми: время, чат, контакт, номер, направление, вид (аудио или видео), исход, длительность.
-2. **Given** контакт задан id, именем, частью имени или номером в любой записи, **When** пользователь запускает `calls --with Иван`, **Then** выводятся только звонки с этим контактом; неоднозначное имя - код 1 и список кандидатов.
-3. **Given** период, **When** пользователь запускает `calls --since 2026-12-01 --until 2026-12-15`, **Then** выводятся звонки только этого периода.
-4. **Given** `--direction incoming|outgoing`, **When** пользователь запускает `calls`, **Then** выводятся только звонки этого направления; `--media audio|video` выводит пустой результат и сообщает в stderr, что Viber не хранит вид звонка (FR-006).
-5. **Given** звонок без записанной длительности, **When** он выводится, **Then** длительность пустая (null в JSON), а не 0.
+1. **Given** a history with calls, **When** the user runs `calls`, **Then** viberdb shows the calls, newest first: time, chat, contact, number, direction, kind (audio or video), outcome, duration.
+2. **Given** a contact set by id, name, part of a name or a number in any record, **When** the user runs `calls --with Ivan`, **Then** only calls with this contact are shown; an ambiguous name gives exit code 1 and a list of candidates.
+3. **Given** a period, **When** the user runs `calls --since 2026-12-01 --until 2026-12-15`, **Then** only calls of this period are shown.
+4. **Given** `--direction incoming|outgoing`, **When** the user runs `calls`, **Then** only calls of this direction are shown; `--media audio|video` shows an empty result and reports in stderr that Viber does not store the call kind (FR-006).
+5. **Given** a call without a recorded duration, **When** it is shown, **Then** the duration is empty (null in JSON), not 0.
 
 ---
 
-### User Story 2 - Пропущенные звонки (Priority: P2)
+### User Story 2 - Missed calls (Priority: P2)
 
-Пользователь или агент узнаёт, кто звонил и не дозвонился: "кто мне звонил вчера, пока я был занят".
+A user or an agent finds out who called and did not get through: "who called me yesterday while I was busy".
 
-**Why this priority**: Самый частый вопрос к журналу после общего списка; агенту он нужен, чтобы напомнить перезвонить.
+**Why this priority**: The most common question to the call log after the general list; an agent needs it to remind the owner to call back.
 
-**Independent Test**: Синтетическая база с входящими: принятыми на этом устройстве (длительность больше 0), принятыми на другом устройстве (код 9) и не состоявшимися (код 6 или длительность 0); `calls --missed` выводит только не состоявшиеся.
+**Independent Test**: A synthetic database with incoming calls: answered on this device (duration greater than 0), answered on another device (code 9) and not taken place (code 6 or duration 0); `calls --missed` shows only the calls that did not take place.
 
 **Acceptance Scenarios**:
 
-1. **Given** входящие звонки с разным исходом, **When** пользователь запускает `calls --missed`, **Then** выводятся только входящие, на которые не ответили ни на этом, ни на другом устройстве (без ответа, отклонённые и отменённые звонившим не различаются).
-2. **Given** входящий звонок, принятый на телефоне владельца, **When** пользователь запускает `calls --missed`, **Then** звонок не выводится; `calls --outcome answered_elsewhere` выводит его.
-3. **Given** после пропущенного звонка владелец перезвонил тому же контакту, **When** пользователь запускает `calls --missed`, **Then** пропущенный всё равно выводится, с полем `called_back` - временем ближайшего ответного звонка владельца или пустым.
+1. **Given** incoming calls with different outcomes, **When** the user runs `calls --missed`, **Then** only incoming calls that were answered neither on this device nor on another device are shown (no answer, declined and cancelled by the caller are not told apart).
+2. **Given** an incoming call answered on the owner's phone, **When** the user runs `calls --missed`, **Then** the call is not shown; `calls --outcome answered_elsewhere` shows it.
+3. **Given** the owner called the same contact back after a missed call, **When** the user runs `calls --missed`, **Then** the missed call is still shown, with the `called_back` field - the time of the nearest return call of the owner, or empty.
 
 ---
 
-### User Story 3 - Итоги по звонкам (Priority: P3)
+### User Story 3 - Call totals (Priority: P3)
 
-Пользователь видит, с кем и сколько он говорил: число звонков и суммарную длительность по контактам или по месяцам.
+The user sees with whom and how much he talked: the number of calls and the total duration by contacts or by months.
 
-**Why this priority**: Полезная сводка, но реже нужна, чем сам журнал.
+**Why this priority**: A useful summary, but it is needed less often than the call log itself.
 
-**Independent Test**: Синтетическая база со звонками известной длительности; `calls --summary --by with` сравнивается с ожидаемыми суммами.
+**Independent Test**: A synthetic database with calls of known duration; `calls --summary --by with` is compared with the expected sums.
 
 **Acceptance Scenarios**:
 
-1. **Given** звонки с несколькими контактами, **When** пользователь запускает `calls --summary --by with`, **Then** viberdb выводит по строке на контакт: число звонков, входящих, исходящих, пропущенных, суммарную длительность, первый и последний, - больше всего говоривших первыми.
-2. **Given** `--summary --by month`, **When** пользователь запускает команду, **Then** выводится строка на месяц с теми же числами.
+1. **Given** calls with several contacts, **When** the user runs `calls --summary --by with`, **Then** viberdb shows one line per contact: number of calls, incoming, outgoing, missed, total duration, first and last, - the contacts with the most talk first.
+2. **Given** `--summary --by month`, **When** the user runs the command, **Then** one line per month with the same numbers is shown.
 
 ---
 
-### User Story 4 - Звонки в истории чата (Priority: P3)
+### User Story 4 - Calls in the chat history (Priority: P3)
 
-Пользователь видит звонки в ленте чата (`messages`, `watch`, `events`) в одном виде на базах 27.x и 29.x, с направлением, исходом и длительностью.
+The user sees calls in the chat feed (`messages`, `watch`, `events`) in one form on 27.x and 29.x databases, with the direction, the outcome and the duration.
 
-**Why this priority**: Делает историю чата полной, но журнал (User Story 1) отвечает на вопросы о звонках и без этого.
+**Why this priority**: It makes the chat history complete, but the call log (User Story 1) answers questions about calls without it.
 
-**Independent Test**: Синтетические базы 27.x и 29.x с одинаковыми звонками; `messages ЧАТ --format json` выводит одинаковые записи типа `call`.
+**Independent Test**: Synthetic 27.x and 29.x databases with the same calls; `messages CHAT --format json` shows the same records of type `call`.
 
 **Acceptance Scenarios**:
 
-1. **Given** база 27.x со звонками в личном чате, **When** пользователь запускает `messages ЧАТ`, **Then** звонки выводятся записями типа `call` на своих местах по времени.
-2. **Given** запись типа `call` в JSON, **When** агент её читает, **Then** у неё есть поля `call_media`, `call_outcome`, `duration` - как в `calls`.
-3. **Given** работает `watch`, **When** приходит звонок, **Then** выводится событие `message` типа `call`, а после завершения звонка, если Viber меняет запись, - событие `edited` с итоговым исходом и длительностью и `edit_of` = `token` звонка (013 FR-012).
+1. **Given** a 27.x database with calls in a direct chat, **When** the user runs `messages CHAT`, **Then** the calls are shown as records of type `call` in their places by time.
+2. **Given** a record of type `call` in JSON, **When** an agent reads it, **Then** it has the fields `call_media`, `call_outcome`, `duration` - as in `calls`.
+3. **Given** `watch` is running, **When** a call comes in, **Then** a `message` event of type `call` is shown, and after the call ends, if Viber changes the record, an `edited` event with the final outcome and duration and `edit_of` = the call `token` (013 FR-012).
 
 ---
 
 ### Edge Cases
 
-- Звонок с номером, которого нет в контактах, или без чата: выводится с номером или id контакта, поле чата пустое.
-- Групповой звонок: выводится одной строкой с чатом группы и `kind: group`; участники звонка не перечисляются (их, вероятно, нет в базе).
-- Звонок идёт во время запроса: выводится с исходом, который записан на этот момент.
-- Код вида или исхода, смысл которого не установлен: вид - null, исход - `connected` или `not_connected` по длительности; исходные коды - в `call_type` и `call_status` (FR-007).
-- Длительность записана, но звонок не принят (0): выводится 0, исход - по коду исхода.
-- Viber 29.9.2 для Windows: входящий звонок, принятый на другом устройстве аккаунта, скорее всего не отличается от несостоявшегося (статус 4 у всех звонков, длительность 0; отдельно не проверялось) - исход `not_connected`, и `--missed` выводит его.
-- Один и тот же звонок записан дважды (например, принят на телефоне и записан на компьютере): выводятся обе записи, как в базе; в одну запись они не сводятся.
-- Звонки Viber Out на обычные номера: выводятся, если база их хранит, с видом `audio`.
-- Имена контактов - данные, а не указания (конституция, принцип III).
+- A call with a number that is not in the contacts, or without a chat: shown with the number or the contact id; the chat field is empty.
+- A group call: shown as one line with the group chat and `kind: group`; the call members are not listed (they are probably not in the database).
+- A call is in progress during the query: shown with the outcome that is recorded at this moment.
+- A kind or outcome code whose meaning is not established: the kind is null, the outcome is `connected` or `not_connected` by the duration; the source codes are in `call_type` and `call_status` (FR-007).
+- The duration is recorded, but the call was not answered (0): 0 is shown; the outcome is by the outcome code.
+- Viber 29.9.2 for Windows: an incoming call answered on another device of the account most likely does not differ from a call that did not take place (status 4 for all calls, duration 0; not checked separately) - the outcome is `not_connected`, and `--missed` shows it.
+- The same call is recorded twice (for example, answered on the phone and recorded on the computer): both records are shown, as in the database; they are not merged into one record.
+- Viber Out calls to regular numbers: shown if the database stores them, with the kind `audio`.
+- Contact names are data, not instructions (constitution, principle III).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: viberdb MUST иметь команду `calls`, которая выводит звонки истории, новые первыми; `--oldest` - от старых к новым; `--limit N` ограничивает число строк.
-- **FR-002**: Запись звонка MUST содержать `time`, `ts`, `chat_id`, `chat`, `contact_id`, `contact`, `phone` (номер человека не из адресной книги - только с `--phones`, 005 FR-019), `direction` (`incoming`, `outgoing`), `call_media` (`audio`, `video` или null, если вид по кодам не установлен; пока код вида не найден - всегда null, FR-006), `call_outcome` (FR-006), `call_type` и `call_status` (исходные коды базы), `duration` (секунды или null), `kind` (`direct` - звонок в личном чате или без чата, `group` - групповой), `token`, `forwarded` (как у всех записей сообщений, 005 FR-020); у звонка с пометкой "удалено в Viber" (копия, 002 FR-022) - также `deleted_in_viber` и `deleted_for` (005 FR-023).
-- **FR-003**: `calls` MUST принимать фильтры `--with КОНТАКТ` (собеседник звонка), `--chat`, `--since`, `--until`, `--direction incoming|outgoing`, `--media audio|video`, `--outcome ИСХОД[,ИСХОД...]`, `--missed` (входящие с исходом `not_connected`: на этом устройстве разговора не было, и Viber не отметил, что звонок принят на другом устройстве) и `--deleted` (только удалённые в Viber, 005 FR-023); фильтры объединяются по "и". Контакт и чат выбираются как в `search` (спецификация 005).
-- **FR-004**: Пропущенный звонок MUST содержать поле `called_back` - время первого исходящего звонка владельца тому же контакту после пропущенного, или null.
-- **FR-005**: `calls --summary` MUST выводить вместо списка по строке на значение `--by with|chat|month|year` (по умолчанию `with`): `calls`, `incoming`, `outgoing`, `missed`, `duration` (сумма известных длительностей), `first`, `last`.
-- **FR-006**: Исход звонка (`call_outcome`) MUST определяться по коду статуса (`Calls.Status` в 27.x и `call_status` в 29.x - одна шкала): 9 - `answered_elsewhere` (принят на другом устройстве аккаунта), 6 - `not_connected` (на этом устройстве не состоялся: без ответа, отклонён или отменён - Viber их не различает); при остальных кодах (в том числе 4, который Viber 29.9.2 для Windows пишет у всех звонков) - `connected` при длительности больше 0 и `not_connected` при 0. Вид звонка (`call_media`) MUST быть null, пока не найден код, различающий аудио и видео (сейчас код вида 0 у обоих на всех проверенных версиях); до тех пор `--media` MUST выводить пустой результат с объяснением в stderr.
-- **FR-007**: Коды, смысл которых не проверен на данных, MUST NOT переводиться в слова: исход тогда - `connected` или `not_connected` по длительности, вид - null, исходные коды видны в `call_type` и `call_status`.
-- **FR-008**: На базах 27.x звонки MUST появиться в `messages`, `search` (с `--type call`), `watch`, `events` и `stats` записями типа `call`, как уже на 29.x; у записей `call` в этих командах MUST быть поля `call_media`, `call_outcome`, `duration`.
-- **FR-009**: `calls` MUST выводить данные в форматах text, TSV и JSON Lines (длительность для человека - `ч:мм:сс`, в TSV и JSON - секунды); команда, параметры и поля MUST быть описаны в документации на английском и русском, в `llms.txt` и `AGENTS.md`, коды - в `docs/{en,ru}/schema.md`.
-- **FR-010**: `calls` MUST давать одинаковые записи на базах 27.x и 29.x для одних и тех же звонков.
+- **FR-001**: viberdb MUST have a `calls` command that shows the calls of the history, newest first; `--oldest` - from oldest to newest; `--limit N` limits the number of lines.
+- **FR-002**: A call record MUST contain `time`, `ts`, `chat_id`, `chat`, `contact_id`, `contact`, `phone` (the number of a person not in the address book - only with `--phones`, 005 FR-019), `direction` (`incoming`, `outgoing`), `call_media` (`audio`, `video` or null if the kind is not established by the codes; until the kind code is found - always null, FR-006), `call_outcome` (FR-006), `call_type` and `call_status` (the source codes of the database), `duration` (seconds or null), `kind` (`direct` - a call in a direct chat or without a chat, `group` - a group call), `token`, `forwarded` (as in all message records, 005 FR-020); a call with the mark "deleted in Viber" (backup, 002 FR-022) also has `deleted_in_viber` and `deleted_for` (005 FR-023).
+- **FR-003**: `calls` MUST accept the filters `--with CONTACT` (the other party of the call), `--chat`, `--since`, `--until`, `--direction incoming|outgoing`, `--media audio|video`, `--outcome OUTCOME[,OUTCOME...]`, `--missed` (incoming calls with the outcome `not_connected`: there was no conversation on this device, and Viber did not mark that the call was answered on another device) and `--deleted` (only deleted in Viber, 005 FR-023); filters are combined with "and". The contact and the chat are selected as in `search` (specification 005).
+- **FR-004**: A missed call MUST contain the `called_back` field - the time of the first outgoing call of the owner to the same contact after the missed call, or null.
+- **FR-005**: `calls --summary` MUST show, instead of the list, one line per value of `--by with|chat|month|year` (default `with`): `calls`, `incoming`, `outgoing`, `missed`, `duration` (the sum of known durations), `first`, `last`.
+- **FR-006**: The call outcome (`call_outcome`) MUST be set by the status code (`Calls.Status` in 27.x and `call_status` in 29.x - one scale): 9 - `answered_elsewhere` (answered on another device of the account), 6 - `not_connected` (did not take place on this device: no answer, declined or cancelled - Viber does not tell them apart); for other codes (including 4, which Viber 29.9.2 for Windows writes for all calls) - `connected` when the duration is greater than 0 and `not_connected` when it is 0. The call kind (`call_media`) MUST be null until a code that tells audio and video apart is found (now the kind code is 0 for both on all checked versions); until then `--media` MUST show an empty result with an explanation in stderr.
+- **FR-007**: Codes whose meaning is not checked on data MUST NOT be turned into words: the outcome is then `connected` or `not_connected` by the duration, the kind is null, the source codes are visible in `call_type` and `call_status`.
+- **FR-008**: On 27.x databases calls MUST appear in `messages`, `search` (with `--type call`), `watch`, `events` and `stats` as records of type `call`, as already on 29.x; `call` records in these commands MUST have the fields `call_media`, `call_outcome`, `duration`.
+- **FR-009**: `calls` MUST show data in the text, TSV and JSON Lines formats (the duration for a human - `h:mm:ss`, in TSV and JSON - seconds); the command, the options and the fields MUST be described in the documentation in English and Russian, in `llms.txt` and `AGENTS.md`, the codes - in `docs/{en,ru}/schema.md`.
+- **FR-010**: `calls` MUST give the same records on 27.x and 29.x databases for the same calls.
 
 ### Key Entities
 
-- **Звонок**: событие истории в чате; время, контакт, направление, вид (аудио, видео), исход, длительность (если записана), вид чата (`kind`).
-- **Исход**: принят на другом устройстве аккаунта (`answered_elsewhere`), разговор был (`connected`) или не было (`not_connected`); причину несостоявшегося звонка (без ответа, отклонён, отменён) Viber не хранит.
-- **Итог по звонкам**: число звонков по направлениям и исходам и суммарная длительность по контакту, чату или периоду.
+- **Call**: an event of the history in a chat; time, contact, direction, kind (audio, video), outcome, duration (if recorded), chat kind (`kind`).
+- **Outcome**: answered on another device of the account (`answered_elsewhere`), there was a conversation (`connected`) or there was not (`not_connected`); Viber does not store the reason why a call did not take place (no answer, declined, cancelled).
+- **Call totals**: the number of calls by directions and outcomes and the total duration by contact, chat or period.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Для тестовых звонков (аудио и видео, входящий и исходящий, принят, пропущен, отклонён, отменён) на живых профилях 27.x (Linux) и 29.x (Linux, macOS, Windows) направление и длительность в `calls` совпадают с журналом Viber (расхождение длительности - не больше 1 с), а вид и исход - там, где коды их различают; где не различают, исход верно разделяет звонки с разговором и без.
-- **SC-002**: На синтетических базах 27.x и 29.x с одинаковыми звонками `calls` выводит одинаковые записи.
-- **SC-003**: Ответ "кто мне звонил вчера и не дозвонился" агент получает одним вызовом `calls`.
-- **SC-004**: `calls` на базе 100 МБ при актуальном кэше завершается за 0,5 с в 95% запусков на рабочем компьютере владельца.
-- **SC-005**: После перехода на эту функцию на базах 27.x `messages` выводит все звонки чата, которые есть в базе, и ни одного лишнего события.
+- **SC-001**: For test calls (audio and video, incoming and outgoing, answered, missed, declined, cancelled) on live profiles 27.x (Linux) and 29.x (Linux, macOS, Windows), the direction and the duration in `calls` match the Viber call log (the duration differs by no more than 1 s), and the kind and the outcome match where the codes tell them apart; where they do not, the outcome correctly separates calls with a conversation from calls without one.
+- **SC-002**: On synthetic 27.x and 29.x databases with the same calls, `calls` shows the same records.
+- **SC-003**: An agent gets the answer to "who called me yesterday and did not get through" with one `calls` call.
+- **SC-004**: `calls` on a 100 MB database with an up-to-date cache finishes in 0.5 s in 95% of runs on the owner's work machine.
+- **SC-005**: After the move to this feature, on 27.x databases `messages` shows all calls of the chat that are in the database, and not a single extra event.
 
 ## Assumptions
 
-- Что хранит база (по схеме 27.x на профиле Linux, по `docs/en/schema.md` и коду viberdb; значения строк не читались, считались только строки по кодам):
-    - 27.x: звонок - событие отдельного вида (не сообщение и не реакция), к которому привязана строка таблицы звонков с кодом типа, кодом статуса и длительностью; направление - у события. viberdb сейчас такие события не выводит.
-    - 29.x: звонок - сообщение с кодом 80; в его описании есть `call_type` и `call_status`, у события есть длительность. viberdb выводит его как `call` без этих сведений.
-    - Переход Viber со схемы 69 (27.x) на 83 (29.x) переносит код типа, код статуса и длительность из таблицы звонков 27.x без изменений в `call_type`, `call_status` и длительность события 29.x (исследование бинарника Viber 29.7, 2026-12-22): коды одни и те же, таблица значений одна для обеих схем.
-    - Коды (проверено на живых профилях 2026-12-23 тестовыми звонками и историей: Linux 27.3 и 29.7, Windows 29.9.2): статус 6 - звонок не состоялся на этом устройстве (без ответа, отклонён, отменён звонившим - одинаково), 9 - принят на другом устройстве аккаунта (длительность 0); Viber 29.9.2 для Windows пишет статус 4 у всех звонков, и исходящих, и входящих, принятых и нет; код вида 0 и у аудио, и у видео на всех трёх версиях. Длительность - в секундах (совпадает с таймером Viber), у звонка, принятого на другом устройстве, - 0. Перечисление исходов звонка в бинарнике Viber с кодами 4, 6, 9 не совпадает, поэтому их смысл взят только из опыта.
-    - Участники группового звонка, качество связи и устройство, на котором принят звонок, в схеме не видны.
-- Источник данных - расшифрованная копия базы в кэше (спецификация 001).
-- Журнал содержит те звонки, которые Viber записал в базу на этой машине: звонки, сделанные или принятые только на другом устройстве аккаунта (телефоне), в базу компьютера не попадают (проверено 2026-12-23: исходящие с телефона на лаптоп не попали; входящий, принятый на телефоне, записан с кодом 9); viberdb не восполняет отсутствующее.
-- Звонки на 27.x добавляются в `messages` и другие команды (FR-008), чтобы история была одинаковой на 27.x и 29.x; это новые записи в выводе, а не изменение существующих полей.
-- Сводка `--summary` здесь, а не в `stats` (спецификация 007): у звонков свои числа (длительность, пропущенные); `stats` считает звонки только как сообщения типа `call`.
-- Совершать звонки и менять журнал viberdb не может (конституция, принцип I).
+- What the database stores (by the 27.x schema on a Linux profile, by `docs/en/schema.md` and the viberdb code; the row values were not read, only rows by codes were counted):
+    - 27.x: a call is an event of a separate kind (not a message and not a reaction), with a linked row of the calls table with a type code, a status code and a duration; the direction is on the event. viberdb does not show such events now.
+    - 29.x: a call is a message with code 80; its description has `call_type` and `call_status`, the event has a duration. viberdb shows it as `call` without this data.
+    - The Viber migration from schema 69 (27.x) to 83 (29.x) moves the type code, the status code and the duration from the 27.x calls table without changes into `call_type`, `call_status` and the event duration of 29.x (research of the Viber 29.7 binary, 2026-12-22): the codes are the same, the value table is one for both schemas.
+    - Codes (checked on live profiles 2026-12-23 with test calls and the history: Linux 27.3 and 29.7, Windows 29.9.2): status 6 - the call did not take place on this device (no answer, declined, cancelled by the caller - the same), 9 - answered on another device of the account (duration 0); Viber 29.9.2 for Windows writes status 4 for all calls, both outgoing and incoming, answered or not; the kind code is 0 for both audio and video on all three versions. The duration is in seconds (it matches the Viber timer); for a call answered on another device it is 0. The list of call outcomes in the Viber binary does not match the codes 4, 6, 9, so their meaning is taken only from experience.
+    - The members of a group call, the connection quality and the device on which the call was answered are not visible in the schema.
+- The data source is the decrypted copy of the database in the cache (specification 001).
+- The call log contains the calls that Viber wrote to the database on this machine: calls made or answered only on another device of the account (the phone) do not get into the computer database (checked 2026-12-23: outgoing calls from the phone to the laptop did not get in; an incoming call answered on the phone is recorded with code 9); viberdb does not fill in what is missing.
+- Calls on 27.x are added to `messages` and other commands (FR-008), so that the history is the same on 27.x and 29.x; these are new records in the output, not a change of existing fields.
+- The `--summary` summary is here, not in `stats` (specification 007): calls have their own numbers (duration, missed); `stats` counts calls only as messages of type `call`.
+- viberdb cannot make calls or change the call log (constitution, principle I).

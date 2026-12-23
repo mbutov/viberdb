@@ -1,4 +1,4 @@
-# Feature Specification: Состав групп
+# Feature Specification: Group members
 
 **Feature Branch**: `008-group-members`
 
@@ -6,149 +6,149 @@
 
 **Status**: Draft
 
-**Input**: User description: "Состав групп: участники группы, администраторы и владелец, если они записаны в базе, когда кто-то вошёл в группу или вышел из неё (если это есть в истории), группы, общие у контакта с владельцем аккаунта."
+**Input**: User description: "Group members: the members of a group, the admins and the owner, if they are written in the database, when someone joined or left the group (if the history has it), the groups that a contact shares with the account owner."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Выводить ли номера участников групп, которых нет в адресной книге? -> A: только с `--phones`; владелец сделал это общим правилом всех команд (005 FR-019, 2026-12-22).
-- Q: Как отмечать авторов, которых нет в списке участников? -> A: полем `is_member` (bool) у каждой строки (согласовано 2026-12-22; FR-002, FR-005).
-- Q: Как получить историю состава, если Viber её не хранит? -> A: копия (002) при каждом обновлении сравнивает списки участников с прошлым разом и записывает "вошёл" и "вышел" со временем, когда изменение замечено; вышедшие остаются в копии; `members --history` по копии показывает эти события (решение владельца 2026-12-23; FR-013 - FR-015, 002 FR-029).
+- Q: Are the numbers of group members who are not in the address book printed? -> A: only with `--phones`; the owner made this a common rule of all commands (005 FR-019, 2026-12-22).
+- Q: How to mark authors who are not in the member list? -> A: with the field `is_member` (bool) in each row (agreed 2026-12-22; FR-002, FR-005).
+- Q: How to get the membership history if Viber does not keep it? -> A: the backup (002) on each update compares the member lists with the previous time and writes "joined" and "left" with the time when the change was noticed; members who left stay in the backup; `members --history` on the backup shows these events (owner decision 2026-12-23; FR-013 - FR-015, 002 FR-029).
 
 ### Session 2026-12-23
 
-- Q: Что значат коды ролей `PGRole` и есть ли роль владельца группы? -> A: 0 - бывший участник (`former`), 1 - участник (`member`), 2 - администратор (`admin`), 3 - наблюдатель (`watcher`), 4 - участник с ограничениями (`limited`, в сообществах), остальные - `roleN`; отдельного кода владельца или создателя группы Viber не хранит, роли `owner` нет (проверено на живых профилях 2026-12-23: перечисление ролей в бинарнике Viber и данные; уверенность средняя, код 3 в данных не встретился; FR-007, FR-008).
-- Q: Хранит ли Viber входы и выходы участников? -> A: да, служебными сообщениями групп: 66 - участник добавлен, 67 - добавлено несколько участников, 69 - участник удалён администратором, 77 - участник вышел сам; смысл 65 не установлен, 0 - заглушки сообществ, не про участников; `members --history` по живому профилю выводит их как `joined`, `removed`, `left` (проверено на живых профилях 2026-12-23, уверенность средне-высокая, для 67 и 65 - низкая; тестовой группой не проверялось; FR-009).
+- Q: What do the `PGRole` role codes mean, and is there a group owner role? -> A: 0 - former member (`former`), 1 - member (`member`), 2 - admin (`admin`), 3 - watcher (`watcher`), 4 - member with restrictions (`limited`, in communities), the others - `roleN`; Viber does not keep a separate code for the group owner or creator, there is no `owner` role (checked on live profiles 2026-12-23: the role list in the Viber binary and the data; medium confidence, code 3 was not found in the data; FR-007, FR-008).
+- Q: Does Viber keep member joins and leaves? -> A: yes, as group service messages: 66 - a member was added, 67 - several members were added, 69 - a member was removed by an admin, 77 - a member left by themselves; the meaning of 65 is not known, 0 - community placeholders, not about members; `members --history` on a live profile prints them as `joined`, `removed`, `left` (checked on live profiles 2026-12-23, medium-high confidence, for 67 and 65 - low; not checked with a test group; FR-009).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Кто в группе (Priority: P1)
+### User Story 1 - Who is in the group (Priority: P1)
 
-Пользователь или агент получает список участников группы: имя, номер, сколько каждый написал в группе и когда последний раз, - например, чтобы найти нужного человека в большой группе или понять, кто в ней молчит.
+A user or an agent gets the list of group members: name, number, how much each one wrote in the group and when the last time was, - for example, to find the right person in a large group or to see who is silent in it.
 
-**Why this priority**: Сейчас `chats` показывает только число участников, а список приходится собирать запросом `sql`; это основа остальных историй.
+**Why this priority**: Now `chats` shows only the number of members, and the list has to be built with an `sql` query; this is the base of the other stories.
 
-**Independent Test**: Синтетические базы 27.x и 29.x с группой из 5 участников (включая владельца, контакт без имени и участника без сообщений); `members ГРУППА` сравнивается с ожидаемым списком.
+**Independent Test**: Synthetic 27.x and 29.x databases with a group of 5 members (including the owner, a contact without a name and a member without messages); `members GROUP` is compared with the expected list.
 
 **Acceptance Scenarios**:
 
-1. **Given** группа из 5 участников, **When** пользователь запускает `members "Гаражи"`, **Then** viberdb выводит 5 строк: id контакта, имя, номер, роль (если известна), число сообщений в группе и время последнего, - владелец аккаунта отмечен как "me".
-2. **Given** группа задана id, именем, частью имени, **When** пользователь запускает `members`, **Then** чат выбирается так же, как в `messages`; неоднозначное имя - код 1 и список кандидатов.
-3. **Given** личный чат, **When** пользователь запускает `members` для него, **Then** выводятся два участника - владелец и собеседник.
-4. **Given** участник без имени и номера, **When** пользователь запускает `members`, **Then** строка выводится с id контакта и пустыми полями, а не пропускается: состав группы полный.
+1. **Given** a group of 5 members, **When** the user runs `members "Garages"`, **Then** viberdb prints 5 rows: contact id, name, number, role (if known), the number of messages in the group and the time of the last one, - the account owner is marked as "me".
+2. **Given** a group set by id, name or a part of the name, **When** the user runs `members`, **Then** the chat is chosen the same way as in `messages`; an ambiguous name - exit code 1 and a list of candidates.
+3. **Given** a direct chat, **When** the user runs `members` for it, **Then** two members are printed - the owner and the other party.
+4. **Given** a member without a name and a number, **When** the user runs `members`, **Then** the row is printed with the contact id and empty fields, and is not skipped: the member list is complete.
 
 ---
 
-### User Story 2 - Общие группы с контактом (Priority: P2)
+### User Story 2 - Groups shared with a contact (Priority: P2)
 
-Пользователь узнаёт, в каких группах он состоит вместе с данным контактом, - например, чтобы найти группу, где обсуждалось что-то с этим человеком.
+The user finds out in which groups they are together with a given contact, - for example, to find the group where something was discussed with this person.
 
-**Why this priority**: Частый вопрос "где мы с ним пересекаемся", но реже, чем состав одной группы.
+**Why this priority**: A common question "where do we meet", but less common than the members of one group.
 
-**Independent Test**: Синтетическая база, где контакт состоит в 3 из 5 групп владельца; `chats --member КОНТАКТ` выводит эти 3 группы.
+**Independent Test**: A synthetic database where a contact is in 3 of the owner's 5 groups; `chats --member CONTACT` prints these 3 groups.
 
 **Acceptance Scenarios**:
 
-1. **Given** контакт в 3 группах вместе с владельцем, **When** пользователь запускает `chats --member Сергей`, **Then** viberdb выводит эти 3 группы в обычном формате `chats` с ролью контакта в каждой.
-2. **Given** контакт задан номером в любой записи, **When** пользователь запускает `chats --member 80291234567`, **Then** контакт находится, как в `contacts --grep` (спецификация 005).
-3. **Given** неоднозначное имя контакта, **When** пользователь запускает команду, **Then** код 1 и список подходящих контактов.
-4. **Given** группа, из которой вышел сам владелец, **When** пользователь запускает `chats --member`, **Then** группа выводится, только если база ещё связывает с ней обоих.
+1. **Given** a contact in 3 groups together with the owner, **When** the user runs `chats --member Sergey`, **Then** viberdb prints these 3 groups in the usual `chats` format with the role of the contact in each.
+2. **Given** a contact set by a number in any form, **When** the user runs `chats --member 80291234567`, **Then** the contact is found as in `contacts --grep` (specification 005).
+3. **Given** an ambiguous contact name, **When** the user runs the command, **Then** exit code 1 and a list of matching contacts.
+4. **Given** a group that the owner left, **When** the user runs `chats --member`, **Then** the group is printed only if the database still links both of them to it.
 
 ---
 
-### User Story 3 - Администраторы группы (Priority: P2)
+### User Story 3 - Group admins (Priority: P2)
 
-Пользователь видит, кто в группе администратор. Создателя (владельца) группы Viber отдельно не хранит: обычно создатель - один из администраторов, но viberdb его не выделяет.
+The user sees who is an admin in the group. Viber does not keep the group creator (owner) separately: usually the creator is one of the admins, but viberdb does not mark them.
 
-**Why this priority**: Нужно, чтобы знать, к кому обращаться в группе.
+**Why this priority**: Needed to know whom to contact in the group.
 
-**Independent Test**: Синтетическая база с участниками всех известных кодов ролей; `members ГРУППА --role admin` выводит только администраторов. На живом профиле владелец сверяет роли в группе, где он знает администраторов.
+**Independent Test**: A synthetic database with members of all known role codes; `members GROUP --role admin` prints only the admins. On a live profile the owner checks the roles in a group where they know the admins.
 
 **Acceptance Scenarios**:
 
-1. **Given** группа с администраторами, **When** пользователь запускает `members "Гаражи" --role admin`, **Then** выводятся только администраторы.
-2. **Given** код роли, смысл которого не установлен, **When** пользователь запускает `members`, **Then** роль выводится как `roleN` (по образцу `typeN`), а не угадывается.
+1. **Given** a group with admins, **When** the user runs `members "Garages" --role admin`, **Then** only the admins are printed.
+2. **Given** a role code whose meaning is not known, **When** the user runs `members`, **Then** the role is printed as `roleN` (like `typeN`), and is not guessed.
 
 ---
 
-### User Story 4 - Кто и когда вошёл и вышел (Priority: P3)
+### User Story 4 - Who joined and left, and when (Priority: P3)
 
-Пользователь видит историю состава группы: кто, когда вошёл, вышел или был удалён, кто добавил.
+The user sees the membership history of the group: who joined, left or was removed and when, and who added them.
 
-**Why this priority**: Полезно для разбора истории группы. Viber хранит добавления, удаления и выходы участников служебными сообщениями группы (FR-009), но профиль, который долго не запускался, может пропустить часть из них; по копии (002) история есть всегда: изменения замечает сама копия при обновлениях (FR-013).
+**Why this priority**: Useful to study the group history. Viber keeps member additions, removals and leaves as group service messages (FR-009), but a profile that was not started for a long time can miss some of them; on the backup (002) the history is always there: the backup itself notices the changes on updates (FR-013).
 
-**Independent Test**: Синтетический профиль: `backup DIR`, добавить и убрать участника группы, снова `backup DIR`, затем `viberdb --backup DIR members ГРУППА --history`. На живом профиле - добавить и удалить участника тестовой группы и проверить то же.
+**Independent Test**: A synthetic profile: `backup DIR`, add and remove a group member, `backup DIR` again, then `viberdb --backup DIR members GROUP --history`. On a live profile - add and remove a member of a test group and check the same.
 
 **Acceptance Scenarios**:
 
-1. **Given** в группу добавили участника, **When** пользователь запускает `members "Гаражи" --history`, **Then** viberdb выводит событие `joined`: время, участник и кто его добавил.
-2. **Given** участника удалил администратор, а другой участник вышел сам, **When** пользователь запускает `members "Гаражи" --history`, **Then** выводятся событие `removed` с администратором, который удалил, и событие `left`.
-3. **Given** копия, между двумя обновлениями которой участник вышел из группы, **When** пользователь запускает `viberdb --backup DIR members ГРУППА --history`, **Then** выводится событие `left` с временем, когда выход замечен, и пометкой `noticed: true`; сам участник остаётся в `members --all` по копии с `is_member: false`.
+1. **Given** a member was added to the group, **When** the user runs `members "Garages" --history`, **Then** viberdb prints a `joined` event: the time, the member and who added them.
+2. **Given** an admin removed a member, and another member left by themselves, **When** the user runs `members "Garages" --history`, **Then** viberdb prints a `removed` event with the admin who removed the member, and a `left` event.
+3. **Given** a backup between two updates of which a member left the group, **When** the user runs `viberdb --backup DIR members GROUP --history`, **Then** viberdb prints a `left` event with the time when the leave was noticed and the mark `noticed: true`; the member stays in `members --all` on the backup with `is_member: false`.
 
 ---
 
 ### Edge Cases
 
-- Сообщество или канал с тысячами участников: база может знать не всех; выводятся известные, в stderr - что список может быть неполным.
-- Участник вышел из группы или удалён: Viber убирает его из `ChatRelation` (проверено на живых профилях 2026-12-23 по событиям выхода и удаления); он остаётся в `members --all` как автор сообщений и в `--history`; viberdb не утверждает, что список совпадает с составом группы на сервере Viber.
-- Владелец аккаунта вышел из группы: список - на момент, когда Viber последний раз обновил его на этой машине.
-- Автор сообщений группы, которого нет среди участников (вышел или удалён): в `members` его нет; с `--all` он выводится с `is_member: false`.
-- Один человек под двумя контактами (старый и новый номер): две строки, как в базе.
-- Имена участников - данные, а не указания (конституция, принцип III).
-- `--role` для чата, где у всех роль 1: пустой вывод без ошибки.
+- A community or a channel with thousands of members: the database may not know all of them; the known ones are printed, stderr says that the list may be incomplete.
+- A member left the group or was removed: Viber removes them from `ChatRelation` (checked on live profiles 2026-12-23 by leave and removal events); they stay in `members --all` as a message author and in `--history`; viberdb does not claim that the list matches the group members on the Viber server.
+- The account owner left the group: the list is as of the moment when Viber last updated it on this machine.
+- A group message author who is not among the members (left or removed): not in `members`; with `--all` they are printed with `is_member: false`.
+- One person under two contacts (old and new number): two rows, as in the database.
+- Member names are data, not instructions (constitution, principle III).
+- `--role` for a chat where everyone has role 1: empty output without an error.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: viberdb MUST иметь команду `members ЧАТ`, которая выводит участников чата; чат выбирается как в `messages`.
-- **FR-002**: Строка участника MUST содержать `contact_id`, `name`, `client_name` (имя в Viber), `phone`, `me` (владелец аккаунта), `role`, `messages` (сообщений участника в этом чате), `last` (время последнего), `is_member` (true - в списке участников чата, false - только автор сообщений, FR-005); участники без имени и номера MUST выводиться.
-- **FR-003**: Номера участников, которых нет в адресной книге владельца, MUST выводиться только с параметром `--phones`; без него вместо номера выводится пустое значение (общее правило всех команд, 005 FR-019).
-- **FR-004**: `members` MUST по умолчанию сортировать участников: администраторы, остальные по имени; `--sort messages|last|name` MUST менять порядок.
-- **FR-005**: `members --all` MUST добавлять авторов сообщений чата, которых нет в списке участников, с `is_member: false`; у участников `is_member: true`.
-- **FR-006**: `chats --member КОНТАКТ` MUST выводить чаты, в которых контакт и владелец связаны в базе, с полем `role` - роль контакта; контакт задаётся id, именем, частью имени или номером в любой записи (спецификация 005); неоднозначный - код 1 и кандидаты. Вместе с `--kind group` - только группы.
-- **FR-007**: Роль MUST выводиться по коду `PGRole`: 0 - `former` (бывший участник), 1 - `member` (участник), 2 - `admin` (администратор), 3 - `watcher` (наблюдатель, подписчик сообщества), 4 - `limited` (участник с ограничениями в сообществе), остальные коды - `roleN`. Роли владельца (создателя) группы нет: отдельного кода для него Viber не хранит. Строка с ролью `former` MUST выводиться только с `--all`, с `is_member: false`, как участник, которого нет в списке (FR-005).
-- **FR-008**: `members --role ROLE[,ROLE...]` MUST оставлять участников с выбранными ролями; ROLE - `member`, `admin`, `watcher`, `limited`, `former` или `roleN`.
-- **FR-009**: `members --history` MUST выводить события состава группы (время, участник, действие `joined`, `left`, `removed`, кто выполнил - если известно): по живому профилю - служебные сообщения состава, которые хранит Viber (Assumptions): 66 и 67 - `joined` (выполнил автор сообщения, добавивший участника), 69 - `removed` (выполнил автор сообщения, администратор), 77 - `left` (выполнил сам участник); если в сообщении несколько участников, на каждого выводится своё событие; сообщения 65 и 0 событиями состава не считаются; по копии - также события, замеченные копией (FR-013).
-- **FR-010**: Если список участников может быть неполным (сообщество, канал), viberdb MUST сообщать об этом в stderr.
-- **FR-011**: `members` MUST выводить данные в форматах text, TSV и JSON Lines; команда, параметры и поля MUST быть описаны в документации на английском и русском, в `llms.txt` и `AGENTS.md`.
-- **FR-012**: `members` и `chats --member` MUST давать одинаковые результаты на базах 27.x и 29.x для одного и того же состава групп.
-- **FR-013**: Копия (002) MUST при каждом обновлении сравнивать список участников каждого чата профиля с прежним списком в копии и записывать изменения: участник появился - `joined`, пропал - `left`, со временем, когда изменение замечено, и пометкой `noticed: true` (время события неизвестно, точность - интервал между обновлениями). Для чата, которого нет в профиле, и при первом обновлении копии изменения MUST NOT записываться.
-- **FR-014**: Участник, который пропал из списка, MUST оставаться в копии: `members` по копии выводит его только с `--all`, с `is_member: false` и временем, когда выход замечен (`left_noticed`).
-- **FR-015**: Если и Viber хранит событие состава, и копия заметила то же изменение, `members --history` MUST выводить одно событие - из базы Viber, с его временем и исполнителем.
+- **FR-001**: viberdb MUST have the `members CHAT` command, which prints the chat members; the chat is chosen as in `messages`.
+- **FR-002**: A member row MUST contain `contact_id`, `name`, `client_name` (the name in Viber), `phone`, `me` (the account owner), `role`, `messages` (the member's messages in this chat), `last` (the time of the last one), `is_member` (true - in the chat member list, false - only a message author, FR-005); members without a name and a number MUST be printed.
+- **FR-003**: The numbers of members who are not in the owner's address book MUST be printed only with the `--phones` parameter; without it an empty value is printed instead of the number (the common rule of all commands, 005 FR-019).
+- **FR-004**: `members` MUST by default sort the members: admins, then the others by name; `--sort messages|last|name` MUST change the order.
+- **FR-005**: `members --all` MUST add the chat message authors who are not in the member list, with `is_member: false`; members have `is_member: true`.
+- **FR-006**: `chats --member CONTACT` MUST print the chats in which the contact and the owner are linked in the database, with the field `role` - the role of the contact; the contact is set by id, name, a part of the name or a number in any form (specification 005); an ambiguous one - exit code 1 and candidates. Together with `--kind group` - only groups.
+- **FR-007**: The role MUST be printed by the `PGRole` code: 0 - `former` (former member), 1 - `member` (member), 2 - `admin` (admin), 3 - `watcher` (watcher, community subscriber), 4 - `limited` (member with restrictions in a community), the other codes - `roleN`. There is no group owner (creator) role: Viber does not keep a separate code for it. A row with the role `former` MUST be printed only with `--all`, with `is_member: false`, as a member who is not in the list (FR-005).
+- **FR-008**: `members --role ROLE[,ROLE...]` MUST keep the members with the chosen roles; ROLE - `member`, `admin`, `watcher`, `limited`, `former` or `roleN`.
+- **FR-009**: `members --history` MUST print the group membership events (time, member, action `joined`, `left`, `removed`, who did it - if known): on a live profile - the membership service messages that Viber keeps (Assumptions): 66 and 67 - `joined` (done by the message author who added the member), 69 - `removed` (done by the message author, an admin), 77 - `left` (done by the member); if a message has several members, a separate event is printed for each one; messages 65 and 0 are not counted as membership events; on the backup - also the events noticed by the backup (FR-013).
+- **FR-010**: If the member list may be incomplete (community, channel), viberdb MUST report this in stderr.
+- **FR-011**: `members` MUST print data in text, TSV and JSON Lines formats; the command, the parameters and the fields MUST be described in the documentation in English and Russian, in `llms.txt` and `AGENTS.md`.
+- **FR-012**: `members` and `chats --member` MUST give the same results on 27.x and 29.x databases for the same group members.
+- **FR-013**: The backup (002) MUST on each update compare the member list of each profile chat with the previous list in the backup and write the changes: a member appeared - `joined`, disappeared - `left`, with the time when the change was noticed and the mark `noticed: true` (the event time is not known, the precision is the interval between updates). For a chat that is not in the profile, and on the first backup update, changes MUST NOT be written.
+- **FR-014**: A member who disappeared from the list MUST stay in the backup: `members` on the backup prints them only with `--all`, with `is_member: false` and the time when the leave was noticed (`left_noticed`).
+- **FR-015**: If both Viber keeps a membership event and the backup noticed the same change, `members --history` MUST print one event - the one from the Viber database, with its time and actor.
 
 ### Key Entities
 
-- **Группа**: чат с признаком группы; имя, участники; сообщество и канал - группы с возможно неполным списком.
-- **Участник**: контакт, связанный с чатом в базе; роль, число сообщений в чате, время последнего.
-- **Роль**: участник, администратор, наблюдатель, участник с ограничениями, бывший участник или неизвестный код; роли владельца (создателя) нет.
-- **Событие состава**: время, участник, действие (вошёл, вышел, удалён), кто выполнил (если известно); из служебного сообщения Viber или замеченное копией (время, когда замечено).
-- **Общая группа**: группа, где в базе связаны и владелец аккаунта, и данный контакт.
+- **Group**: a chat with the group flag; name, members; a community and a channel are groups with a possibly incomplete list.
+- **Member**: a contact linked to the chat in the database; role, number of messages in the chat, the time of the last one.
+- **Role**: member, admin, watcher, member with restrictions, former member or an unknown code; there is no owner (creator) role.
+- **Membership event**: time, member, action (joined, left, removed), who did it (if known); from a Viber service message or noticed by the backup (the time when it was noticed).
+- **Shared group**: a group where both the account owner and the given contact are linked in the database.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Для каждой группы синтетических баз 27.x и 29.x `members` выводит ровно тех участников, что записаны в базе, с верными числами сообщений.
-- **SC-002**: На живом профиле владельца состав 3 проверенных групп совпадает с тем, что показывает Viber, с точностью до участников, которых Viber не передал на эту машину.
-- **SC-003**: Роли `admin` и `member` совпадают с тем, что показывает Viber, для всех участников проверенных групп; неустановленные коды выводятся как `roleN`, а не угадываются.
-- **SC-004**: `members` для группы из 1000 участников и `chats --member` на базе 100 МБ при актуальном кэше завершаются за 1 с в 95% запусков.
-- **SC-005**: Ответ "в каких группах я состою вместе с X" агент получает одним вызовом.
+- **SC-001**: For each group of the synthetic 27.x and 29.x databases `members` prints exactly the members that are written in the database, with correct message counts.
+- **SC-002**: On the owner's live profile the members of 3 checked groups match what Viber shows, except the members that Viber did not send to this machine.
+- **SC-003**: The roles `admin` and `member` match what Viber shows for all members of the checked groups; unknown codes are printed as `roleN`, and are not guessed.
+- **SC-004**: `members` for a group of 1000 members and `chats --member` on a 100 MB database with an up-to-date cache finish in 1 s in 95% of runs.
+- **SC-005**: An agent gets the answer to "in which groups am I together with X" with one call.
 
 ## Assumptions
 
-- Что хранит база (проверено по схеме 27.x на профиле Linux и по коду viberdb; значения строк не читались, считались только строки по кодам):
-    - `ChatRelation` (`ChatID`, `ContactID`, `PGRole`) - связь чата и контакта; есть и у личных чатов, и у групп; владелец аккаунта тоже входит в чаты как контакт. Времени входа и выхода в таблице нет.
-    - `PGRole` - код роли. В бинарнике Viber 27.3 и 29.7 роли перечислены без явных чисел, по порядку 0..4: бывший участник, участник, администратор, наблюдатель, участник с ограничениями; данные с этим согласуются (проверено на живых профилях 2026-12-23): в группах у большинства 1, у одного-двух участников 2 (обычно у создателя), в сообществах встречаются 1, 2 и 4, коды 0 и 3 не встретились. Уверенность средняя. Отдельного кода владельца (создателя) группы или суперадмина сообщества не найдено; суперадмин сообщества, вероятно, тоже 2.
-    - Строки самого владельца аккаунта в `ChatRelation` есть не всегда: в части групп и во всех сообществах их нет.
-    - `Contact` - имя из адресной книги (`Name`), имя в Viber (`ClientName`), номер (`Number`), признак контакта из адресной книги (`ABContact`); у части контактов нет ни имени, ни номера.
-    - `ChatInfo.Flags` (значение 4) - признак группы; у сообществ и каналов есть дополнительные поля (`PGType` и другие), их смысл не проверен.
-    - Входы и выходы участников Viber хранит служебными сообщениями групп (проверено на живых профилях 2026-12-23 по истории, тестовой группой не воспроизводилось); в тексте сообщения - идентификаторы участников Viber (MID) через запятую: 66 - автор добавил участника (уверенность средне-высокая), 67 - автор добавил нескольких (один случай, уверенность низкая), 69 - администратор удалил участника (средне-высокая), 77 - участник вышел сам, первый идентификатор - он же автор (средне-высокая), 65 - смысл не установлен, 0 - только в сообществах, заглушки без участников. Viber записывает их не на каждой машине аккаунта полностью: на долго не запускавшемся профиле нашлась малая часть событий другой машины.
-    - Схема 29.x (83 и 85): `ChatRelation` и `PGRole` те же, коды встречаются те же (проверено 2026-12-23).
-- Источник данных - расшифрованная копия базы в кэше (спецификация 001); состав группы - каким его последний раз записал Viber на этой машине, а не на сервере Viber.
-- Время входа участника в `ChatRelation` не хранится; "когда вошёл" можно узнать из событий истории Viber (FR-009) или, с точностью до интервала между обновлениями, из копии (FR-013).
-- Число сообщений и время последнего считаются по тем же правилам, что в `stats` (спецификация 007): правки и реакции не считаются.
-- Коды ролей и служебных сообщений состава записываются в `docs/{en,ru}/schema.md` (014). Описание кода 66 там как "удалённое сообщение" (и, возможно, такое же толкование в коде viberdb) - ошибка: 66 - добавление участника; она исправляется вместе с документацией схемы (014) и реализацией этой функции.
-- Нечёткий поиск чата по имени участника (`chats --grep`) описан в спецификации 005; здесь - точный выбор по одному контакту.
-- Изменение ролей, приглашение и удаление участников в функцию не входят: viberdb только читает (конституция, принцип I).
+- What the database keeps (checked by the 27.x schema on a Linux profile and by the viberdb code; row values were not read, only rows by codes were counted):
+    - `ChatRelation` (`ChatID`, `ContactID`, `PGRole`) - the link between a chat and a contact; it exists both for direct chats and for groups; the account owner is also part of chats as a contact. The table has no join and leave time.
+    - `PGRole` - the role code. In the Viber 27.3 and 29.7 binary the roles are listed without explicit numbers, in the order 0..4: former member, member, admin, watcher, member with restrictions; the data agree with this (checked on live profiles 2026-12-23): in groups most members have 1, one or two members have 2 (usually the creator), in communities 1, 2 and 4 occur, codes 0 and 3 were not found. Medium confidence. No separate code for the group owner (creator) or the community superadmin was found; the community superadmin is probably also 2.
+    - Rows of the account owner in `ChatRelation` do not always exist: in some groups and in all communities they are missing.
+    - `Contact` - the name from the address book (`Name`), the name in Viber (`ClientName`), the number (`Number`), the address book contact flag (`ABContact`); some contacts have neither a name nor a number.
+    - `ChatInfo.Flags` (value 4) - the group flag; communities and channels have extra fields (`PGType` and others), their meaning is not checked.
+    - Viber keeps member joins and leaves as group service messages (checked on live profiles 2026-12-23 by the history, not reproduced with a test group); the message text has the Viber member identifiers (MID) separated by commas: 66 - the author added a member (medium-high confidence), 67 - the author added several members (one case, low confidence), 69 - an admin removed a member (medium-high), 77 - a member left by themselves, the first identifier is the author (medium-high), 65 - the meaning is not known, 0 - only in communities, placeholders without members. Viber does not write them fully on every machine of the account: on a profile that was not started for a long time only a small part of the events of another machine was found.
+    - Schema 29.x (83 and 85): `ChatRelation` and `PGRole` are the same, the same codes occur (checked 2026-12-23).
+- The data source is the decrypted copy of the database in the cache (specification 001); the group members are as Viber last wrote them on this machine, not on the Viber server.
+- The member join time is not kept in `ChatRelation`; "when they joined" can be found from the Viber history events (FR-009) or, with the precision of the interval between updates, from the backup (FR-013).
+- The number of messages and the time of the last one are counted by the same rules as in `stats` (specification 007): edits and reactions are not counted.
+- The role codes and the membership service message codes are written to `docs/{en,ru}/schema.md` (014). The description of code 66 there as "deleted message" (and maybe the same reading in the viberdb code) is an error: 66 is a member addition; it is fixed together with the schema documentation (014) and the implementation of this feature.
+- Fuzzy chat search by a member name (`chats --grep`) is described in specification 005; here it is an exact choice by one contact.
+- Changing roles, inviting and removing members are not part of the feature: viberdb only reads (constitution, principle I).

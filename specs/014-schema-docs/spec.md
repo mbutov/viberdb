@@ -1,4 +1,4 @@
-# Feature Specification: Документация схемы базы Viber для запросов `sql`
+# Feature Specification: Viber database schema documentation for `sql` queries
 
 **Feature Branch**: `014-schema-docs`
 
@@ -6,118 +6,118 @@
 
 **Status**: Draft
 
-**Input**: User description: "Отдельно добавить в проект документацию по схемам БД, константам, типовым запросам - она будет полезна агентам для решения специфичных задач через sql."
+**Input**: User description: "Add to the project separate documentation on the database schemas, constants and typical queries - it will be useful for agents to solve specific tasks through sql."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Зачем отдельная документация? -> A: команды viberdb покрывают частые задачи; редкие (своя статистика, особые выборки, проверка данных) агент решает запросом `sql` (001, FR-016) к кэшу или к истории копии, и для этого ему нужны схема, константы и готовые образцы запросов (решение владельца 2026-12-22).
-- Q: Можно ли брать SQL из бинарника Viber? -> A: нет: в документацию и код попадает только описание своими словами (таблицы, столбцы, соответствие схем, коды) и свои запросы; исследование бинарника хранится вне репозитория (FR-010).
-- Q: Давать ли агентам общие представления поверх схем? -> A: нет: агенты справляются с анализом по известной схеме, а все варианты запросов не предусмотреть; документация описывает схемы, коды и образцы (решение владельца 2026-12-22; FR-013).
-- Q: В какой схеме история копии? -> A: в последней доступной схеме (002, FR-026), поэтому образцы запросов к истории копии пишутся для самой новой поддерживаемой схемы, а к кэшу - для каждой поддерживаемой.
+- Q: Why separate documentation? -> A: viberdb commands cover frequent tasks; rare ones (own statistics, special selections, data checks) the agent solves with a `sql` query (001, FR-016) to the cache or to the backup history, and for this it needs the schema, the constants and ready query samples (owner decision 2026-12-22).
+- Q: Can SQL be taken from the Viber binary? -> A: no: the documentation and the code get only a description in our own words (tables, columns, schema mapping, codes) and our own queries; the research of the binary is kept outside the repository (FR-010).
+- Q: Should agents get common views on top of the schemas? -> A: no: agents can do the analysis with a known schema, and all query variants cannot be foreseen; the documentation describes the schemas, codes and samples (owner decision 2026-12-22; FR-013).
+- Q: In which schema is the backup history? -> A: in the latest available schema (002, FR-026), so query samples for the backup history are written for the newest supported schema, and for the cache - for each supported one.
 
 ### Session 2026-12-23
 
-- Q: Какие версии схемы поддерживаются? -> A: 69 (Viber 27.x), 83 (29.7, Linux) и 85 (29.9.2, Windows); в схеме 85 те же таблицы, что в 83 (проверено на живых профилях 2026-12-23; FR-001).
-- Q: Проверено ли описание перехода 69 -> 83 на данных? -> A: да: переход восстановлен по бинарнику Viber 29.7, воспроизведён своими запросами и на копии лаптопа полностью совпал с собственными шагами Viber; в документацию идут только выводы своими словами (проверено на живых профилях 2026-12-23; FR-002, FR-010).
-- Q: Описывать ли старые схемы (до 69) и переходы к ним? -> A: да: viberdb поддерживает и старые версии Viber, в том числе с незашифрованной базой, и документация описывает все схемы и все переходы между ними (решение владельца 2026-12-23; 016, FR-001, FR-002).
-- Q: Верно ли описан код 66 в нынешней документации? -> A: нет: 66 - служебное сообщение "участник добавлен в группу", а не удалённое сообщение; исправляется вместе с этой документацией и реализацией 008 (проверено на живых профилях 2026-12-23; FR-003, 008 FR-009).
+- Q: Which schema versions are supported? -> A: 69 (Viber 27.x), 83 (29.7, Linux) and 85 (29.9.2, Windows); schema 85 has the same tables as 83 (checked on live profiles 2026-12-23; FR-001).
+- Q: Was the description of the migration 69 -> 83 checked on data? -> A: yes: the migration was reconstructed from the Viber 29.7 binary, reproduced with our own queries, and on the laptop backup it fully matched Viber's own steps; the documentation gets only the conclusions in our own words (checked on live profiles 2026-12-23; FR-002, FR-010).
+- Q: Should old schemas (before 69) and the migrations to them be described? -> A: yes: viberdb also supports old Viber versions, including those with an unencrypted database, and the documentation describes all schemas and all migrations between them (owner decision 2026-12-23; 016, FR-001, FR-002).
+- Q: Is code 66 described correctly in the current documentation? -> A: no: 66 is the service message "member added to the group", not a deleted message; it is fixed together with this documentation and the 008 implementation (checked on live profiles 2026-12-23; FR-003, 008 FR-009).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Агент пишет свой запрос (Priority: P1)
+### User Story 1 - The agent writes its own query (Priority: P1)
 
-Владелец просит агента о том, чего нет в командах viberdb (например, "в каких группах я чаще всего отвечаю в течение минуты"). Агент читает документацию схемы из `viberdb docs`, узнаёт версию схемы аккаунта из `viberdb info`, берёт близкий образец запроса и выполняет свой запрос через `viberdb sql`.
+The owner asks the agent for something that viberdb commands do not have (for example, "in which groups do I most often reply within a minute"). The agent reads the schema documentation from `viberdb docs`, learns the schema version of the account from `viberdb info`, takes a close query sample and runs its own query through `viberdb sql`.
 
-**Why this priority**: Это и есть назначение `sql`; без схемы и кодов агент угадывает столбцы и значения и ошибается.
+**Why this priority**: This is the purpose of `sql`; without the schema and the codes the agent guesses columns and values and makes mistakes.
 
-**Independent Test**: Дать агенту без доступа к сети только `viberdb docs` и синтетические базы схем 69, 83 и 85; поставить 10 задач, которых нет в командах; проверить, что запросы агента дают ожидаемый ответ на каждой схеме.
+**Independent Test**: Give an agent without network access only `viberdb docs` and synthetic databases of schemas 69, 83 and 85; set 10 tasks that the commands do not cover; check that the agent's queries give the expected answer on each schema.
 
 **Acceptance Scenarios**:
 
-1. **Given** установленная viberdb без сети, **When** агент запускает `viberdb docs schema`, **Then** получает описание таблиц, столбцов, кодов и образцы запросов для каждой поддерживаемой версии схемы.
-2. **Given** аккаунт со схемой 83, **When** агент запускает `viberdb info --format json`, **Then** видит версию схемы аккаунта и версию Viber, которая последней писала в базу.
-3. **Given** образец запроса из документации, **When** агент выполняет его через `viberdb sql` на базе любой поддерживаемой схемы, **Then** запрос выполняется без ошибок и даёт описанный в документации результат.
+1. **Given** an installed viberdb without network, **When** the agent runs `viberdb docs schema`, **Then** it gets the description of tables, columns, codes and query samples for each supported schema version.
+2. **Given** an account with schema 83, **When** the agent runs `viberdb info --format json`, **Then** it sees the schema version of the account and the Viber version that last wrote to the database.
+3. **Given** a query sample from the documentation, **When** the agent runs it through `viberdb sql` on a database of any supported schema, **Then** the query runs without errors and gives the result described in the documentation.
 
 ---
 
-### User Story 2 - Значение кода (Priority: P2)
+### User Story 2 - The meaning of a code (Priority: P2)
 
-Агент или владелец видит в выводе `type66` или непонятный флаг и находит в документации, что значит код, на каких версиях и платформах он наблюдался и насколько это проверено.
+The agent or the owner sees `type66` or an unclear flag in the output and finds in the documentation what the code means, on which versions and platforms it was observed and how well this is checked.
 
-**Why this priority**: Неизвестные коды встречаются постоянно (`typeN` в выводе); честная пометка проверенности защищает от неверных выводов.
+**Why this priority**: Unknown codes occur all the time (`typeN` in the output); an honest mark of how well a code is checked protects against wrong conclusions.
 
-**Independent Test**: Для каждого кода, который viberdb выводит словом, проверить, что документация называет его, его смысл и источник сведений.
+**Independent Test**: For each code that viberdb prints as a word, check that the documentation names it, its meaning and the source of the information.
 
 **Acceptance Scenarios**:
 
-1. **Given** код, который viberdb выводит словом (например, `deleted` для 72), **When** агент ищет его в документации, **Then** находит смысл, версии схемы и источник сведений.
-2. **Given** код, смысл которого не установлен, **When** агент ищет его, **Then** документация называет его неизвестным и говорит, где он встречался.
+1. **Given** a code that viberdb prints as a word (for example, `deleted` for 72), **When** the agent looks for it in the documentation, **Then** it finds the meaning, the schema versions and the source of the information.
+2. **Given** a code whose meaning is not known, **When** the agent looks for it, **Then** the documentation calls it unknown and says where it was seen.
 
 ---
 
-### User Story 3 - Старая история после перевода схемы (Priority: P3)
+### User Story 3 - Old history after a schema migration (Priority: P3)
 
-Владелец открывает копию, история которой переводилась со схемы 69 на 83 (002, FR-025), и хочет понять, что поменялось и где лежит прежняя история.
+The owner opens a backup whose history was migrated from schema 69 to 83 (002, FR-025) and wants to understand what changed and where the previous history is.
 
-**Why this priority**: Нужно редко, но без описания соответствия схем данные прежней схемы не прочитать правильно.
+**Why this priority**: It is needed rarely, but without a description of the schema mapping the data of the previous schema cannot be read correctly.
 
-**Independent Test**: По документации сопоставить строки синтетической базы схемы 69 со строками той же истории в схеме 83.
+**Independent Test**: Using the documentation, match the rows of a synthetic schema 69 database with the rows of the same history in schema 83.
 
 **Acceptance Scenarios**:
 
-1. **Given** копия с переводом схемы, **When** владелец читает документацию, **Then** находит, какой столбец схемы 69 соответствует какому столбцу схемы 83 и какие данные Viber при своём переходе отбрасывает.
+1. **Given** a backup with a schema migration, **When** the owner reads the documentation, **Then** he finds which column of schema 69 matches which column of schema 83 and which data Viber drops during its migration.
 
 ---
 
 ### Edge Cases
 
-- Версия схемы новее известных viberdb: `info` показывает её номер с пометкой "не описана", документация говорит, что запросы могут не подойти.
-- Код встречается только на одной платформе или в одной версии: это указано у кода.
-- Значение кода взято из бинарника Viber и не наблюдалось в данных: помечено "не проверено на данных".
-- Образец запроса зависит от схемы: даётся вариант для каждой поддерживаемой схемы или общий вариант, если он одинаков.
-- Известная поправка к нынешним `docs/{en,ru}/schema.md`: код 66 описан там как "удалённое сообщение", а по данным это служебное сообщение "участник добавлен в группу" (008 FR-009); так же уточняется `Body` голосового - идентификатор загрузки, а не номер файла (010). Такое же толкование 66, возможно, есть и в коде viberdb; поправки вносятся вместе с этой документацией и реализацией 008.
-- Данные viberdb в истории копии (весь перечень 002 FR-030: пометки удалений, происхождение сообщений, журнал состава групп) описываются вместе с реализацией этих функций, не раньше.
+- The schema version is newer than the ones viberdb knows: `info` shows its number with the mark "not described", the documentation says that the queries may not fit.
+- A code occurs only on one platform or in one version: this is stated for the code.
+- The meaning of a code is taken from the Viber binary and was not observed in data: marked "not checked on data".
+- A query sample depends on the schema: a variant is given for each supported schema, or a common variant if it is the same.
+- A known fix to the current `docs/{en,ru}/schema.md`: code 66 is described there as "deleted message", but according to the data it is the service message "member added to the group" (008 FR-009); in the same way `Body` of a voice message is clarified - it is an upload id, not a file number (010). The same reading of 66 may also be in the viberdb code; the fixes are made together with this documentation and the 008 implementation.
+- viberdb data in the backup history (the whole list of 002 FR-030: deletion marks, message origin, group membership log) is described together with the implementation of these features, not earlier.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: Документация MUST описывать каждую поддерживаемую версию схемы базы аккаунта (все схемы, которые поддерживает viberdb, начиная со схемы самой старой поддерживаемой версии Viber (016 FR-001), в том числе схемы незашифрованных баз; сейчас описаны 69 - Viber 27.x, 83 - Viber 29.7, 85 - Viber 29.9.2 для Windows, с теми же таблицами, что 83; старые схемы добавляются по итогам исследования 016): таблицы, столбцы, их смысл и единицы (время в мс от эпохи UTC и т.п.), связи между таблицами; а также `config.db` (аккаунты).
-- **FR-002**: Документация MUST объяснять, как определить версию схемы (таблица `Versions`, признаки вроде `Events.MessageType`), и MUST описывать каждый переход между соседними поддерживаемыми версиями, от самой старой до самой новой: соответствие таблиц и столбцов и данные, которые Viber при своём переходе отбрасывает.
-- **FR-003**: Документация MUST перечислять коды и флаги, которые нужны для запросов: типы событий и сообщений, статусы сообщений, направление, флаги чатов (группа, сообщество и т.п.), роли участников, тип и исход звонка, виды реакций, поля JSON в `Info`. У каждого кода MUST быть смысл, версии схемы, где он встречается, и источник сведений: "наблюдалось" (версия и платформа), "из бинарника Viber, не проверено на данных" или "неизвестно".
-- **FR-004**: Документация MUST содержать не меньше 20 образцов запросов для частых задач: сообщения чата за период, последние сообщения, кто сколько писал, ответы на сообщение, правки, удалённые сообщения, реакции на сообщение, файлы сообщений, звонки, участники группы, чаты с непрочитанными, поиск по тексту, перевод времени в местное, связь сообщения с контактом и чатом, и другие. Каждый образец MUST иметь задачу одной фразой, запрос для каждой поддерживаемой схемы (или общий) и описание столбцов результата.
-- **FR-005**: Каждый образец запроса MUST проверяться автоматическим тестом на синтетических базах каждой поддерживаемой схемы: запрос выполняется через `viberdb sql` без ошибок и даёт ожидаемый результат.
-- **FR-006**: Каждый код, который viberdb выводит словом или использует в своих запросах, MUST быть в документации; это MUST проверяться автоматическим тестом (как тест, что документация называет каждую команду).
-- **FR-007**: Документация MUST быть доступна без сети из бинарника: `viberdb docs schema` выводит её целиком, `viberdb docs --full` включает её, инструмент MCP `docs` отдаёт её так же (011 FR-022); она MUST быть на сайте и в `llms-full.txt`, на английском и русском (`docs/{en,ru}/`).
-- **FR-008**: `info` MUST показывать для каждого аккаунта, в дополнение к полям 001 (FR-012, `contracts/cli.md` функции 001), поле `schema_version` - версию схемы базы (последняя запись таблицы `Versions`) и поле `viber_version` - версию Viber, которая последней писала в базу (`Settings.ViberVersion`); для версии схемы, которой нет в документации, - пометку "не описана". С `--backup` значения берутся из описи копии (002 FR-031).
-- **FR-009**: Примеры значений в документации MUST быть синтетическими: без настоящих имён, телефонов, текстов и токенов (конституция, II).
-- **FR-010**: Документация и код MUST NOT содержать SQL, скопированный из бинарника Viber: соответствие схем и коды описываются своими словами, запросы пишутся заново.
-- **FR-011**: Документация MUST описывать, к чему применим `sql`: кэш аккаунта, история копии (`--backup`), расшифрованная копия (`--plain`); что `sql` только читает (001, FR-017); и как открыть историю копии любой программой для SQLite.
-- **FR-012**: Документация MUST описывать все данные viberdb в истории копии по перечню 002 FR-030 (пометки удалений `ViberdbDeleted`, происхождение сообщений, журнал состава групп) вместе с реализацией этих функций.
-- **FR-013**: viberdb MUST NOT давать общих представлений поверх схем: агенты пишут запросы к таблицам Viber по документации (решение владельца 2026-12-22).
+- **FR-001**: The documentation MUST describe each supported schema version of the account database (all schemas that viberdb supports, starting with the schema of the oldest supported Viber version (016 FR-001), including the schemas of unencrypted databases; now described are 69 - Viber 27.x, 83 - Viber 29.7, 85 - Viber 29.9.2 for Windows, with the same tables as 83; old schemas are added based on the results of the 016 research): tables, columns, their meaning and units (time in ms since the UTC epoch, etc.), links between tables; and also `config.db` (accounts).
+- **FR-002**: The documentation MUST explain how to find the schema version (the `Versions` table, signs like `Events.MessageType`), and MUST describe each migration between neighboring supported versions, from the oldest to the newest: the mapping of tables and columns and the data that Viber drops during its migration.
+- **FR-003**: The documentation MUST list the codes and flags that are needed for queries: event and message types, message statuses, direction, chat flags (group, community, etc.), member roles, call type and outcome, reaction kinds, JSON fields in `Info`. Each code MUST have a meaning, the schema versions where it occurs, and the source of the information: "observed" (version and platform), "from the Viber binary, not checked on data" or "unknown".
+- **FR-004**: The documentation MUST contain at least 20 query samples for frequent tasks: chat messages for a period, latest messages, who wrote how much, replies to a message, edits, deleted messages, reactions to a message, message files, calls, group members, chats with unread messages, text search, conversion of time to local time, the link of a message to a contact and a chat, and others. Each sample MUST have the task in one sentence, a query for each supported schema (or a common one) and a description of the result columns.
+- **FR-005**: Each query sample MUST be checked by an automatic test on synthetic databases of each supported schema: the query runs through `viberdb sql` without errors and gives the expected result.
+- **FR-006**: Each code that viberdb prints as a word or uses in its queries MUST be in the documentation; this MUST be checked by an automatic test (like the test that the documentation names each command).
+- **FR-007**: The documentation MUST be available without network from the binary: `viberdb docs schema` prints it in full, `viberdb docs --full` includes it, the MCP tool `docs` returns it in the same way (011 FR-022); it MUST be on the site and in `llms-full.txt`, in English and Russian (`docs/{en,ru}/`).
+- **FR-008**: `info` MUST show for each account, in addition to the 001 fields (FR-012, `contracts/cli.md` of feature 001), the field `schema_version` - the schema version of the database (the last record of the `Versions` table) and the field `viber_version` - the Viber version that last wrote to the database (`Settings.ViberVersion`); for a schema version that is not in the documentation - the mark "not described". With `--backup` the values are taken from the backup manifest (002 FR-031).
+- **FR-009**: Sample values in the documentation MUST be synthetic: no real names, phones, texts or tokens (constitution, II).
+- **FR-010**: The documentation and the code MUST NOT contain SQL copied from the Viber binary: the schema mapping and the codes are described in our own words, the queries are written anew.
+- **FR-011**: The documentation MUST describe what `sql` applies to: the account cache, the backup history (`--backup`), a decrypted backup (`--plain`); that `sql` only reads (001, FR-017); and how to open the backup history with any SQLite program.
+- **FR-012**: The documentation MUST describe all viberdb data in the backup history by the list of 002 FR-030 (deletion marks `ViberdbDeleted`, message origin, group membership log) together with the implementation of these features.
+- **FR-013**: viberdb MUST NOT provide common views on top of the schemas: agents write queries to the Viber tables using the documentation (owner decision 2026-12-22).
 
 ### Key Entities
 
-- **Версия схемы**: номер из таблицы `Versions` базы аккаунта (69, 83, 85, ...); определяет таблицы и столбцы.
-- **Код**: числовое или строковое значение столбца или поля JSON со смыслом, версиями и источником сведений.
-- **Образец запроса**: задача, запрос для каждой схемы, описание результата, тест.
-- **Соответствие схем**: какой столбец одной версии схемы соответствует какому столбцу другой, и что теряется при переходе Viber.
+- **Schema version**: the number from the `Versions` table of the account database (69, 83, 85, ...); it defines the tables and columns.
+- **Code**: a numeric or string value of a column or a JSON field with a meaning, versions and a source of information.
+- **Query sample**: a task, a query for each schema, a description of the result, a test.
+- **Schema mapping**: which column of one schema version matches which column of another, and what is lost in the Viber migration.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Агент, у которого есть только `viberdb docs` и `viberdb sql`, решает не меньше 8 из 10 контрольных задач, которых нет в командах viberdb, с верным ответом на каждой поддерживаемой схеме.
-- **SC-002**: 100% образцов запросов проходят тесты на синтетических базах всех поддерживаемых схем.
-- **SC-003**: 100% кодов, которые viberdb выводит словом, есть в документации с источником сведений.
-- **SC-004**: В документации нет ни одного настоящего имени, телефона, текста или токена (проверка по списку из профиля владельца на его машине, без публикации списка).
+- **SC-001**: An agent that has only `viberdb docs` and `viberdb sql` solves at least 8 of 10 control tasks that viberdb commands do not cover, with a correct answer on each supported schema.
+- **SC-002**: 100% of query samples pass the tests on synthetic databases of all supported schemas.
+- **SC-003**: 100% of codes that viberdb prints as a word are in the documentation with the source of information.
+- **SC-004**: The documentation has no real name, phone, text or token (checked against a list from the owner's profile on his machine, without publishing the list).
 
 ## Assumptions
 
-- Источники сведений: наблюдения на профилях владельца (Linux 27.3 и 29.7, macOS и Windows 29.9.2), исследование бинарника Viber (`~/viber_restore`, вне репозитория) и протокол Viber; в репозиторий попадают только выводы.
-- Сейчас часть сведений есть в `docs/{en,ru}/schema.md`; эта функция расширяет её и, если документ станет большим, делит на несколько страниц (схема, коды, запросы).
-- Лаптоп владельца обновлён Viber со схемы 69 на 83 2026-12-21, а расшифрованная копия лаптопа от 2026-10-25 ещё в схеме 69: на этой паре 2026-12-23 проверено описание перехода 69 -> 83, восстановленное по бинарнику Viber 29.7 и воспроизведённое своими запросами: свой перевод совпал с пошаговым применением шагов Viber, а с базой, переведённой Viber, расходятся только данные, изменившиеся позже (в том числе после чистки сообществ, 002 Assumptions). Что Viber теряет при переходе, перечислено в 002 (Assumptions); документация пересказывает это своими словами (FR-010).
-- Схема 85 (Viber 29.9.2, Windows, профиль создан сразу в ней) содержит те же таблицы, что 83 (проверено 2026-12-23); различия столбцов 83 и 85, если найдутся, описываются по FR-002.
-- Синтетические базы для тестов создаются кодом viberdb (как в 001, T005) для каждой поддерживаемой схемы.
+- Sources of information: observations on the owner's profiles (Linux 27.3 and 29.7, macOS and Windows 29.9.2), the research of the Viber binary (`~/viber_restore`, outside the repository) and the Viber protocol; only the conclusions go into the repository.
+- Now part of the information is in `docs/{en,ru}/schema.md`; this feature extends it and, if the document gets large, splits it into several pages (schema, codes, queries).
+- Viber on the owner's laptop migrated from schema 69 to 83 on 2026-12-21, and the decrypted laptop backup from 2026-10-25 is still in schema 69: on this pair on 2026-12-23 the description of the migration 69 -> 83 was checked, reconstructed from the Viber 29.7 binary and reproduced with our own queries: our own migration matched the step-by-step application of the Viber steps, and with the database migrated by Viber only the data that changed later differs (including after the community cleanup, 002 Assumptions). What Viber loses during the migration is listed in 002 (Assumptions); the documentation retells it in our own words (FR-010).
+- Schema 85 (Viber 29.9.2, Windows, the profile was created directly in it) has the same tables as 83 (checked 2026-12-23); column differences between 83 and 85, if found, are described by FR-002.
+- Synthetic databases for the tests are created by viberdb code (as in 001, T005) for each supported schema.

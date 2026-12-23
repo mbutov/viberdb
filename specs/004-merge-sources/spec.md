@@ -1,4 +1,4 @@
-# Feature Specification: Добавление других источников в копию
+# Feature Specification: Adding other sources to the backup
 
 **Feature Branch**: `004-merge-sources`
 
@@ -6,139 +6,139 @@
 
 **Status**: Draft
 
-**Input**: User description: "Одна история из нескольких источников (старая резервная копия и текущий профиль после переустановки, копии с нескольких машин) без повторов: у сообщений есть глобальный `token`; как решаются повторы и расхождения вроде правленого или удалённого сообщения и как команды работают с объединённой историей."
+**Input**: User description: "One history from several sources (an old backup and the current profile after a reinstall, backups from several machines) without repeats: messages have a global `token`; how repeats and differences such as an edited or deleted message are resolved, and how commands work with the merged history."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Где хранить историю из нескольких источников? -> A: в обычной копии 002: `backup DIR --add ИСТОЧНИК...` один раз вливает источники в копию в `DIR`; отдельной команды `merge` и отдельного вида каталога нет, дальше копию обновляет обычный `backup DIR` из cron (решение владельца 2026-12-22, заменяет прежнее "отдельной копией в своём каталоге"; FR-001, FR-002, FR-012).
-- Q: Что делать с сообщением, которое в одном источнике удалено, а в другом есть с содержимым? -> A: общее правило удалений для экспорта (003), копии (002), добавления источников (`backup --add`) и сравнения (012): содержимое из любого источника сохраняется с пометкой "удалено в Viber" и временем, когда удаление замечено (решение владельца 2026-12-22; FR-009).
-- Q: Как задать ключ или идентификатор машины для нескольких источников? -> A: `--machine-id`, `--key` и `--account` относятся к каждому источнику-профилю; источник с другим идентификатором машины задаётся копией профиля с файлом `machine-id` внутри (согласовано 2026-12-22; FR-018).
-- Q: С какими командами работает копия с добавленными источниками? -> A: это обычная копия 002: все правила 002 для `--backup`, `decrypt`, `watch`, `events`, `backup --check` действуют без изменений (FR-012).
-- Q: Сообщение пришло из добавленного источника, а в профиле его нет: удалено ли оно? -> A: нет: пометку "удалено в Viber" при обновлении из профиля получает только сообщение, которое копия видела в профиле (002, FR-024 и FR-023 здесь).
-- Q: Источники разных версий схемы (27.x и 29.x)? -> A: история хранится в последней доступной схеме; источник более старой схемы переводится при вливании (решение владельца 2026-12-22; 002 FR-026).
-- Q: Источник с другим аккаунтом или с несколькими аккаунтами? -> A: каждый аккаунт источника вливается только в историю того же аккаунта копии; аккаунт, которого в копии нет, добавляется отдельной историей; истории разных аккаунтов не сливаются (решение владельца 2026-12-22; FR-004, 002 FR-027).
-- Q: Нужен ли случай "один номер на нескольких машинах" (US2)? -> A: да, это случай владельца: один номер на рабочем компьютере и лаптопе, другой - на Mac mini и в виртуалке (уточнение владельца 2026-12-23).
-- Q: Вливаются ли аватары и журнал состава групп источника? -> A: да: аватары - из любого источника, где они есть, по правилам файлов сообщений (002 FR-028); журнал состава групп копии-источника (002 FR-029, 008 FR-013) - с сохранением событий, без повторов по участнику, чату, действию и времени (решение владельца 2026-12-23; FR-025).
-- Q: Время одного сообщения в источниках различается (часы машин)? -> A: остаётся время, с которым сообщение впервые попало в копию; расхождение больше минуты - предупреждение в stderr с `token` (решение владельца 2026-12-22; FR-010).
+- Q: Where to store the history from several sources? -> A: in a normal 002 backup: `backup DIR --add SOURCE...` merges the sources into the backup in `DIR` once; there is no separate `merge` command and no separate kind of directory, after that the normal `backup DIR` from cron updates the backup (owner decision 2026-12-22, replaces the earlier "a separate backup in its own directory"; FR-001, FR-002, FR-012).
+- Q: What to do with a message that is deleted in one source but has content in another? -> A: the general deletion rule for the export (003), the backup (002), adding sources (`backup --add`) and the comparison (012): the content from any source is kept with the mark "deleted in Viber" and the time when the deletion was noticed (owner decision 2026-12-22; FR-009).
+- Q: How to give a key or a machine id for several sources? -> A: `--machine-id`, `--key` and `--account` apply to each profile source; a source with a different machine id is given as a profile copy with a `machine-id` file inside (agreed 2026-12-22; FR-018).
+- Q: Which commands work with a backup with added sources? -> A: it is a normal 002 backup: all 002 rules for `--backup`, `decrypt`, `watch`, `events`, `backup --check` apply without changes (FR-012).
+- Q: A message came from an added source, but it is not in the profile: is it deleted? -> A: no: on an update from the profile, the mark "deleted in Viber" goes only to a message that the backup saw in the profile (002, FR-024 and FR-023 here).
+- Q: Sources of different schema versions (27.x and 29.x)? -> A: the history is stored in the latest available schema; a source of an older schema is migrated when it is merged (owner decision 2026-12-22; 002 FR-026).
+- Q: A source with a different account or with several accounts? -> A: each account of the source is merged only into the history of the same account in the backup; an account that is not in the backup is added as a separate history; histories of different accounts are not merged (owner decision 2026-12-22; FR-004, 002 FR-027).
+- Q: Is the case "one number on several machines" (US2) needed? -> A: yes, it is the owner's case: one number on the work machine and the laptop, another one on the Mac mini and in a VM (owner clarification 2026-12-23).
+- Q: Are the avatars and the group membership log of a source merged? -> A: yes: avatars - from any source that has them, by the rules for message files (002 FR-028); the group membership log of a source backup (002 FR-029, 008 FR-013) - with its events kept, without repeats by member, chat, action and time (owner decision 2026-12-23; FR-025).
+- Q: The time of one message differs between sources (machine clocks)? -> A: the time with which the message first got into the backup stays; a difference of more than a minute gives a warning in stderr with the `token` (owner decision 2026-12-22; FR-010).
 
 ### Session 2026-12-23
 
-- Q: Одинаковы ли токены чатов и сообщений на разных устройствах? -> A: `token` сообщения одинаков на устройствах одного номера и у отправителя и получателя (на рабочем компьютере и лаптопе совпали почти все общие сообщения); у личных чатов токен чата пуст на всех машинах, поэтому личный чат опознаётся только по телефону собеседника (или идентификатору участника Viber), группа и сообщество - по токену чата, который совпадает на устройствах (проверено на живых профилях 2026-12-23; FR-005, FR-006).
-- Q: Как вливаются реакции источника? -> A: реакции сообщения берутся из профиля, если копия видела это сообщение в профиле; иначе - из источника; снятая реакция не восстанавливается (решение владельца 2026-12-23; FR-026, 002 FR-032).
+- Q: Are chat and message tokens the same on different devices? -> A: the message `token` is the same on the devices of one number and for the sender and the receiver (on the work machine and the laptop almost all common messages matched); for one-to-one chats the chat token is empty on all machines, so a one-to-one chat is recognized only by the phone number of the other person (or by the Viber member id), a group and a community - by the chat token, which matches across devices (checked on live profiles 2026-12-23; FR-005, FR-006).
+- Q: How are the reactions of a source merged? -> A: the reactions of a message are taken from the profile if the backup saw this message in the profile; otherwise - from the source; a removed reaction is not restored (owner decision 2026-12-23; FR-026, 002 FR-032).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Старая копия и текущий профиль (Priority: P1)
+### User Story 1 - Old backup and current profile (Priority: P1)
 
-После переустановки системы у владельца есть старая история в другом месте (каталог прежней копии 002 или расшифрованная копия `decrypt -o`) и новый профиль Viber, где старых сообщений нет или есть только часть. Он запускает `viberdb backup DIR --add СТАРАЯ_КОПИЯ` и дальше работает с одной историей: `viberdb --backup DIR messages <чат>` показывает старые и новые сообщения подряд, каждое один раз; cron продолжает обновлять `DIR` обычным `backup DIR`.
+After a system reinstall the owner has the old history in another place (the directory of an earlier 002 backup or a decrypted copy from `decrypt -o`) and a new Viber profile that has none or only part of the old messages. He runs `viberdb backup DIR --add OLD_BACKUP` and then works with one history: `viberdb --backup DIR messages <chat>` shows old and new messages in a row, each one once; cron keeps updating `DIR` with the normal `backup DIR`.
 
-**Why this priority**: Это прямое продолжение потери владельца: история разорвана переустановкой, а искать нужно по всей.
+**Why this priority**: This directly follows from the owner's loss: the history is split by the reinstall, but the search must cover all of it.
 
-**Independent Test**: Взять синтетическую старую копию и профиль одного аккаунта с общим периодом (часть сообщений в обоих, часть только в одном, одно правлено, одно удалено у всех), выполнить `backup DIR --add`, затем дважды `backup DIR`; проверить число сообщений, отсутствие повторов по `token`, правила расхождений и отсутствие ложных пометок удаления.
+**Independent Test**: Take a synthetic old backup and a profile of one account with a common period (some messages in both, some only in one, one edited, one deleted for everyone), run `backup DIR --add`, then `backup DIR` twice; check the number of messages, no repeats by `token`, the difference rules and no false deletion marks.
 
 **Acceptance Scenarios**:
 
-1. **Given** старая копия и текущий профиль с общим периодом, **When** владелец запускает `viberdb backup DIR --add СТАРАЯ_КОПИЯ`, **Then** в `DIR` копия, где каждое сообщение (по `token`) встречается один раз.
-2. **Given** один и тот же чат в обоих источниках под разными номерами, **When** владелец запускает `viberdb --backup DIR chats`, **Then** чат показан один раз, а его счётчик сообщений не содержит повторов.
-3. **Given** сообщение, которое после старой копии отредактировали, **When** владелец смотрит чат, **Then** он видит новый текст и `edited`.
-4. **Given** сообщение из старой копии, которого нет в текущем профиле, **When** cron затем запускает `viberdb backup DIR`, **Then** сообщение остаётся в копии без пометки "удалено в Viber".
-5. **Given** сообщение, удалённое у всех в текущем профиле, а в старой копии - с текстом, **When** владелец смотрит чат, **Then** видит прежний текст с пометкой "удалено в Viber".
-6. **Given** тот же источник добавлен второй раз, **When** владелец запускает `backup DIR --add` с ним, **Then** история копии не меняется.
+1. **Given** an old backup and the current profile with a common period, **When** the owner runs `viberdb backup DIR --add OLD_BACKUP`, **Then** `DIR` has a backup where each message (by `token`) occurs once.
+2. **Given** the same chat in both sources under different numbers, **When** the owner runs `viberdb --backup DIR chats`, **Then** the chat is shown once, and its message count has no repeats.
+3. **Given** a message that was edited after the old backup, **When** the owner views the chat, **Then** he sees the new text and `edited`.
+4. **Given** a message from the old backup that is not in the current profile, **When** cron then runs `viberdb backup DIR`, **Then** the message stays in the backup without the mark "deleted in Viber".
+5. **Given** a message deleted for everyone in the current profile, but with text in the old backup, **When** the owner views the chat, **Then** he sees the old text with the mark "deleted in Viber".
+6. **Given** the same source added a second time, **When** the owner runs `backup DIR --add` with it, **Then** the backup history does not change.
 
 ---
 
-### User Story 2 - Копии с нескольких машин (Priority: P2)
+### User Story 2 - Backups from several machines (Priority: P2)
 
-Владелец пользуется одним аккаунтом Viber на нескольких машинах; на каждой своя часть истории и свои скачанные файлы. Он добавляет в копию копии профилей или каталоги копий (002) других машин и получает историю и файлы со всех машин.
+The owner uses one Viber account on several machines; each has its own part of the history and its own downloaded files. He adds to the backup the profile copies or the backup directories (002) of the other machines and gets the history and files from all machines.
 
-**Why this priority**: Это случай владельца: один его номер подключён на рабочем компьютере (Viber 27.x) и на лаптопе (29.x), другой - на Mac mini и в виртуалке Windows; на каждой машине свои скачанные файлы и своя глубина истории. Основной случай всё же P1: без него история разорвана переустановкой.
+**Why this priority**: This is the owner's case: one of his numbers is connected on the work machine (Viber 27.x) and on the laptop (29.x), another one on the Mac mini and in a Windows VM; each machine has its own downloaded files and its own history depth. Still, the main case is P1: without it the history is split by the reinstall.
 
-**Independent Test**: Две синтетические копии профиля одного аккаунта с файлами `machine-id` внутри, на каждой скачаны разные файлы; после `backup DIR --add` второй `viberdb --backup DIR attachments <чат>` находит файлы из обеих. На живых данных: копия на рабочем компьютере владельца, в неё добавлен профиль его лаптопа (тот же номер, схема 83); проверка только счётчиками и хэшами, без вывода содержимого.
+**Independent Test**: Two synthetic profile copies of one account with `machine-id` files inside, each with different downloaded files; after `backup DIR --add` of the second one, `viberdb --backup DIR attachments <chat>` finds files from both. On live data: a backup on the owner's work machine, with the profile of his laptop added to it (the same number, schema 83); the check uses only counters and hashes, without printing the content.
 
 **Acceptance Scenarios**:
 
-1. **Given** источник, в котором скачаны другие файлы сообщений, **When** владелец добавляет его в копию, **Then** копия содержит файлы из профиля и из источника.
-2. **Given** один и тот же файл (тот же размер и MD5) в профиле и в источнике, **When** владелец добавляет источник, **Then** в копии он один.
-3. **Given** копия профиля с другой машины без файла `machine-id` и без подходящего ключа, **When** владелец добавляет её, **Then** viberdb завершается с кодом 1, называет этот источник, копия не меняется.
+1. **Given** a source that has other message files downloaded, **When** the owner adds it to the backup, **Then** the backup contains files from the profile and from the source.
+2. **Given** the same file (the same size and MD5) in the profile and in the source, **When** the owner adds the source, **Then** the backup has it once.
+3. **Given** a profile copy from another machine without a `machine-id` file and without a matching key, **When** the owner adds it, **Then** viberdb exits with exit code 1, names this source, and the backup does not change.
 
 ---
 
 ### Edge Cases
 
-- У сообщения нет `token` (0 или пусто, например служебные события): оно опознаётся по чату, времени, направлению, автору, типу и тексту.
-- Один `token` в двух источниках относится к разным чатам или авторам (порча данных): берётся версия из источника с более новым состоянием, в stderr предупреждение с токеном (без текста), код выхода 0.
-- Время одного сообщения в источниках различается (часы машин): сохраняется время, с которым сообщение впервые попало в копию, и дальше не меняется; при расхождении больше минуты - предупреждение в stderr с `token` (без текста), код выхода 0 (FR-010).
-- Событие правки (`Info.edit`) не становится отдельным сообщением, если исходное сообщение есть в копии.
-- Источники разных версий Viber (27.x и 29.x): история источника более старой схемы переводится в схему копии при вливании; источник более новой схемы, чем у копии, переводит в свою схему всю историю аккаунта в копии (002, FR-025, FR-026).
-- В источнике несколько аккаунтов или другой аккаунт, чем в профиле: каждый аккаунт вливается в свою историю, новый аккаунт добавляется отдельно (FR-004).
-- Чат переименован или участник сменил имя: берётся имя из источника с самым новым состоянием.
-- Владелец вышел из группы или удалил чат в профиле: чат и его сообщения остаются (пометки - по 002, FR-022 и FR-024).
-- Реакции: у сообщения, которое копия видела в профиле, реакции - как в профиле (002, FR-032), реакции источника не добавляются; у сообщения только из источника реакции берутся из источника (FR-026).
-- Источник - копия 002, где сообщение помечено "удалено в Viber" (002, FR-022): содержимое и пометка сохраняются, даже если в другом источнике сообщение без пометки.
-- Источник указан дважды или уже добавлялся: результат не меняется.
-- Источник не читается (ключ не подошёл, файл повреждён): код 1, копия не меняется; частичного добавления без предупреждения не бывает.
-- Источник - расшифрованная копия без файлов (`decrypt -o`): сообщения берутся, файлы ищутся в профиле и остальных источниках.
-- Файл сообщения в двух источниках с одним именем, но разным содержимым: в копии оба, сообщению соответствует тот, чей размер и MD5 совпадают с сообщением.
-- Viber на машине нет (старые копии собираются на новой машине до установки Viber): `backup DIR --add` добавляет только названные источники, в stderr предупреждение, что профиля нет.
-- Запуск прерван: прежняя копия цела, в `DIR` могут остаться лишние файлы, их доиспользует следующий запуск или убирает `backup --check --repair` (002, FR-009).
+- A message has no `token` (0 or empty, for example service events): it is recognized by chat, time, direction, author, type and text.
+- One `token` in two sources belongs to different chats or authors (data corruption): the version from the source with the newer state is taken, a warning with the token (without text) in stderr, exit code 0.
+- The time of one message differs between sources (machine clocks): the time with which the message first got into the backup is kept and does not change later; on a difference of more than a minute - a warning in stderr with the `token` (without text), exit code 0 (FR-010).
+- An edit event (`Info.edit`) does not become a separate message if the original message is in the backup.
+- Sources of different Viber versions (27.x and 29.x): the history of a source of an older schema is migrated to the backup schema when it is merged; a source of a newer schema than the backup migrates the whole history of the account in the backup to its schema (002, FR-025, FR-026).
+- The source has several accounts or a different account than the profile: each account is merged into its own history, a new account is added separately (FR-004).
+- A chat is renamed or a member changed the name: the name is taken from the source with the newest state.
+- The owner left a group or deleted a chat in the profile: the chat and its messages stay (marks - by 002, FR-022 and FR-024).
+- Reactions: for a message that the backup saw in the profile, the reactions are as in the profile (002, FR-032), the reactions of the source are not added; for a message only from the source, the reactions are taken from the source (FR-026).
+- The source is a 002 backup where a message is marked "deleted in Viber" (002, FR-022): the content and the mark are kept, even if in another source the message has no mark.
+- A source is given twice or was already added: the result does not change.
+- A source cannot be read (the key did not fit, the file is damaged): exit code 1, the backup does not change; there is no partial adding without a warning.
+- The source is a decrypted copy without files (`decrypt -o`): the messages are taken, the files are searched for in the profile and the other sources.
+- A message file in two sources with one name but different content: the backup has both, the message gets the one whose size and MD5 match the message.
+- There is no Viber on the machine (old backups are collected on a new machine before Viber is installed): `backup DIR --add` adds only the named sources, with a warning in stderr that there is no profile.
+- The run is interrupted: the previous backup is intact, `DIR` can have extra files left, the next run reuses them or `backup --check --repair` removes them (002, FR-009).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `backup DIR --add ИСТОЧНИК...` MUST обновлять копию в `DIR` из профиля (как `backup DIR`, 002) и в том же запуске вливать в неё названные источники; если копии в `DIR` нет, она создаётся (требования к `DIR` - 002, FR-012). Добавленные источники MUST записываться в опись: путь, вид, время состояния, имя машины и платформа (если источник их хранит), версия Viber и версия схемы каждого аккаунта, схема ключа (для профиля; без ключа и идентификатора машины), время добавления, сколько сообщений пришло из источника.
-- **FR-002**: Источник MUST быть одним из: каталог профиля Viber (копия профиля с файлом `machine-id` или другой профиль на этой машине), каталог копии 002, расшифрованная копия SQLite.
-- **FR-003**: (снято 2026-12-22: копия в `DIR` и есть основа, в которую добавляются источники; отдельной копии из нескольких источников нет)
-- **FR-004**: viberdb MUST вливать историю каждого аккаунта источника только в историю того же аккаунта (телефона) в копии; аккаунт источника, которого в копии нет, MUST добавляться в копию отдельной историей; истории разных аккаунтов MUST NOT сливаться (002, FR-027). `--account` ограничивает вливание одним аккаунтом.
-- **FR-005**: Сообщение MUST опознаваться по `token`; сообщения без `token` - по чату, времени, направлению, автору, типу и тексту. В копии каждое сообщение MUST встречаться один раз.
-- **FR-006**: Группа и сообщество MUST опознаваться по токену чата; личный чат - по телефону собеседника, иначе по идентификатору участника Viber (токен чата у личных чатов пуст); контакт - по телефону, иначе по идентификатору участника Viber.
-- **FR-007**: Отсутствие сообщения в добавленном источнике MUST NOT считаться удалением.
-- **FR-008**: При разном содержимом одного сообщения MUST побеждать более поздняя правка: версия с отметкой правки - перед версией без неё, из двух правленых - с более поздней правкой, при равенстве - из источника с более новым состоянием; запись получает `edited`.
-- **FR-009**: Если в одном источнике (профиль, копия или добавленный источник) сообщение удалено у всех или помечено "удалено в Viber" (002, FR-022), а в другом есть его содержимое, viberdb MUST сохранять содержимое (текст и файл) из любого источника, где оно есть, с пометкой "удалено в Viber" (общее правило удалений, 002 FR-022). Время пометки - самое раннее, когда удаление замечено: пометка копии-источника, иначе время состояния источника, в котором сообщение удалено.
-- **FR-010**: Время сообщения, номера чатов и контактов в копии MUST быть стабильными: добавление источников и последующие обновления сохраняют их. Время сообщения MUST быть тем, с которым оно впервые попало в копию; если в другом источнике время того же сообщения отличается больше чем на минуту, viberdb MUST выводить предупреждение в stderr с `token` (без текста).
-- **FR-011**: Файлы сообщений MUST браться из любого источника, где они есть (по правилам `attachments`: путь, имя, размер и MD5); одинаковый файл хранится один раз.
-- **FR-012**: После добавления источников копия MUST оставаться обычной копией 002: все её требования (чтение через `--backup`, исключения 002 FR-004, `backup --check` и `--repair`, права, коды выхода, сводка) действуют без изменений. `info` с `--backup` MUST показывать добавленные источники из описи.
-- **FR-013**: (снято 2026-12-22: `watch` и `events` с `--backup` - по 002, FR-004)
-- **FR-014**: (снято 2026-12-22: копия - обычная копия 002, FR-012)
-- **FR-015**: Повторное добавление уже добавленного источника без изменений в нём MUST NOT менять историю копии и копировать файлы заново (как FR-007 в 002).
-- **FR-016**: viberdb MUST читать источники только на чтение и MUST NOT менять их; писать `backup --add` MUST только в копию в `DIR` и кэш viberdb.
-- **FR-017**: (снято 2026-12-22: вид каталога один, копия 002)
-- **FR-018**: Глобальные `--machine-id`, `--key` и `--account` MUST применяться к профилю и к каждому источнику-профилю; источник, которому нужен другой идентификатор машины, MUST задаваться копией профиля с файлом `machine-id` внутри (001, User Story 2).
-- **FR-019**: (снято 2026-12-22: `decrypt` с `--backup` - по 002, FR-004)
-- **FR-020**: (снято 2026-12-22: каталог внутри профиля Viber - по 002, FR-012)
-- **FR-021**: (снято 2026-12-22: `backup --check` - по 002, FR-019)
-- **FR-022**: (снято 2026-12-22: команды `merge` нет)
-- **FR-023**: Копия MUST помнить, видела ли она сообщение в профиле (при обновлении `backup`) или получила только из добавленного источника. Пометку "удалено в Viber" с `deleted_for: me` за отсутствие в профиле (002, FR-024) MUST получать только сообщение, которое копия видела в профиле; сообщение только из добавленного источника, которого нет в профиле, остаётся без пометки (FR-007).
-- **FR-024**: Без профиля на машине `backup DIR --add` MUST добавлять только названные источники и выводить в stderr предупреждение, что профиль не найден; код выхода 0, если источники добавлены. `backup DIR` без `--add` и без профиля - код 1, как в 002.
-- **FR-025**: viberdb MUST вливать в копию аватары контактов и чатов из любого источника, где они есть (профиль или каталог копии), по правилам файлов сообщений (002 FR-028, FR-011 здесь): одинаковый файл хранится один раз, аватар, которого в копии нет, добавляется, имеющиеся остаются. Из каталога копии-источника viberdb MUST вливать журнал состава групп (002 FR-029, 008 FR-013): события источника сохраняются в журнале копии, событие с тем же участником, чатом, действием и временем MUST NOT дублироваться.
-- **FR-026**: Реакции сообщения, которое копия видела в профиле, MUST браться только из профиля (002, FR-032); реакции из добавленного источника MUST добавляться только к сообщениям, которых копия в профиле не видела (FR-023).
+- **FR-001**: `backup DIR --add SOURCE...` MUST update the backup in `DIR` from the profile (as `backup DIR`, 002) and in the same run merge the named sources into it; if there is no backup in `DIR`, it is created (requirements for `DIR` - 002, FR-012). Added sources MUST be written to the manifest: path, kind, state time, machine name and platform (if the source stores them), Viber version and schema version of each account, key scheme (for a profile; without the key and the machine id), time of adding, how many messages came from the source.
+- **FR-002**: A source MUST be one of: a Viber profile directory (a profile copy with a `machine-id` file or another profile on this machine), a 002 backup directory, a decrypted SQLite copy.
+- **FR-003**: (removed 2026-12-22: the backup in `DIR` is the base to which sources are added; there is no separate backup from several sources)
+- **FR-004**: viberdb MUST merge the history of each source account only into the history of the same account (phone number) in the backup; a source account that is not in the backup MUST be added to the backup as a separate history; histories of different accounts MUST NOT be merged (002, FR-027). `--account` limits the merge to one account.
+- **FR-005**: A message MUST be recognized by `token`; messages without `token` - by chat, time, direction, author, type and text. In the backup each message MUST occur once.
+- **FR-006**: A group and a community MUST be recognized by the chat token; a one-to-one chat - by the phone number of the other person, otherwise by the Viber member id (the chat token of one-to-one chats is empty); a contact - by phone number, otherwise by the Viber member id.
+- **FR-007**: The absence of a message in an added source MUST NOT count as a deletion.
+- **FR-008**: When one message has different content, the later edit MUST win: a version with an edit mark goes before a version without one, of two edited ones - the one with the later edit, on a tie - the one from the source with the newer state; the record gets `edited`.
+- **FR-009**: If in one source (profile, backup or added source) a message is deleted for everyone or marked "deleted in Viber" (002, FR-022), and another has its content, viberdb MUST keep the content (text and file) from any source that has it, with the mark "deleted in Viber" (general deletion rule, 002 FR-022). The mark time is the earliest time when the deletion was noticed: the mark of the source backup, otherwise the state time of the source in which the message is deleted.
+- **FR-010**: Message time and chat and contact numbers in the backup MUST be stable: adding sources and later updates keep them. The message time MUST be the one with which it first got into the backup; if in another source the time of the same message differs by more than a minute, viberdb MUST print a warning in stderr with the `token` (without text).
+- **FR-011**: Message files MUST be taken from any source that has them (by the `attachments` rules: path, name, size and MD5); an identical file is stored once.
+- **FR-012**: After sources are added, the backup MUST stay a normal 002 backup: all its requirements (reading through `--backup`, the exceptions of 002 FR-004, `backup --check` and `--repair`, permissions, exit codes, summary) apply without changes. `info` with `--backup` MUST show the added sources from the manifest.
+- **FR-013**: (removed 2026-12-22: `watch` and `events` with `--backup` - by 002, FR-004)
+- **FR-014**: (removed 2026-12-22: the backup is a normal 002 backup, FR-012)
+- **FR-015**: Adding an already added source again with no changes in it MUST NOT change the backup history or copy files again (as FR-007 in 002).
+- **FR-016**: viberdb MUST open sources read-only and MUST NOT change them; `backup --add` MUST write only to the backup in `DIR` and to the viberdb cache.
+- **FR-017**: (removed 2026-12-22: there is one kind of directory, the 002 backup)
+- **FR-018**: The global `--machine-id`, `--key` and `--account` MUST apply to the profile and to each profile source; a source that needs a different machine id MUST be given as a profile copy with a `machine-id` file inside (001, User Story 2).
+- **FR-019**: (removed 2026-12-22: `decrypt` with `--backup` - by 002, FR-004)
+- **FR-020**: (removed 2026-12-22: a directory inside the Viber profile - by 002, FR-012)
+- **FR-021**: (removed 2026-12-22: `backup --check` - by 002, FR-019)
+- **FR-022**: (removed 2026-12-22: there is no `merge` command)
+- **FR-023**: The backup MUST remember whether it saw a message in the profile (on a `backup` update) or got it only from an added source. The mark "deleted in Viber" with `deleted_for: me` for absence from the profile (002, FR-024) MUST go only to a message that the backup saw in the profile; a message only from an added source that is not in the profile stays without the mark (FR-007).
+- **FR-024**: Without a profile on the machine, `backup DIR --add` MUST add only the named sources and print a warning in stderr that the profile was not found; exit code 0 if the sources are added. `backup DIR` without `--add` and without a profile - exit code 1, as in 002.
+- **FR-025**: viberdb MUST merge into the backup the avatars of contacts and chats from any source that has them (profile or backup directory), by the rules for message files (002 FR-028, FR-011 here): an identical file is stored once, an avatar that is not in the backup is added, existing ones stay. From a source backup directory viberdb MUST merge the group membership log (002 FR-029, 008 FR-013): the source events are kept in the backup log, an event with the same member, chat, action and time MUST NOT be duplicated.
+- **FR-026**: The reactions of a message that the backup saw in the profile MUST be taken only from the profile (002, FR-032); reactions from an added source MUST be added only to messages that the backup did not see in the profile (FR-023).
 
 ### Key Entities
 
-- **Источник**: профиль, каталог копии (один или несколько аккаунтов) или расшифрованная копия одного аккаунта; у каждого есть время состояния (последнее событие или время состояния копии).
-- **Добавленный источник**: источник, влитый в копию через `--add`; записан в описи копии.
-- **Опознание сообщения**: `token`, иначе набор чат + время + направление + автор + тип + текст.
-- **Происхождение сообщения**: видела ли копия сообщение в профиле или получила только из добавленного источника (от этого зависит пометка удаления, FR-023) и из какой схемы оно пришло (002, FR-025).
-- **Расхождение**: одно сообщение с разным содержимым в источниках (правка, удаление у всех, порча); решается по FR-008 и FR-009.
+- **Source**: a profile, a backup directory (one or more accounts) or a decrypted copy of one account; each has a state time (the last event or the state time of the backup).
+- **Added source**: a source merged into the backup through `--add`; it is written in the backup manifest.
+- **Message identity**: `token`, otherwise the set chat + time + direction + author + type + text.
+- **Message origin**: whether the backup saw the message in the profile or got it only from an added source (the deletion mark depends on it, FR-023), and from which schema it came (002, FR-025).
+- **Difference**: one message with different content in sources (edit, deletion for everyone, corruption); it is resolved by FR-008 and FR-009.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: После добавления источника число сообщений в копии равно числу различных сообщений в копии и источнике; повторов по `token` - 0.
-- **SC-002**: На синтетических данных каждое правило расхождения (правка в одном источнике, правки в обоих, удаление у всех, отсутствие, сообщение без `token`, событие правки) даёт ожидаемую запись для Viber 27.x и 29.x.
-- **SC-003**: Десять повторных добавлений того же источника без новых данных не меняют историю копии и не копируют файлы (как 002, SC-002).
-- **SC-004**: Добавление источника 100 МБ (без копирования файлов) в копию 100 МБ завершается за 2 минуты на рабочем компьютере владельца.
-- **SC-005**: Сообщение из любого источника находится `search` в копии ровно один раз.
-- **SC-006**: Десять обновлений `backup DIR` после добавления старой копии не ставят ни одной пометки "удалено в Viber" сообщениям, которые пришли только из неё.
+- **SC-001**: After a source is added, the number of messages in the backup equals the number of distinct messages in the backup and the source; repeats by `token` - 0.
+- **SC-002**: On synthetic data each difference rule (an edit in one source, edits in both, deletion for everyone, absence, a message without `token`, an edit event) gives the expected record for Viber 27.x and 29.x.
+- **SC-003**: Ten repeated additions of the same source with no new data do not change the backup history and do not copy files (as 002, SC-002).
+- **SC-004**: Adding a 100 MB source (without copying files) to a 100 MB backup finishes in 2 minutes on the owner's work machine.
+- **SC-005**: `search` finds a message from any source in the backup exactly once.
+- **SC-006**: Ten `backup DIR` updates after an old backup is added put no "deleted in Viber" marks on messages that came only from it.
 
 ## Assumptions
 
-- Функции 001 (собственная расшифровка) и 002 (копия, `--backup`) готовы; добавление источников - режим `backup`, хранение и проверка те же; ряд копий по датам и срок их хранения - дело системы резервного копирования владельца (002).
-- `token` сообщения - глобальный идентификатор, а не номер в профиле (проверено на живых профилях 2026-12-23): на рабочем компьютере (схема 69) и лаптопе (схема 83) одного номера он совпал у всех общих сообщений, кроме одного (из более чем 120 000), и одинаков у отправителя и получателя. Токен чата у личных чатов пуст на всех проверенных машинах (Linux 27.x и 29.7, Windows 29.9.2), поэтому личный чат опознаётся по собеседнику; непустые токены чатов (группы, сообщества, служебные чаты) на обеих машинах совпали все. Эта же пара (схемы 69 и 83) проверяет вливание источника другой схемы (002, FR-026).
-- viberdb не может отличить "удалено для себя" от "не загружено на этом устройстве", поэтому отсутствие в добавленном источнике не даёт пометки удаления; сообщения, которые владелец удалил у себя на другой машине, в копии остаются.
-- Прежние версии правленого текста в копии не хранятся: они остаются в источниках, их показывает сравнение копий (012).
-- Смена номера телефона - другой аккаунт; вливание истории одного аккаунта в другой вне задачи.
-- Копия профиля с другой машины без файла `machine-id`: в неё кладётся файл `machine-id` той машины (FR-018) или из неё сначала делается копия (`viberdb --profile КОПИЯ --machine-id ID backup DIR2`), а затем `DIR2` добавляется.
+- Features 001 (own decryption) and 002 (backup, `--backup`) are ready; adding sources is a `backup` mode, storage and checking are the same; a series of backups by date and their retention are the job of the owner's backup system (002).
+- The message `token` is a global id, not a number within the profile (checked on live profiles 2026-12-23): on the work machine (schema 69) and the laptop (schema 83) of one number it matched for all common messages except one (out of more than 120 000), and it is the same for the sender and the receiver. The chat token of one-to-one chats is empty on all checked machines (Linux 27.x and 29.7, Windows 29.9.2), so a one-to-one chat is recognized by the other person; all non-empty chat tokens (groups, communities, service chats) matched on both machines. The same pair (schemas 69 and 83) checks the merge of a source of another schema (002, FR-026).
+- viberdb cannot tell "deleted for me" from "not loaded on this device", so absence in an added source does not give a deletion mark; messages that the owner deleted for himself on another machine stay in the backup.
+- Earlier versions of edited text are not stored in the backup: they stay in the sources, and the backup comparison (012) shows them.
+- A change of phone number is a different account; merging the history of one account into another is out of scope.
+- A profile copy from another machine without a `machine-id` file: the `machine-id` file of that machine is put into it (FR-018), or a backup is first made from it (`viberdb --profile COPY --machine-id ID backup DIR2`), and then `DIR2` is added.

@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Сравнение резервных копий
+# Specification Quality Checklist: Backup comparison
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications и Assumptions
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are resolved, see Clarifications and Assumptions
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Решения (Clarifications): одна копия в каталоге - источники сравнения это каталоги копии, копии разных дат восстанавливает система резервного копирования владельца (FR-001); общее правило удалений - запись `deleted` с содержимым из старого источника и пометкой (FR-002, FR-012; пометка в старом источнике - не различие); `deleted_for: me` для пропавших, как в 002 и 013 (FR-005); виды записей расширяют `watch`/`events`; `--summary` с `--by` и общими именами полей (FR-008); ключ и идентификатор машины для каждого источника (FR-013); `diff` - исключение из общего правила читающих команд (FR-014).
-- Решения в Assumptions: код выхода, файлы не сравниваются, период нового источника.
-- Зависит от 001 и 002 (пометка 002 FR-023); копии с добавленными источниками (004) сравниваются по тем же правилам.
-- Проверить: SC-004 (5 с) - оценка, на профиле владельца.
+- Decisions (Clarifications): one backup in a directory - the comparison sources are backup directories, backups of different dates are restored by the owner's backup system (FR-001); the general rule for deletions - a `deleted` record with the content from the old source and the mark (FR-002, FR-012; a mark in the old source is not a difference); `deleted_for: me` for gone messages, as in 002 and 013 (FR-005); the record kinds extend `watch`/`events`; `--summary` with `--by` and common field names (FR-008); key and machine id for each source (FR-013); `diff` is an exception to the general rule of reading commands (FR-014).
+- Decisions in Assumptions: exit code, files are not compared, period of the new source.
+- Depends on 001 and 002 (the 002 FR-023 mark); backups with added sources (004) are compared by the same rules.
+- To check: SC-004 (5 s) is an estimate, on the owner's profile.

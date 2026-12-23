@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Состав групп
+# Specification Quality Checklist: Group members
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -6,20 +6,20 @@
 
 ## Content Quality
 
-- [ ] No implementation details (languages, frameworks, APIs) - в Assumptions перечислены таблицы и столбцы базы Viber: это ограничение среды (что хранит Viber), а не выбор реализации
+- [ ] No implementation details (languages, frameworks, APIs) - Assumptions list the Viber database tables and columns: this is a limit of the environment (what Viber keeps), not an implementation choice
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - имена команд, параметров, полей и таблиц Viber приведены сознательно: интерфейс для людей и агентов и границы того, что можно показать
+- [ ] Written for non-technical stakeholders - the names of commands, parameters, fields and Viber tables are given on purpose: the interface for people and agents and the limits of what can be shown
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - маркеры FR-007 и FR-009 сняты: решено по живым профилям 2026-12-23 (Clarifications)
+- [x] No [NEEDS CLARIFICATION] markers remain - the FR-007 and FR-009 markers are removed: resolved on live profiles 2026-12-23 (Clarifications)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [x] Scope is clearly bounded - User Story 4 остаётся: Viber хранит события состава (FR-009)
+- [x] Scope is clearly bounded - User Story 4 stays: Viber keeps membership events (FR-009)
 - [x] Dependencies and assumptions identified
 
 ## Feature Readiness
@@ -27,12 +27,12 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [ ] No implementation details leak into specification - см. первый пункт
+- [ ] No implementation details leak into specification - see the first item
 
 ## Notes
 
-- Решено: номера участников не из адресной книги - только с `--phones` (FR-003, общее правило 005 FR-019); авторы вне списка участников - `is_member: false` (FR-005).
-- FR-007 и FR-009 решены по живым профилям 2026-12-23: коды ролей - по перечислению в бинарнике и данным (уверенность средняя), события состава - служебные сообщения 66, 67, 69, 77; вышедший и удалённый участник пропадает из `ChatRelation`; `PGRole` в 29.x тот же.
-- Проверить при реализации: добавление, удаление и выход участника в тестовой группе (коды 67 и 65 - по одному случаю); смысл `PGType` у сообществ и каналов.
-- Зависит от 005 (выбор контакта по номеру в любой записи, `--phones`) и 007 (правила счёта сообщений).
-- Решено: копия замечает изменения состава групп и хранит вышедших (FR-013 - FR-015, 002 FR-029).
+- Resolved: the numbers of members not in the address book - only with `--phones` (FR-003, the common rule 005 FR-019); authors outside the member list - `is_member: false` (FR-005).
+- FR-007 and FR-009 are resolved on live profiles 2026-12-23: the role codes - by the list in the binary and the data (medium confidence), the membership events - service messages 66, 67, 69, 77; a member who left or was removed disappears from `ChatRelation`; `PGRole` in 29.x is the same.
+- To check during implementation: adding, removing and leaving of a member in a test group (codes 67 and 65 - one case each); the meaning of `PGType` for communities and channels.
+- Depends on 005 (choosing a contact by a number in any form, `--phones`) and 007 (message counting rules).
+- Resolved: the backup notices group membership changes and keeps members who left (FR-013 - FR-015, 002 FR-029).

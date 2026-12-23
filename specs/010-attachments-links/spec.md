@@ -1,4 +1,4 @@
-# Feature Specification: Сводки вложений и ссылок
+# Feature Specification: Attachment and link summaries
 
 **Feature Branch**: `010-attachments-links`
 
@@ -6,133 +6,133 @@
 
 **Status**: Draft
 
-**Input**: User description: "Сводки вложений и ссылок: все файлы, фото, видео, голосовые сообщения и ссылки одного чата или всех чатов, фильтры по типу, отправителю и дате, какие есть на диске и каких нет, итоги по размеру."
+**Input**: User description: "Attachment and link summaries: all files, photos, videos, voice messages and links of one chat or of all chats, filters by type, sender and date, which ones are on disk and which are not, totals by size."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Показывать ли файлы загрузок без сообщений? -> A: только с `--orphans`.
-- Q: Откуда брать ссылки? -> A: из сообщений-ссылок и из адресов, начинающихся с `http://` или `https://`, в тексте и подписях.
-- Q: Как называются фильтр отправителя, группировка и поля? -> A: отправитель - `--from КОНТАКТ|me` (вместо `--sender`) и измерение `from` - соглашение для 005, 007, 010 (в 009 собеседник звонка - `--with` и `--by with`; у `diff`, 012, фильтра `--from` нет); группировка - `--by`, `--summary` - простой переключатель вместе с `--by`; поля сводок - общие имена `files`, `bytes`, `first`, `last`; только найденные - `--found`; размеры записи - `file_size` (по данным Viber) и `disk_size` (на диске); поля ссылки - `url`, `title`, `domain` (согласовано 2026-12-22, перечень команд уточнён 2026-12-23; FR-002, FR-003, FR-005, FR-007).
-- Q: Какое состояние у вложения, если профиля нет (`--plain`)? -> A: `no_profile`; то же значение использует экспорт (003) (согласовано 2026-12-22; FR-003).
-- Q: Что делает `--force` у `--copy-to`? -> A: общее правило во всех командах: цель того же вида, что пишет viberdb, обновляется, остальное - только с `--force`. `--copy-to` ничего не заменяет: уже скопированный файл (тот же размер и MD5) не копируется, при совпадении имени с другим файлом копия получает суффикс; поэтому `--force` ему не нужен (решение владельца 2026-12-22; FR-012).
-- Q: С какими командами работают `--backup` и `--plain`? -> A: общее правило: каждая читающая команда работает с `--backup` и `--plain` и доступна как инструмент MCP, если её спецификация не называет её исключением; `attachments` и `links` исключениями не являются (решение владельца 2026-12-22).
+- Q: Show download files without messages? -> A: only with `--orphans`.
+- Q: Where to take links from? -> A: from link messages and from addresses that start with `http://` or `https://` in the text and captions.
+- Q: What are the names of the sender filter, the grouping and the fields? -> A: the sender is `--from CONTACT|me` (instead of `--sender`) and the dimension `from` - the convention for 005, 007, 010 (in 009 the other party of a call is `--with` and `--by with`; `diff`, 012, has no `--from` filter); the grouping is `--by`, `--summary` is a simple switch together with `--by`; the summary fields are the common names `files`, `bytes`, `first`, `last`; only found ones - `--found`; the record sizes are `file_size` (by Viber data) and `disk_size` (on disk); the link fields are `url`, `title`, `domain` (agreed 2026-12-22, the list of commands made more exact 2026-12-23; FR-002, FR-003, FR-005, FR-007).
+- Q: What status does an attachment have if there is no profile (`--plain`)? -> A: `no_profile`; the export (003) uses the same value (agreed 2026-12-22; FR-003).
+- Q: What does `--force` do for `--copy-to`? -> A: the common rule in all commands: a target of the same kind that viberdb writes is updated, anything else - only with `--force`. `--copy-to` replaces nothing: a file that is already copied (the same size and MD5) is not copied, and if the name matches another file, the copy gets a suffix; so it does not need `--force` (owner decision 2026-12-22; FR-012).
+- Q: With which commands do `--backup` and `--plain` work? -> A: the common rule: each reading command works with `--backup` and `--plain` and is available as an MCP tool, unless its specification names it as an exception; `attachments` and `links` are not exceptions (owner decision 2026-12-22).
 
 ### Session 2026-12-23
 
-- Q: Где Viber хранит файлы голосовых сообщений? -> A: нигде: Viber Desktop не сохраняет голосовые на диск (ни одного файла из 52 голосовых на машинах Linux, в профиле Windows аудиофайлов нет); у сообщения есть только идентификатор загрузки (`PttID` в 27.x, `Body` в 29.x) и длительность в миллисекундах; поэтому голосовое обычно `missing` (проверено на живых профилях 2026-12-23; FR-003, FR-004).
+- Q: Where does Viber store voice message files? -> A: nowhere: Viber Desktop does not save voice messages to disk (not a single file of 52 voice messages on Linux machines, the Windows profile has no audio files); the message has only a download id (`PttID` in 27.x, `Body` in 29.x) and the duration in milliseconds; so a voice message is usually `missing` (checked on live profiles 2026-12-23; FR-003, FR-004).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Вложения всех чатов с фильтрами (Priority: P1)
+### User Story 1 - Attachments of all chats with filters (Priority: P1)
 
-Владелец или агент получает список вложений не одного чата, а всех чатов сразу или одного чата, и сужает его по типу, отправителю и дате: например, "все PDF, которые прислал бухгалтер в этом году" или "все видео за август".
+The owner or an agent gets a list of attachments not of one chat but of all chats at once or of one chat, and narrows it by type, sender and date: for example, "all PDFs the accountant sent this year" or "all videos for August".
 
-**Why this priority**: Сейчас `attachments` работает только по одному чату и без фильтров по типу и отправителю; чтобы найти файл, не помня чат, приходится перебирать чаты по одному.
+**Why this priority**: Now `attachments` works only for one chat and without filters by type and sender; to find a file without remembering the chat, one has to go through the chats one by one.
 
-**Independent Test**: `viberdb attachments --type video --since 2026-08-01 --until 2026-09-01` и `viberdb attachments ЧАТ --from ИМЯ --type file`; сверить с `viberdb messages ЧАТ --format json`, отобрав записи с файлами вручную.
+**Independent Test**: `viberdb attachments --type video --since 2026-08-01 --until 2026-09-01` and `viberdb attachments CHAT --from NAME --type file`; compare with `viberdb messages CHAT --format json`, picking the records with files by hand.
 
 **Acceptance Scenarios**:
 
-1. **Given** профиль с вложениями в разных чатах, **When** владелец запускает `attachments` без чата, **Then** viberdb выводит вложения всех чатов, новые сверху, у каждой записи - чат, время, отправитель, тип, имя файла, размер, состояние и путь на диске.
-2. **Given** `--type photo,video`, **When** владелец запускает `attachments`, **Then** в выводе только фото и видео.
-3. **Given** `--from КТО` (id контакта, имя, часть имени, телефон или `me`), **When** владелец запускает `attachments`, **Then** в выводе только вложения этого отправителя; неоднозначное имя - ошибка со списком кандидатов.
-4. **Given** `--missing`, **When** владелец запускает `attachments`, **Then** в выводе только вложения, которых нет на диске, с именем и размером из данных Viber.
+1. **Given** a profile with attachments in different chats, **When** the owner runs `attachments` without a chat, **Then** viberdb shows the attachments of all chats, newest at the top; each record has the chat, time, sender, type, file name, size, status and path on disk.
+2. **Given** `--type photo,video`, **When** the owner runs `attachments`, **Then** the output has only photos and videos.
+3. **Given** `--from WHO` (contact id, name, part of a name, phone or `me`), **When** the owner runs `attachments`, **Then** the output has only the attachments of this sender; an ambiguous name is an error with a list of candidates.
+4. **Given** `--missing`, **When** the owner runs `attachments`, **Then** the output has only the attachments that are not on disk, with the name and size from Viber data.
 
 ---
 
-### User Story 2 - Итоги по размеру и наличию (Priority: P2)
+### User Story 2 - Totals by size and presence (Priority: P2)
 
-Владелец смотрит, сколько вложений и какого объёма в каждом чате и каждого типа, сколько из них есть на диске и сколько не скачано.
+The owner sees how many attachments there are and of what size in each chat and of each type, how many of them are on disk and how many are not downloaded.
 
-**Why this priority**: Отвечает на вопросы "что занимает место" и "что я потеряю, если переустановлю систему"; без итогов владелец считает их сам по списку.
+**Why this priority**: It answers the questions "what takes up space" and "what will I lose if I reinstall the system"; without totals the owner counts them himself from the list.
 
-**Independent Test**: `viberdb attachments --summary --by chat` и `viberdb attachments ЧАТ --summary --by type`; сверить суммы с подсчётом по списку `attachments --format json` того же выбора.
+**Independent Test**: `viberdb attachments --summary --by chat` and `viberdb attachments CHAT --summary --by type`; compare the sums with a count over the list `attachments --format json` of the same selection.
 
 **Acceptance Scenarios**:
 
-1. **Given** `--summary`, **When** владелец запускает `attachments` с любыми фильтрами, **Then** viberdb выводит по строке на группу: число вложений (`files`), их размер по данным Viber (`bytes`), число и размер найденных на диске, число только миниатюр и число не скачанных, и строку итога.
-2. **Given** `--by chat`, `--by type`, `--by from` или `--by month`, **When** владелец запускает `--summary`, **Then** группы - чаты, типы, отправители или месяцы; без `--by` - типы.
-3. **Given** один и тот же файл на диске у нескольких сообщений (пересылки), **When** владелец смотрит итог, **Then** размер по данным Viber считает каждое сообщение, а размер на диске - каждый файл один раз.
+1. **Given** `--summary`, **When** the owner runs `attachments` with any filters, **Then** viberdb shows one line per group: the number of attachments (`files`), their size by Viber data (`bytes`), the number and size of the ones found on disk, the number of thumbnails only and the number of not downloaded ones, and a total line.
+2. **Given** `--by chat`, `--by type`, `--by from` or `--by month`, **When** the owner runs `--summary`, **Then** the groups are chats, types, senders or months; without `--by` - types.
+3. **Given** the same file on disk for several messages (forwards), **When** the owner looks at the total, **Then** the size by Viber data counts each message, and the size on disk counts each file once.
 
 ---
 
-### User Story 3 - Ссылки из переписки (Priority: P3)
+### User Story 3 - Links from the conversation (Priority: P3)
 
-Владелец или агент находит ссылки, которые присылали в одном чате или во всех чатах: по отправителю, дате и сайту.
+The owner or an agent finds links that were sent in one chat or in all chats: by sender, date and site.
 
-**Why this priority**: Ссылки - частая причина искать в истории ("ссылку на объявление скидывали в июле"); сейчас они находятся только поиском по тексту вперемешку с сообщениями.
+**Why this priority**: Links are a common reason to search the history ("someone sent the link to the ad in July"); now they are found only by a text search, mixed with messages.
 
-**Independent Test**: `viberdb links ЧАТ --since 2026-07-01 --until 2026-08-01` и `viberdb links --domain example.com`; сверить с сообщениями типа `link` в `messages ЧАТ --format json`.
+**Independent Test**: `viberdb links CHAT --since 2026-07-01 --until 2026-08-01` and `viberdb links --domain example.com`; compare with messages of type `link` in `messages CHAT --format json`.
 
 **Acceptance Scenarios**:
 
-1. **Given** чат с сообщениями-ссылками, **When** владелец запускает `links ЧАТ`, **Then** viberdb выводит по записи на ссылку: время, чат, отправитель, адрес (`url`), заголовок из предпросмотра (`title`, если есть), сайт (`domain`) и токен сообщения.
-2. **Given** `--domain САЙТ`, **When** владелец запускает `links`, **Then** в выводе только ссылки на этот сайт и его поддомены.
-3. **Given** `--summary`, **When** владелец запускает `links`, **Then** viberdb выводит число ссылок по сайтам (`--by domain` по умолчанию), по убыванию.
-4. **Given** текстовое сообщение, в котором есть адрес, но Viber не сделал из него сообщение-ссылку, **When** владелец запускает `links`, **Then** адрес попадает в вывод, если он начинается с `http://` или `https://`; строки без схемы (например, `example.org`) не учитываются.
+1. **Given** a chat with link messages, **When** the owner runs `links CHAT`, **Then** viberdb shows one record per link: time, chat, sender, address (`url`), title from the preview (`title`, if any), site (`domain`) and message token.
+2. **Given** `--domain SITE`, **When** the owner runs `links`, **Then** the output has only links to this site and its subdomains.
+3. **Given** `--summary`, **When** the owner runs `links`, **Then** viberdb shows the number of links by sites (`--by domain` by default), in descending order.
+4. **Given** a text message that has an address, but Viber did not make a link message from it, **When** the owner runs `links`, **Then** the address gets into the output if it starts with `http://` or `https://`; strings without a scheme (for example, `example.org`) are not counted.
 
 ---
 
 ### Edge Cases
 
-- Вложение исходящего сообщения: путь - где файл лежал у владельца при отправке; если его там уже нет, ищется так же, как входящее.
-- Голосовое сообщение: тип `voice`; Viber Desktop не хранит файлы голосовых на диске, поэтому состояние обычно `missing` ("не скачано"); размер - из данных Viber, если он есть.
-- Сообщение, удалённое для всех: в живом профиле Viber стирает данные файла - в сводку не попадает; в истории копии (`--backup`) сообщение с пометкой "удалено в Viber" сохраняет файл (002, FR-022) - выводится с полями `deleted_in_viber` и `deleted_for`, `--deleted` оставляет только такие (005, FR-023).
-- `--backup DIR`: файлы ищутся только в копии, путь указывает внутрь копии; файла нет в копии - `missing`; `--copy-to` копирует из копии.
-- Вложение без размера в данных Viber: размер по данным Viber пустой и в итоге не учитывается; итог сообщает, у скольких вложений размер неизвестен.
-- Найдена только миниатюра: состояние `thumbnail`, размер на диске - размер миниатюры, в итогах считается отдельно от найденных файлов.
-- Найденный по MD5 файл с другим именем: состояние `file`, путь - найденный файл.
-- Имена файлов и адреса ссылок от отправителей - данные: в текстовом выводе управляющие символы заменяются, ссылки не открываются и не проверяются по сети.
-- Адрес ссылки с пробелами, переводами строк или нестандартной схемой (не http/https): выводится как есть в JSON Lines, в тексте - экранированным.
-- `--copy-to` без чата: копии раскладываются по подкаталогам чатов по id чата; повторный запуск не копирует уже скопированное (тот же размер и MD5, FR-012).
-- `--plain ФАЙЛ`: список и итоги по данным Viber работают, состояние всех вложений - `no_profile` ("нет профиля"); поиск и копирование файлов невозможны, предупреждение в stderr.
-- Фильтр не дал записей: пустой вывод, код выхода 0.
-- Viber пишет в базу во время работы: сводка отражает одно согласованное состояние истории (спецификация 001).
+- An attachment of an outgoing message: the path is where the file was on the owner's machine when it was sent; if it is no longer there, it is searched for in the same way as an incoming one.
+- A voice message: type `voice`; Viber Desktop does not store voice message files on disk, so the status is usually `missing` ("not downloaded"); the size is from Viber data, if it is there.
+- A message deleted for everyone: in a live profile Viber erases the file data - it does not get into the summary; in the backup history (`--backup`) a message with the mark "deleted in Viber" keeps the file (002, FR-022) - it is shown with the fields `deleted_in_viber` and `deleted_for`, and `--deleted` keeps only such messages (005, FR-023).
+- `--backup DIR`: files are searched for only in the backup, the path points inside the backup; a file not in the backup is `missing`; `--copy-to` copies from the backup.
+- An attachment without a size in Viber data: the size by Viber data is empty and is not counted in the total; the total reports how many attachments have an unknown size.
+- Only a thumbnail is found: status `thumbnail`, the size on disk is the thumbnail size, in the totals it is counted separately from found files.
+- A file found by MD5 with a different name: status `file`, the path is the found file.
+- File names and link addresses from senders are data: in the text output control characters are replaced, links are not opened and not checked over the network.
+- A link address with spaces, line breaks or a non-standard scheme (not http/https): shown as is in JSON Lines, escaped in text.
+- `--copy-to` without a chat: the copies are put into subdirectories of chats by chat id; a repeated run does not copy what is already copied (the same size and MD5, FR-012).
+- `--plain FILE`: the list and the totals by Viber data work, the status of all attachments is `no_profile` ("no profile"); searching and copying files is not possible, a warning goes to stderr.
+- A filter gave no records: empty output, exit code 0.
+- Viber writes to the database during the run: the summary shows one consistent state of the history (specification 001).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `attachments` MUST работать как с одним чатом, так и без чата (все чаты аккаунта); с одним чатом - по времени, без чата - новые сверху.
-- **FR-002**: `attachments` MUST фильтровать вложения по типу (`photo`, `video`, `voice`, `file`, несколько через запятую), отправителю (`--from КОНТАКТ|me`, как в 005), промежутку времени (`--since`, `--until`) и состоянию (`--missing` - только `missing`; `--found` - только найденные, `file` и `thumbnail`), а также `--deleted` (005, FR-023); фильтры действуют вместе. С `--backup` файлы ищутся только в копии (002, FR-003).
-- **FR-003**: Запись вложения MUST содержать поля `time`, `sender`, `type`, `file_name`, `status`, `path` (путь найденного файла или миниатюры, пусто, если не найден), `copied_to` (путь копии `--copy-to`, пусто без копии), `token` и новые: `chat_id`, `chat`, `file_size` (размер по данным Viber, null, если не записан), `disk_size` (размер найденного файла или миниатюры, null, если не найден), `forwarded` (005 FR-020), а у сообщения с пометкой "удалено в Viber" - `deleted_in_viber` и `deleted_for` (005 FR-023). Поле состояния `status` MUST принимать значения `file`, `thumbnail`, `missing` и новое `no_profile` (профиля нет, например с `--plain`: файлы не ищутся).
-- **FR-004**: Поиск файла на диске MUST идти по порядку: файл по пути, сохранённому Viber; файл с тем же именем в папках загрузок (`--downloads`, `<профиль>/ViberDownloads`, `Documents/ViberDownloads` рядом с профилем, для профиля в домашнем каталоге - также `~/Documents/ViberDownloads` и папка документов XDG); файл с тем же MD5 среди файлов папок загрузок того же размера (если размер неизвестен - среди всех); миниатюра по сохранённому пути или в каталоге `Thumbnails` аккаунта.
-- **FR-005**: `--summary` MUST выводить вместо списка итоги по группам (`--by chat|type|from|month`, по умолчанию `type`): `files` (число вложений), `bytes` (размер по данным Viber), `unsized` (вложений без размера), `found` и `disk_bytes` (число и размер найденных файлов), `thumbnails` (только миниатюры), `missing` (не найдены), `no_profile`, `first`, `last` (общие имена сводок, 005 FR-012), и строку итога.
-- **FR-006**: В итогах размер на диске MUST учитывать каждый файл на диске один раз, даже если на него ссылаются несколько сообщений.
-- **FR-007**: `links` MUST выводить ссылки одного чата или всех чатов с фильтрами по отправителю (`--from`), промежутку времени, сайту (`--domain`, с поддоменами) и `--deleted` (только удалённые в Viber, 005 FR-023); запись содержит `time`, `chat_id`, `chat`, `sender`, `url`, `title` (заголовок предпросмотра или null), `domain` (сайт), `token`, `forwarded` (005 FR-020), а у сообщения с пометкой "удалено в Viber" - также `deleted_in_viber` и `deleted_for` (005 FR-023).
-- **FR-008**: `links --summary` MUST выводить по строке на значение `--by domain|chat|from|month` (по умолчанию `domain`): `links` (число ссылок), `first`, `last`; строки - по убыванию `links`.
-- **FR-009**: `links` MUST брать ссылки из сообщений-ссылок и из адресов `http://` и `https://` в тексте и подписях остальных сообщений.
-- **FR-010**: viberdb MUST NOT обращаться к сети по ссылкам из переписки: не открывать, не проверять и не загружать предпросмотры.
-- **FR-011**: Все новые выводы MUST быть в форматах text, TSV и JSON Lines; данные - в stdout, итоги поиска и предупреждения - в stderr.
-- **FR-012**: `--copy-to` MUST работать с фильтрами и без чата; копии - только внутри указанного каталога, с правами только для владельца, с именем `ГГГГ-ММ/ГГГГ-ММ-ДД_ЧЧММСС_<отправитель>[_thumb].<расширение>` (без чата - внутри подкаталога по id чата): отправитель - первые 30 знаков имени, где всё, кроме букв и цифр, заменено на `_`; `_thumb` - у миниатюры; расширение (безопасное) - расширение найденного файла, а если его нет - имени файла из данных Viber, если это от 1 до 10 латинских букв и цифр, иначе копия без расширения; каталог внутри профиля Viber MUST отклоняться. Существующие файлы MUST NOT заменяться: уже скопированный файл (тот же размер и MD5) пропускается, при совпадении имени с другим файлом копия получает суффикс `_N` (общее правило `--force` соблюдено без параметра).
-- **FR-013**: Файлы в папках загрузок Viber, на которые не ссылается ни одно сообщение, MUST выводиться только с параметром `--orphans`; по умолчанию сводка описывает историю.
+- **FR-001**: `attachments` MUST work both with one chat and without a chat (all chats of the account); with one chat - by time, without a chat - newest at the top.
+- **FR-002**: `attachments` MUST filter attachments by type (`photo`, `video`, `voice`, `file`, several separated by commas), sender (`--from CONTACT|me`, as in 005), time range (`--since`, `--until`) and status (`--missing` - only `missing`; `--found` - only found ones, `file` and `thumbnail`), and also `--deleted` (005, FR-023); the filters act together. With `--backup` files are searched for only in the backup (002, FR-003).
+- **FR-003**: An attachment record MUST contain the fields `time`, `sender`, `type`, `file_name`, `status`, `path` (the path of the found file or thumbnail, empty if not found), `copied_to` (the path of the `--copy-to` copy, empty without a copy), `token` and new ones: `chat_id`, `chat`, `file_size` (the size by Viber data, null if not recorded), `disk_size` (the size of the found file or thumbnail, null if not found), `forwarded` (005 FR-020), and for a message with the mark "deleted in Viber" - `deleted_in_viber` and `deleted_for` (005 FR-023). The status field `status` MUST take the values `file`, `thumbnail`, `missing` and the new `no_profile` (there is no profile, for example with `--plain`: files are not searched for).
+- **FR-004**: The search for a file on disk MUST go in this order: the file at the path saved by Viber; a file with the same name in the download folders (`--downloads`, `<profile>/ViberDownloads`, `Documents/ViberDownloads` next to the profile, for a profile in the home directory - also `~/Documents/ViberDownloads` and the XDG documents folder); a file with the same MD5 among the files of the download folders of the same size (if the size is unknown - among all of them); a thumbnail at the saved path or in the `Thumbnails` directory of the account.
+- **FR-005**: `--summary` MUST show, instead of the list, totals by groups (`--by chat|type|from|month`, default `type`): `files` (number of attachments), `bytes` (size by Viber data), `unsized` (attachments without a size), `found` and `disk_bytes` (number and size of found files), `thumbnails` (thumbnails only), `missing` (not found), `no_profile`, `first`, `last` (the common names in summaries, 005 FR-012), and a total line.
+- **FR-006**: In the totals the size on disk MUST count each file on disk once, even if several messages refer to it.
+- **FR-007**: `links` MUST show the links of one chat or of all chats with filters by sender (`--from`), time range, site (`--domain`, with subdomains) and `--deleted` (only deleted in Viber, 005 FR-023); a record contains `time`, `chat_id`, `chat`, `sender`, `url`, `title` (the preview title or null), `domain` (site), `token`, `forwarded` (005 FR-020), and for a message with the mark "deleted in Viber" - also `deleted_in_viber` and `deleted_for` (005 FR-023).
+- **FR-008**: `links --summary` MUST show one line per value of `--by domain|chat|from|month` (default `domain`): `links` (number of links), `first`, `last`; the lines are in descending order of `links`.
+- **FR-009**: `links` MUST take links from link messages and from `http://` and `https://` addresses in the text and captions of other messages.
+- **FR-010**: viberdb MUST NOT access the network for links from the conversation: it does not open, check or load previews.
+- **FR-011**: All new outputs MUST be in the text, TSV and JSON Lines formats; data goes to stdout, search totals and warnings go to stderr.
+- **FR-012**: `--copy-to` MUST work with filters and without a chat; copies go only inside the given directory, with permissions for the owner only, with the name `YYYY-MM/YYYY-MM-DD_HHMMSS_<sender>[_thumb].<extension>` (without a chat - inside a subdirectory by chat id): the sender is the first 30 characters of the name, where everything except letters and digits is replaced with `_`; `_thumb` - for a thumbnail; the (safe) extension is the extension of the found file, and if it has none - of the file name from Viber data, if it is 1 to 10 Latin letters and digits, otherwise the copy has no extension; a directory inside the Viber profile MUST be rejected. Existing files MUST NOT be replaced: a file that is already copied (the same size and MD5) is skipped, and if the name matches another file, the copy gets the suffix `_N` (the common `--force` rule is met without the option).
+- **FR-013**: Files in the Viber download folders that no message refers to MUST be shown only with the `--orphans` option; by default the summary describes the history.
 
 ### Key Entities
 
-- **Вложение**: файл сообщения: чат, время, отправитель, тип, имя, размер (`file_size`) и MD5 по данным Viber; состояние (`status`: `file`, `thumbnail`, `missing`, `no_profile`), путь и размер на диске (`disk_size`).
-- **Ссылка**: адрес из сообщения (`url`): чат, время, отправитель, сайт (`domain`), заголовок предпросмотра (`title`), токен сообщения.
-- **Группа сводки**: чат, тип, отправитель или месяц с числами и размерами вложений по состояниям.
-- **Выбор**: чат или все чаты, тип, отправитель (`--from`), промежуток, состояние (`--missing`, `--found`), сайт.
+- **Attachment**: a file of a message: chat, time, sender, type, name, size (`file_size`) and MD5 by Viber data; status (`status`: `file`, `thumbnail`, `missing`, `no_profile`), path and size on disk (`disk_size`).
+- **Link**: an address from a message (`url`): chat, time, sender, site (`domain`), preview title (`title`), message token.
+- **Summary group**: a chat, type, sender or month with the numbers and sizes of attachments by status.
+- **Selection**: a chat or all chats, type, sender (`--from`), range, status (`--missing`, `--found`), site.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Для любого чата `attachments ЧАТ` с фильтрами выводит ровно те вложения, что получаются отбором записей `messages ЧАТ --format json` по тем же условиям.
-- **SC-002**: Суммы `--summary` совпадают с подсчётом по списку `attachments --format json` того же выбора: число, размер по данным Viber, размер на диске.
-- **SC-003**: `attachments --summary --by chat` по всем чатам профиля с 20 000 вложений завершается за 10 с на рабочем компьютере владельца при актуальном кэше.
-- **SC-004**: Ни одна команда этой функции не делает сетевых запросов (проверяется запуском без сети с тем же результатом).
-- **SC-005**: Агент по `llms.txt` без других подсказок находит "все PDF от отправителя X за прошлый месяц" и "сколько места занимают видео" одной командой каждое.
+- **SC-001**: For any chat, `attachments CHAT` with filters shows exactly the attachments that are obtained by selecting the records of `messages CHAT --format json` by the same conditions.
+- **SC-002**: The `--summary` sums match a count over the list `attachments --format json` of the same selection: number, size by Viber data, size on disk.
+- **SC-003**: `attachments --summary --by chat` over all chats of a profile with 20 000 attachments finishes in 10 s on the owner's work machine with an up-to-date cache.
+- **SC-004**: No command of this feature makes network requests (checked by a run without network with the same result).
+- **SC-005**: An agent, using `llms.txt` without other hints, finds "all PDFs from sender X for last month" and "how much space videos take" with one command each.
 
 ## Assumptions
 
-- Вложения - сообщения типов `photo`, `video`, `voice` и `file`; стикеры, геопозиции и контакты вложениями не считаются.
-- Фильтры и итоги добавляются к существующей команде `attachments`, ссылки - новая команда `links`; имена параметров и полей - по общему соглашению (Clarifications).
-- Аргумент `ЧАТ` у `attachments` становится необязательным; разбор чата (id, имя, часть имени, телефон) и времени - как у `messages`.
-- Размер "по данным Viber" - размер, записанный Viber в данных сообщения; размер "на диске" - размер найденного файла.
-- Viber Desktop не хранит файлы голосовых сообщений на диске (проверено на живых профилях 2026-12-23: на Linux, 27.x и 29.7, не найдено ни одного файла из 52 голосовых ни в профиле, ни в папках загрузок; в профиле Windows 29.9.2 голосовых и аудиофайлов нет). У голосового в базе есть только идентификатор загрузки (`Messages.PttID` в 27.x, `Events.Body` в 29.x; не номер файла), длительность в миллисекундах и иногда размер в `Info`; поэтому голосовое обычно выводится как `missing`.
-- Сайт ссылки - имя хоста из адреса без `www.`; адреса не переходят по перенаправлениям (сеть не используется).
-- Скачать недостающие файлы viberdb не может (принцип I и сеть только для обновления программы): для этого нужно открыть сообщение в Viber.
-- Источник данных - расшифрованная копия из кэша (спецификация 001).
+- Attachments are messages of types `photo`, `video`, `voice` and `file`; stickers, locations and contacts are not counted as attachments.
+- Filters and totals are added to the existing `attachments` command, links are a new `links` command; the names of options and fields follow the common convention (Clarifications).
+- The `CHAT` argument of `attachments` becomes optional; the parsing of the chat (id, name, part of a name, phone) and of time is as in `messages`.
+- The size "by Viber data" is the size that Viber recorded in the message data; the size "on disk" is the size of the found file.
+- Viber Desktop does not store voice message files on disk (checked on live profiles 2026-12-23: on Linux, 27.x and 29.7, not a single file of 52 voice messages was found either in the profile or in the download folders; the Windows 29.9.2 profile has no voice messages and no audio files). A voice message in the database has only a download id (`Messages.PttID` in 27.x, `Events.Body` in 29.x; not a file number), the duration in milliseconds and sometimes the size in `Info`; so a voice message is usually shown as `missing`.
+- The site of a link is the host name from the address without `www.`; addresses do not follow redirects (the network is not used).
+- viberdb cannot download missing files (principle I and the network only for program updates): to do this, one has to open the message in Viber.
+- The data source is the decrypted copy from the cache (specification 001).
