@@ -1,0 +1,24 @@
+print what Viber recorded after a cursor, then the new cursor (for agents that look from time to time)
+
+Usage: viberdb events [OPTIONS]
+
+Options:
+      --after <CURSOR>      a cursor of an earlier `events` or `watch`; without it only the current cursor is printed
+      --chat <CHAT>         only this chat; repeat for several
+      --reactions           include reactions (likes)
+      --limit <N>           at most N events; the cursor then points after the last one printed
+      --wait <SECONDS>      when nothing came after the cursor, wait up to SECONDS (0-120) for the first event [default: 0]
+      --interval <SECONDS>  seconds between two looks at viber.db while waiting, 0.2-60 [default: 2]
+  -h, --help                Print help
+
+where the data is:
+      --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)
+      --account <PHONE>       account (phone number directory) if the profile has several; with --plain: the owner's phone
+      --machine-id <ID|FILE>  machine id of the machine the profile comes from (default: <profile>/machine-id, then this machine's: /etc/machine-id, on macOS IOPlatformUUID)
+      --user <NAME>           OS user of the profile owner (older key scheme)
+      --key <HEX>             raw hexkey (hex digits), tried before the key schemes
+      --downloads <DIR>       folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
+      --plain <FILE>          use an already decrypted copy, no profile needed
+      --backup <DIR>          read a backup copy made by `viberdb backup DIR`, no profile needed
+      --refresh               build the cache of the account anew instead of syncing it page by page
+      --format <FORMAT>       output format (json = JSON Lines) [default: text] [possible values: text, tsv, json]

@@ -271,6 +271,35 @@ fn plain_copy_of_each_schema() {
     }
 }
 
+/// The help of the program and of each command: the names, options and texts of clap.
+#[test]
+fn help_of_each_command() {
+    let d = tempfile::tempdir().unwrap();
+    let mut g = Golden::new("help", d.path());
+    g.check("viberdb.text", &output(&mut viberdb(d.path(), &["--help"])));
+    g.check("none.text", &output(&mut viberdb(d.path(), &[])));
+    for cmd in [
+        "info",
+        "decrypt",
+        "chats",
+        "contacts",
+        "messages",
+        "search",
+        "attachments",
+        "sql",
+        "watch",
+        "events",
+        "backup",
+        "docs",
+        "install",
+        "upgrade",
+        "uninstall",
+    ] {
+        g.check(&format!("{cmd}.text"), &output(&mut viberdb(d.path(), &[cmd, "--help"])));
+    }
+    g.finish();
+}
+
 #[cfg(target_os = "linux")]
 const PHONE: &str = "375000000001";
 #[cfg(target_os = "linux")]

@@ -1,0 +1,37 @@
+Read-only access to the local history of Viber Desktop on Linux, macOS and Windows.
+
+Usage: viberdb [OPTIONS] [COMMAND]
+
+Commands:
+  info         profile, accounts, key scheme, counts
+  decrypt      sync the decrypted copy in the cache and print its path, or write it into a file
+  chats        list chats, newest first
+  contacts     list contacts
+  messages     messages of one chat
+  search       find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
+  attachments  files of a chat: where they are, copy them out
+  sql          run SQL on the decrypted copy (read-only)
+  watch        follow a running Viber: print new messages, edits, reactions and deletions until stopped
+  events       print what Viber recorded after a cursor, then the new cursor (for agents that look from time to time)
+  backup       make or update the backup copy of the history in DIR (for cron), or check it
+  docs         print the documentation for agents (llms.txt) from the binary
+  install      copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
+  upgrade      replace this binary with the newest release (sha256-checked)
+  uninstall    remove the installed command, its files and the cache with the decrypted copies
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --version  show program's version number and exit
+  -h, --help     Print help
+
+where the data is:
+      --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)
+      --account <PHONE>       account (phone number directory) if the profile has several; with --plain: the owner's phone
+      --machine-id <ID|FILE>  machine id of the machine the profile comes from (default: <profile>/machine-id, then this machine's: /etc/machine-id, on macOS IOPlatformUUID)
+      --user <NAME>           OS user of the profile owner (older key scheme)
+      --key <HEX>             raw hexkey (hex digits), tried before the key schemes
+      --downloads <DIR>       folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
+      --plain <FILE>          use an already decrypted copy, no profile needed
+      --backup <DIR>          read a backup copy made by `viberdb backup DIR`, no profile needed
+      --refresh               build the cache of the account anew instead of syncing it page by page
+      --format <FORMAT>       output format (json = JSON Lines) [default: text] [possible values: text, tsv, json]
