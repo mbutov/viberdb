@@ -271,12 +271,16 @@ fn plain_copy_of_each_schema() {
     }
 }
 
+#[cfg(target_os = "linux")]
 const PHONE: &str = "375000000001";
+#[cfg(target_os = "linux")]
 const MACHINE_ID: &str = "0123456789abcdef0123456789abcdef";
+#[cfg(target_os = "linux")]
 const TIMESTAMP: &str = "1700000000";
 
 /// A profile with config.db, the encrypted history of `schema`, the machine id of its machine, a downloaded
 /// photo, the report under another name (found by md5) and the thumbnail of the clip.
+#[cfg(target_os = "linux")]
 fn profile(dir: &Path, schema: Schema) -> PathBuf {
     let profile = dir.join("ViberPC");
     let account = profile.join(PHONE);
