@@ -28,6 +28,9 @@ pub struct Params {
     /// list only attachments not found on disk
     #[arg(long)]
     pub missing: bool,
+    /// only messages deleted in Viber (marked in a backup copy, whose files it keeps)
+    #[arg(long)]
+    pub deleted: bool,
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
@@ -56,6 +59,7 @@ fn list(data: &Data, att: &Attachments, chat: &Chat, p: &Params, sink: &mut dyn 
         chat_ids: Some(&[chat.id]),
         since: time_arg(p.since.as_deref())?,
         until: time_arg(p.until.as_deref())?,
+        deleted: p.deleted,
         ..Default::default()
     };
     data.messages(&q, |m| {
@@ -193,7 +197,7 @@ mod tests {
     use serde_json::json;
 
     fn params(copy_to: &Path, missing: bool) -> Params {
-        Params { chat: "10".into(), since: None, until: None, copy_to: Some(show(copy_to)), missing }
+        Params { chat: "10".into(), since: None, until: None, copy_to: Some(show(copy_to)), missing, deleted: false }
     }
 
     #[test]

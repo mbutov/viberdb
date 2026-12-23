@@ -47,20 +47,20 @@ records say what matched.
 **Independent Test**: golden cases with each filter alone and together on schemas 69, 83, 85 (the same
 records, FR-017).
 
-- [ ] T008 [US1] `src/viber/codes.rs`, `src/viber/sql.rs`: type names -> codes, the condition on the
+- [x] T008 [US1] `src/viber/codes.rs`, `src/viber/sql.rs`: type names -> codes, the condition on the
   normalized `mtype`; the list of names for the error
-- [ ] T009 [US1] `src/history/search.rs`: `Matcher::Substring` with folding, the field order of FR-022,
+- [x] T009 [US1] `src/history/search.rs`: `Matcher::Substring` with folding, the field order of FR-022,
   `vdb_match` registered per query; `Query` with `matcher`, `from`, `types`, `deleted`, an empty chat
   list finding nothing (`src/history/message.rs`); counting past the limit
-- [ ] T010 [US1] `src/history/contacts.rs`: `resolve_contact` (`me`, id, exact name, phone, unique part;
+- [x] T010 [US1] `src/history/contacts.rs`: `resolve_contact` (`me`, id, exact name, phone, unique part;
   ambiguous - the list)
-- [ ] T011 [US1] `src/cmd/search.rs`: optional TEXT, `--from`, `--type`, `--kind`, `--deleted`; no
+- [x] T011 [US1] `src/cmd/search.rs`: optional TEXT, `--from`, `--type`, `--kind`, `--deleted`; no
   text and no filter - exit code 1; the fields `hit`, `block`, `match`
-- [ ] T012 [P] [US1] `--deleted` in `src/cmd/messages.rs` and `src/cmd/attachments.rs`
-- [ ] T013 [US1] golden cases: `search-from`, `search-type`, `search-kind`, `search-filters` (no text),
+- [x] T012 [P] [US1] `--deleted` in `src/cmd/messages.rs` and `src/cmd/attachments.rs`
+- [x] T013 [US1] golden cases: `search-from`, `search-type`, `search-kind`, `search-filters` (no text),
   `search-deleted`, `messages-deleted`, errors (`errors-search-none`, `errors-type`, `errors-from`);
   `copy-search-deleted` on a backup copy
-- [ ] T014 [US1] docs and `changes.md`
+- [x] T014 [US1] docs and `changes.md`
 
 ## Phase 4: User Story 3 and User Story 6 - Whole words, regular expressions, word forms, typos (P2, P3)
 
@@ -89,7 +89,7 @@ records, FR-017).
   overlap, touch, the edges of a chat
 - [ ] T020 [US4] `src/cmd/search.rs`: the context options, `hit` false for context, `block`, the text
   with `--` and `* `
-- [ ] T021 [US5] `--summary`, `--by chat`, `--oldest`, the note `N matches, M shown (--limit)`
+- [ ] T021 [US5] `--summary`, `--by chat`, `--oldest` (the note `N matches, M shown (--limit)` came with T011)
 - [ ] T022 [US4] [US5] `tests/support/history.rs`: a chat of 20 messages; golden `search-context`,
   `search-context-join`, `search-summary`, `search-oldest`, `search-limit`
 - [ ] T023 [US4] [US5] docs and `changes.md`

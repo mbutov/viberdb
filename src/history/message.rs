@@ -8,12 +8,13 @@ use serde_json::{Map, Value};
 
 use super::Data;
 use super::record::{Deletion, Message};
+use super::search::Matcher;
 use super::time::ts_local;
 use crate::base::error::Result;
 use crate::base::hash::hex;
 use crate::base::json::{plain, truthy};
 use crate::base::sqlite;
-use crate::viber::codes::{EVENT_REACTION, message_type};
+use crate::viber::codes::{EVENT_REACTION, TypeSet, message_type};
 use crate::viber::sql::{self, NOT_A_SHOWN_EDIT};
 
 /// fileInfo.FileHash (base64 of md5) as hex; "" when it is absent or malformed.
@@ -24,28 +25,63 @@ pub fn md5_hex(file_hash: Option<&Value>) -> String {
     }
 }
 
+/// Who wrote the messages a query takes (`search --from`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Author {
+    /// the owner: outgoing messages
+    Me,
+    /// incoming messages of these contacts (one person may have several, by one phone)
+    Contacts(Vec<i64>),
+}
+
 #[derive(Default)]
 pub struct Query<'a> {
+    /// these chats only; an empty list finds nothing
     pub chat_ids: Option<&'a [i64]>,
     pub since: Option<i64>,
     pub until: Option<i64>,
-    pub text: Option<&'a str>,
+    /// the pattern of a search: only the messages that match it
+    pub matcher: Option<&'a Matcher>,
     pub limit: Option<i64>,
     pub reactions: bool,
     pub newest_first: bool,
-    /// search the whole JSON metadata, not only the INFO_TEXT fields
-    pub meta: bool,
+    pub from: Option<&'a Author>,
+    /// these codes only (`search --type`)
+    pub types: Option<&'a TypeSet>,
+    /// only messages deleted in Viber (type `deleted`, or marked in a backup copy)
+    pub deleted: bool,
+}
+
+/// A message a search found and where it matched (`text`, `file_name`, ...; None without a pattern).
+pub struct Hit {
+    pub message: Message,
+    pub field: Option<&'static str>,
 }
 
 impl Data {
     // --- messages -----------------------------------------------------------------------
     /// Calls `each` for every message matching the query, in time order (or newest first).
     pub fn messages(&self, q: &Query<'_>, mut each: impl FnMut(Message) -> Result<()>) -> Result<()> {
+        self.scan(q, true, |h| each(h.message)).map(|_| ())
+    }
+
+    /// Calls `each` for the messages of the query up to its limit and counts all of them (`search`: the
+    /// number of matches beyond --limit, FR-014).
+    pub fn search(&self, q: &Query<'_>, each: impl FnMut(Hit) -> Result<()>) -> Result<usize> {
+        self.scan(q, false, each)
+    }
+
+    /// The conditions of a query on the normalized subquery `e`, with their arguments.
+    fn conditions(&self, q: &Query<'_>) -> (Vec<String>, Vec<rusqlite::types::Value>) {
         let mut wheres: Vec<String> = Vec::new();
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
-        if let Some(ids) = q.chat_ids.filter(|ids| !ids.is_empty()) {
-            wheres.push(format!("e.ChatID in ({})", vec!["?"; ids.len()].join(",")));
-            args.extend(ids.iter().map(|&i| i.into()));
+        match q.chat_ids {
+            Some([]) => wheres.push("0".into()),
+            Some(ids) => {
+                wheres.push(format!("e.ChatID in ({})", vec!["?"; ids.len()].join(",")));
+                args.extend(ids.iter().map(|&i| i.into()));
+            }
+            None => {}
         }
         if let Some(since) = q.since.filter(|&t| t != 0) {
             wheres.push("e.TimeStamp >= ?".into());
@@ -55,31 +91,58 @@ impl Data {
             wheres.push("e.TimeStamp < ?".into());
             args.push(until.into());
         }
-        if let Some(text) = q.text.filter(|t| !t.is_empty()) {
-            let info = if q.meta { "vdb_contains" } else { "vdb_info_contains" };
-            wheres.push(format!("(vdb_contains(e.Body, ?) or {info}(e.Info, ?))"));
-            let needle = text.to_lowercase();
-            args.push(needle.clone().into());
-            args.push(needle.into());
+        match q.from {
+            Some(Author::Me) => wheres.push("e.Direction = 1".into()),
+            Some(Author::Contacts(ids)) => {
+                let list: Vec<String> = ids.iter().map(i64::to_string).collect();
+                wheres.push(format!("e.Direction = 0 and e.ContactID in ({})", list.join(",")));
+            }
+            None => {}
+        }
+        if let Some(t) = q.types {
+            wheres.push(sql::type_condition(t));
+        }
+        if q.deleted {
+            wheres.push(sql::deleted_condition(!self.deleted.is_empty()));
         }
         // an edit is an event of its own (Info.edit.token names the original, which already shows the new
         // text): left out when the original is there
         wheres.push(NOT_A_SHOWN_EDIT.to_string());
+        (wheres, args)
+    }
+
+    /// The rows of a query: with `sql_limit` the limit cuts the query, else every row is looked at and
+    /// counted, and only the first `limit` become messages.
+    fn scan(&self, q: &Query<'_>, sql_limit: bool, mut each: impl FnMut(Hit) -> Result<()>) -> Result<usize> {
+        let (wheres, args) = self.conditions(q);
         let mut sql = format!(
             // EventID breaks ties of the same time, so that --last N cuts where the full output does
             "select * from {} e where {} order by e.TimeStamp {dir}, e.EventID {dir}",
             sql::messages(self.layout, q.reactions.then_some(self.self_id)),
-            if wheres.is_empty() { "1".to_string() } else { wheres.join(" and ") },
+            wheres.join(" and "),
             dir = if q.newest_first { "desc" } else { "asc" }
         );
-        if let Some(limit) = q.limit.filter(|&l| l != 0) {
-            sql += &format!(" limit {limit}");
+        let limit = q.limit.filter(|&l| l > 0).and_then(|l| usize::try_from(l).ok());
+        if let (Some(l), true) = (limit, sql_limit) {
+            sql += &format!(" limit {l}");
         }
         let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
         let edited = self.edited()?;
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query(rusqlite::params_from_iter(args))?;
+        let mut n = 0;
         while let Some(r) = rows.next()? {
+            let field = match q.matcher {
+                Some(m) => match m.field(&sqlite::text(r.get_ref(8)?), &sqlite::text(r.get_ref(9)?)) {
+                    Some(f) => Some(f),
+                    None => continue,
+                },
+                None => None,
+            };
+            n += 1;
+            if limit.is_some_and(|l| n > l) {
+                continue;
+            }
             let cols: Vec<Value> =
                 (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             let mut m = self.message(&cols, &names);
@@ -89,9 +152,9 @@ impl Data {
             {
                 m.deleted = Some(Deletion { noticed: ts_local(&Value::from(*noticed)), scope: scope.clone() });
             }
-            each(m)?;
+            each(Hit { message: m, field })?;
         }
-        Ok(())
+        Ok(n)
     }
 
     /// Tokens of the messages that were edited.

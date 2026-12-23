@@ -40,15 +40,20 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
 * `contacts [--grep T]` - contact ids, phones, names; `--grep` also the name in
   Viber. Names ignore case, "ё"/"е" and the isolation marks; a phone matches in
   any form by its last 9 digits; rows get `match`.
-* `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]`
-  - one chat in time order; `--files` adds `local_path` of attachments.
-* `search TEXT [--chat CHAT] [--since T] [--limit N] [--meta]` -
-  case-insensitive substring search, newest first, in the message text, file
-  names, link previews (text, title, URL), shared contacts (name, phone),
-  pins and invitations; not in the quoted text of replies.
-  `--meta` searches the whole JSON metadata (keys and technical values too).
-* `attachments CHAT [--copy-to DIR] [--missing]` - where the files of a chat
-  are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
+* `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]
+  [--deleted]` - one chat in time order; `--files` adds `local_path` of
+  attachments; `--deleted` only messages deleted in Viber (type `deleted`, or
+  marked in a backup copy).
+* `search [TEXT] [--chat CHAT] [--kind group|direct] [--from CONTACT|me]
+  [--type T[,T]] [--deleted] [--since T] [--until T] [--limit N] [--meta]` -
+  case-insensitive substring search ("ё" = "е"), newest first, in the message
+  text, file names, link previews (text, title, URL), shared contacts (name,
+  phone), pins and invitations; not in the quoted text of replies. Without
+  TEXT a filter is needed. `--meta` searches the whole JSON metadata (keys and
+  technical values too). Records add `hit`, `block`, `match` (where it
+  matched); more matches than `--limit` are counted on stderr.
+* `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files
+  of a chat are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
   reading pragmas; writes, ATTACH, VACUUM (INTO), setting pragmas and
   extensions are refused (exit code 1), see `read_only_sql` in `src/cmd/sql.rs`.
@@ -245,8 +250,9 @@ Layers in detail:
   `phone.rs` (phones in any form, by the last 9 digits), `chats.rs` (names,
   kinds, members, CHAT by id, name or phone), `record.rs` (the records: `Message`, `Deleted`, `Event`, each with
   its `json()`; fields stored by Viber stay JSON values), `message.rs` (the
-  query, a row as a `Message`), `search.rs`
-  (case folding beyond ASCII in SQL), `files.rs` (`Attachments`: files of
+  query and its filters: chats, time, author, types, deleted; a row as a
+  `Message`), `search.rs` (`Matcher`: what a search looks for, in which field
+  of a message it matched), `files.rs` (`Attachments`: files of
   messages by given folders or by the files of a copy), `follow.rs` (`Cursor`:
   last EventID, 29.x last ReactionID, position in the deletion journal - all
   AUTOINCREMENT; what came after it; event records), `time.rs`.

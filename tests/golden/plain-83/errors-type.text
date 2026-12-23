@@ -1,0 +1,3 @@
+--- stderr
+viberdb: unknown type 'reaction'; types: text, photo, video, sticker, location, voice, formatted, link, contact, file, pin, deleted, service, call, typeN, unknown
+--- exit 1

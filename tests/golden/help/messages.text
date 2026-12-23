@@ -11,6 +11,7 @@ Options:
       --last <N>      only the last N messages
       --reactions     include reactions (likes)
       --files         resolve local paths of attachments
+      --deleted       only messages deleted in Viber (type deleted, or marked in a backup copy)
   -h, --help          Print help
 
 where the data is:

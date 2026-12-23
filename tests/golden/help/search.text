@@ -1,17 +1,21 @@
 find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
 
-Usage: viberdb search [OPTIONS] <TEXT>
+Usage: viberdb search [OPTIONS] [TEXT]
 
 Arguments:
-  <TEXT>  
+  [TEXT]  what to look for; without it at least one filter is needed
 
 Options:
-      --chat <CHAT>    
-      --since <TIME>   
-      --until <TIME>   
-      --limit <LIMIT>  [default: 200]
-      --meta           also match anywhere in the JSON metadata of messages (keys and technical values too)
-  -h, --help           Print help
+      --chat <CHAT>        only this chat (id, name, part of the name or phone of a direct chat)
+      --kind <KIND>        only chats of this kind [possible values: group, direct]
+      --from <CONTACT|me>  only messages of this author: a contact (id, name, part of the name, phone) or me
+      --type <TYPE>        only messages of these types (text, photo, file, link, ...), comma separated or repeated
+      --deleted            only messages deleted in Viber (type deleted, or marked in a backup copy)
+      --since <TIME>       
+      --until <TIME>       
+      --limit <LIMIT>      at most N matches [default: 200]
+      --meta               also match anywhere in the JSON metadata of messages (keys and technical values too)
+  -h, --help               Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

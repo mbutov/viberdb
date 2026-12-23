@@ -1,0 +1,6 @@
+time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	hit	block	match
+2025-12-06 06:07:40	1765001260000	70	Карл	true	me		location		1021								false	true		
+2025-12-06 06:05:40	1765001140000	20	Family	true	me		pin		1019								false	true		
+2025-12-06 06:04:40	1765001080000	10	Alice	true	me		voice		1018								false	true		
+--- stderr
+viberdb: 5 matches, 3 shown (--limit)

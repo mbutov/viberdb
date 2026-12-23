@@ -96,9 +96,9 @@ the chat name, the phone of the other person and the names and phones of group m
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
 | `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct`, `--all`, `--limit`) |
 | `contacts` | contact ids, phones, names (`--grep`) |
-| `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`) |
-| `search TEXT` | case-insensitive search in the text, file names, links, shared contacts and pins, newest first (`--chat`, `--since`, `--until`, `--limit`, `--meta`) |
-| `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones |
+| `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
+| `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
+| `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones, `--deleted` only those of deleted messages |
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
@@ -112,6 +112,34 @@ Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `
 decrypted copy), `--backup DIR` (a [backup copy](#backup-copy)), `--refresh` (build the decrypted copy
 anew instead of syncing it).
 Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors, a wrong option included.
+
+### Search
+
+```sh
+viberdb search "invoice"                          # the text, file names, links, contacts, pins
+viberdb search --from Ivan --type photo,file      # what Ivan sent, without a text
+viberdb search "garage" --kind group --since 2026-08-01
+viberdb --format json search --deleted            # messages deleted in Viber
+```
+
+`search` looks case-insensitively, with "ё" as "е", in the text of messages, file names, link
+previews (text, title, address), shared contacts (name, phone), pins and invitations, not in the quote
+of a reply; `--meta` in the whole JSON metadata (keys and technical values too). Newest first, at
+most `--limit` matches (200); when there are more, stderr says `N matches, M shown`.
+
+Filters, joined by "and"; without a text at least one is needed:
+
+* `--chat CHAT`, `--kind group|direct`, `--since`, `--until`;
+* `--from CONTACT|me` - the author: a contact as a chat is given (id, exact name, unique part of a
+  name, phone in any form) or `me`; an ambiguous name fails with the candidates;
+* `--type TYPE[,TYPE...]` - the values of the field `type` (`text`, `photo`, `file`, `link`, `voice`,
+  `deleted`, `typeN`, `unknown`, ...), repeatable; reactions are not searched;
+* `--deleted` - only messages deleted in Viber: of type `deleted`, or marked in a backup copy (they
+  keep their text there and are found by it).
+
+A record is a message record with three more fields: `hit` (true), `block` (null) and `match`, where
+it matched: `text`, `file_name`, `link`, `contact`, `pin`, `invite` or `meta` (the first of them),
+null without a text.
 
 ### Message records
 

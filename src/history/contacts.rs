@@ -2,8 +2,11 @@
 
 use serde_json::{Map, Value};
 
+use super::Data;
 use super::fold::fold;
+use super::message::Author;
 use super::phone::PhoneQuery;
+use crate::base::error::{Result, fail};
 
 #[derive(Clone, Debug)]
 pub struct Contact {
@@ -63,6 +66,53 @@ impl Grep {
 
     pub fn phone(&self, number: &str) -> bool {
         self.phone.as_ref().is_some_and(|p| p.matches(number))
+    }
+}
+
+impl Data {
+    /// The author of `--from` (FR-006): `me`; an id; an exact name; a phone (every contact with it); a
+    /// unique part of a name. The owner's own contact is `me`.
+    pub fn resolve_author(&self, spec: &str) -> Result<Author> {
+        let low = fold(spec.trim());
+        if low == "me" {
+            return Ok(Author::Me);
+        }
+        if low.is_empty() {
+            return fail("--from needs a contact: an id, a name, a phone or me");
+        }
+        let known: Vec<&Contact> =
+            self.contacts.iter().filter(|c| !(c.name.is_empty() && c.phone.is_empty())).collect();
+        let pick = |ids: Vec<i64>| {
+            if ids.contains(&self.self_id) { Author::Me } else { Author::Contacts(ids) }
+        };
+        if !spec.is_empty()
+            && spec.chars().all(|c| c.is_ascii_digit())
+            && spec.len() < 9
+            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| self.contact(id))
+        {
+            return Ok(pick(vec![c.id]));
+        }
+        let names = |c: &Contact| [&c.book_name, &c.client_name].map(|n| fold(n));
+        let exact: Vec<&Contact> = known.iter().copied().filter(|c| names(c).contains(&low)).collect();
+        if exact.len() == 1 {
+            return Ok(pick(vec![exact[0].id]));
+        }
+        if let Some(phone) = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole) {
+            let ids: Vec<i64> = known.iter().filter(|c| phone.matches(&c.phone)).map(|c| c.id).collect();
+            if !ids.is_empty() {
+                return Ok(pick(ids));
+            }
+        }
+        let part: Vec<&Contact> = known.iter().copied().filter(|c| names(c).iter().any(|n| n.contains(&low))).collect();
+        match (exact.len(), part.len()) {
+            (0, 1) => Ok(pick(vec![part[0].id])),
+            (0, 0) => fail(format!("no contact matches '{spec}'; see `viberdb contacts`")),
+            _ => {
+                let many = if exact.is_empty() { &part } else { &exact };
+                let listing: Vec<String> = many.iter().take(20).map(|c| format!("  {}\t{}", c.id, c.name)).collect();
+                fail(format!("{} contacts match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+            }
+        }
     }
 }
 

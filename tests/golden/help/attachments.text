@@ -10,6 +10,7 @@ Options:
       --until <TIME>   
       --copy-to <DIR>  copy found files as DIR/YYYY-MM/<time>_<sender>.<ext>
       --missing        list only attachments not found on disk
+      --deleted        only messages deleted in Viber (marked in a backup copy, whose files it keeps)
   -h, --help           Print help
 
 where the data is:

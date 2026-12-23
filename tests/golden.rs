@@ -259,6 +259,13 @@ fn plain_copy_of_each_schema() {
             ("search", ALL, vec!["search", "ПРИВЕТ"]),
             ("search-info", ALL, vec!["search", "example", "--limit", "5"]),
             ("search-meta", ALL, vec!["search", "fileinfo", "--meta", "--chat", "Alice"]),
+            ("search-from", ALL, vec!["search", "--from", "alice", "--type", "photo,file"]),
+            ("search-from-me", ALL, vec!["search", "--from", "me", "--limit", "3"]),
+            ("search-kind", ALL, vec!["search", "e", "--kind", "group"]),
+            ("search-type", ALL, vec!["search", "--type", "unknown", "--type", "type99", "--chat", "Alice"]),
+            ("search-deleted", ALL, vec!["search", "--deleted"]),
+            ("search-fields", ALL, vec!["search", "o", "--chat", "Alice"]),
+            ("messages-deleted", ALL, vec!["messages", "Alice", "--deleted"]),
             ("events", ALL, vec!["events", "--after", "0.0.0", "--reactions"]),
             ("events-chat", ALL, vec!["events", "--after", "5.0.0", "--chat", "Family", "--limit", "2", "--reactions"]),
             ("events-end", ALL, vec!["events"]),
@@ -270,6 +277,10 @@ fn plain_copy_of_each_schema() {
             ("errors-sql", &["text"], vec!["sql", "delete from Events"]),
             ("errors-time", &["text"], vec!["messages", "10", "--since", "06.12.2025"]),
             ("errors-cursor", &["text"], vec!["events", "--after", "1.2"]),
+            ("errors-search-none", &["text"], vec!["search"]),
+            ("errors-type", &["text"], vec!["search", "--type", "reaction"]),
+            ("errors-from", &["text"], vec!["search", "--from", "e"]),
+            ("errors-from-none", &["text"], vec!["search", "--from", "nobody"]),
         ];
         let plain = db.to_str().unwrap().to_string();
         run_cases(&mut g, d.path(), &["--plain", &plain], &cases);
