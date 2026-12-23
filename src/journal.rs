@@ -130,6 +130,11 @@ impl Journal {
         Ok((has > 0).then_some(Journal { con }))
     }
 
+    /// Runs `f` inside one read transaction of the journal (see db::snapshot).
+    pub fn snapshot<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
+        db::snapshot(&self.con, f)
+    }
+
     /// The last position ever given (the records may have been dropped since), 0 for none.
     pub fn last(&self) -> Result<i64> {
         let seq: Option<i64> = self

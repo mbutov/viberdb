@@ -87,9 +87,22 @@ pub struct Batch {
     pub warnings: Vec<String>,
 }
 
+/// Runs `f` with the cache and the journal each in one read transaction: a sync by another process
+/// between two queries would otherwise make the cursor miss or repeat events.
+fn snapshot<T>(data: &Data, deletions: Deletions<'_>, f: impl FnOnce() -> Result<T>) -> Result<T> {
+    crate::db::snapshot(&data.con, || match deletions {
+        Deletions::Journal(Some(j)) => j.snapshot(f),
+        _ => f(),
+    })
+}
+
 /// The current end of the history and of the deletion journal; `from` gives the deletion part of a plain
 /// copy.
 pub fn end(data: &Data, deletions: Deletions<'_>, from: Cursor) -> Result<Cursor> {
+    snapshot(data, deletions, || end_in(data, deletions, from))
+}
+
+fn end_in(data: &Data, deletions: Deletions<'_>, from: Cursor) -> Result<Cursor> {
     let mut c = data.cursor()?;
     c.deletion = match deletions {
         Deletions::Journal(Some(j)) => j.last()?,
@@ -109,8 +122,18 @@ pub fn after(
     f: &Follow<'_>,
     limit: Option<usize>,
 ) -> Result<Batch> {
+    snapshot(data, deletions, || after_in(data, deletions, from, f, limit))
+}
+
+fn after_in(
+    data: &Data,
+    deletions: Deletions<'_>,
+    from: Cursor,
+    f: &Follow<'_>,
+    limit: Option<usize>,
+) -> Result<Batch> {
     let mut warnings = Vec::new();
-    let end = end(data, deletions, from)?;
+    let end = end_in(data, deletions, from)?;
     let from = not_ahead(from, end, &mut warnings);
     let msgs = data.after(from, f.chat_ids, f.reactions)?;
     let dels = match deletions {
