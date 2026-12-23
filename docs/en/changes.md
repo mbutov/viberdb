@@ -79,6 +79,9 @@ Other changes:
 * `search --word` finds whole words, `--regex` a regular expression (case-insensitive, in linear
   time, an error shows its place), `--forms` any form of Russian and English words (Snowball),
   `--fuzzy` words with typos (spec 005). New dependencies: `regex` and `rust-stemmers`.
+* `search --context N` (`--context-before N`, `--context-after N`) shows the messages around each
+  match in blocks (`hit`, `block`), `--oldest` the oldest first, `--summary --by chat` a row per chat
+  with `messages`, `first` and `last` instead of the messages (spec 005).
 
 ## 0.6.0 (2026-12-22)
 

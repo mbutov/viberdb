@@ -154,9 +154,22 @@ Filters, joined by "and"; without a text at least one is needed:
 * `--deleted` - only messages deleted in Viber: of type `deleted`, or marked in a backup copy (they
   keep their text there and are found by it).
 
-A record is a message record with three more fields: `hit` (true), `block` (null) and `match`, where
-it matched: `text`, `file_name`, `link`, `contact`, `pin`, `invite` or `meta` (the first of them),
-null without a text.
+A record is a message record with three more fields: `hit`, `block` and `match`, where it matched:
+`text`, `file_name`, `link`, `contact`, `pin`, `invite` or `meta` (the first of them), null without a
+text and for context.
+
+Around the matches and overview:
+
+* `--context N` (or `--context-before N`, `--context-after N`) - N messages of the same chat before
+  and after each match, as they are (no filters). Matches whose messages overlap or touch make one
+  block; blocks follow the order of their matches, messages inside a block go by time. `hit` is true
+  for a match and false for context, `block` is the number of the block (from 1; null without
+  context). In the text a match starts with `* `, blocks are separated by `--`. `--limit` counts
+  matches, not context.
+* `--oldest` - oldest first.
+* `--summary` (`--by chat`, the only grouping) - a row per chat instead of the messages: `chat_id`,
+  `chat`, `kind`, `messages` (matches), `first`, `last`; every match counts, `--limit` limits the rows;
+  the most matches first. No texts: a cheap first look before reading.
 
 ### Message records
 

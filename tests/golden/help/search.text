@@ -6,20 +6,26 @@ Arguments:
   [TEXT]  what to look for; without it at least one filter is needed
 
 Options:
-      --chat <CHAT>        only this chat (id, name, part of the name or phone of a direct chat)
-      --kind <KIND>        only chats of this kind [possible values: group, direct]
-      --from <CONTACT|me>  only messages of this author: a contact (id, name, part of the name, phone) or me
-      --type <TYPE>        only messages of these types (text, photo, file, link, ...), comma separated or repeated
-      --deleted            only messages deleted in Viber (type deleted, or marked in a backup copy)
-      --since <TIME>       
-      --until <TIME>       
-      --limit <LIMIT>      at most N matches [default: 200]
-      --meta               also match anywhere in the JSON metadata of messages (keys and technical values too)
-      --word               whole words only
-      --regex              TEXT is a regular expression (case-insensitive, no backreferences or lookaround)
-      --forms              any form of the words of TEXT (Russian and English)
-      --fuzzy              the words of TEXT with typos: 1 edit, 2 in words longer than 7 letters, none up to 3 letters
-  -h, --help               Print help
+      --chat <CHAT>         only this chat (id, name, part of the name or phone of a direct chat)
+      --kind <KIND>         only chats of this kind [possible values: group, direct]
+      --from <CONTACT|me>   only messages of this author: a contact (id, name, part of the name, phone) or me
+      --type <TYPE>         only messages of these types (text, photo, file, link, ...), comma separated or repeated
+      --deleted             only messages deleted in Viber (type deleted, or marked in a backup copy)
+      --since <TIME>        
+      --until <TIME>        
+      --limit <LIMIT>       at most N matches [default: 200]
+      --meta                also match anywhere in the JSON metadata of messages (keys and technical values too)
+      --word                whole words only
+      --regex               TEXT is a regular expression (case-insensitive, no backreferences or lookaround)
+      --forms               any form of the words of TEXT (Russian and English)
+      --fuzzy               the words of TEXT with typos: 1 edit, 2 in words longer than 7 letters, none up to 3 letters
+      --context <N>         N messages of the same chat before and after each match
+      --context-before <N>  N messages before each match (instead of --context)
+      --context-after <N>   N messages after each match (instead of --context)
+      --oldest              oldest first
+      --summary             a row per chat (matches, first, last) instead of the messages; --limit limits the rows
+      --by <DIMENSION>      what --summary groups by [default: chat] [possible values: chat]
+  -h, --help                Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

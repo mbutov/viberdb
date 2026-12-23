@@ -111,6 +111,23 @@ impl Data {
         (wheres, args)
     }
 
+    /// The keys (time, event id) of the messages of a query, in time order.
+    pub(super) fn keys(&self, q: &Query<'_>) -> Result<Vec<(i64, i64)>> {
+        let (wheres, args) = self.conditions(q);
+        let sql = format!(
+            "select e.TimeStamp, e.EventID from {} e where {} order by e.TimeStamp, e.EventID",
+            sql::messages(self.layout, None),
+            wheres.join(" and ")
+        );
+        let mut st = self.con.prepare(&sql)?;
+        let keys = st
+            .query_map(rusqlite::params_from_iter(args), |r| {
+                Ok((r.get::<_, Option<i64>>(0)?.unwrap_or(0), r.get::<_, Option<i64>>(1)?.unwrap_or(0)))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(keys)
+    }
+
     /// The rows of a query: with `sql_limit` the limit cuts the query, else every row is looked at and
     /// counted, and only the first `limit` become messages.
     fn scan(&self, q: &Query<'_>, sql_limit: bool, mut each: impl FnMut(Hit) -> Result<()>) -> Result<usize> {

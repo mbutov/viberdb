@@ -1,12 +1,17 @@
-//! `search [TEXT]`: messages whose text or metadata contains TEXT, or that pass the filters, newest first.
+//! `search [TEXT]`: messages whose text or metadata contains TEXT, or that pass the filters, newest first;
+//! with the messages around them, or a summary by chat.
 
-use clap::Args;
+mod summary;
+
+use std::collections::HashMap;
+
+use clap::{Args, ValueEnum};
 use serde_json::Value;
 
 use super::chats::Kind;
 use super::{Ctx, Status, render, time_arg};
 use crate::base::error::{Result, fail};
-use crate::history::{Author, Data, Hit, Matcher, Mode, Query};
+use crate::history::{Author, Data, Hit, Key, Matcher, Mode, Query};
 use crate::out::{Row, Sink};
 use crate::viber::codes::{TYPE_NAMES, TypeSet};
 
@@ -51,11 +56,41 @@ pub struct Params {
     /// the words of TEXT with typos: 1 edit, 2 in words longer than 7 letters, none up to 3 letters
     #[arg(long)]
     pub fuzzy: bool,
+    /// N messages of the same chat before and after each match
+    #[arg(long, value_name = "N")]
+    pub context: Option<usize>,
+    /// N messages before each match (instead of --context)
+    #[arg(long, value_name = "N")]
+    pub context_before: Option<usize>,
+    /// N messages after each match (instead of --context)
+    #[arg(long, value_name = "N")]
+    pub context_after: Option<usize>,
+    /// oldest first
+    #[arg(long)]
+    pub oldest: bool,
+    /// a row per chat (matches, first, last) instead of the messages; --limit limits the rows
+    #[arg(long, conflicts_with_all = ["context", "context_before", "context_after"])]
+    pub summary: bool,
+    /// what --summary groups by
+    #[arg(long, value_enum, value_name = "DIMENSION", default_value = "chat", requires = "summary")]
+    pub by: By,
+}
+
+/// The dimension of `--summary`.
+#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum By {
+    Chat,
 }
 
 impl Params {
     fn text(&self) -> Option<&str> {
         self.text.as_deref().filter(|t| !t.is_empty())
+    }
+
+    /// The messages before and after each match.
+    fn around(&self) -> (usize, usize) {
+        let n = self.context.unwrap_or(0);
+        (self.context_before.unwrap_or(n), self.context_after.unwrap_or(n))
     }
 
     fn mode(&self) -> Mode {
@@ -129,30 +164,66 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         since: time_arg(p.since.as_deref())?,
         until: time_arg(p.until.as_deref())?,
         matcher: matcher.as_ref(),
-        limit: Some(p.limit),
-        newest_first: true,
+        limit: (!p.summary).then_some(p.limit),
+        newest_first: !p.oldest,
         from: from.as_ref(),
         types: types.as_ref(),
         deleted: p.deleted,
         ..Default::default()
     };
-    let one_chat = ids.as_ref().is_some_and(|i| i.len() == 1);
-    let mut shown = 0;
+    if p.summary {
+        return summary::run(&o.data, &q, p.limit, sink);
+    }
+    let with_chat = !ids.as_ref().is_some_and(|i| i.len() == 1);
+    let (before, after) = p.around();
+    let mut hits = Vec::new();
     let total = o.data.search(&q, |h| {
-        shown += 1;
-        sink.record(&record(&h, !one_chat))
+        if before + after == 0 {
+            return sink.record(&record(&h, None, true, with_chat));
+        }
+        hits.push(h);
+        Ok(())
     })?;
+    let shown = usize::try_from(p.limit).ok().filter(|&l| l > 0).map_or(total, |l| total.min(l));
+    if before + after > 0 {
+        context(&o.data, &hits, (before, after), with_chat, sink)?;
+    }
     if total > shown {
         sink.note(&format!("viberdb: {total} matches, {shown} shown (--limit)"));
     }
     Ok(Status::Ok)
 }
 
-/// The record of a match: the message, then `hit`, `block` (null without context) and `match`.
-fn record(h: &Hit, with_chat: bool) -> Row {
+/// The matches with the messages around them, block by block (FR-010): `--` between blocks in the text.
+fn context(data: &Data, hits: &[Hit], around: (usize, usize), with_chat: bool, sink: &mut dyn Sink) -> Result<()> {
+    let keys: Vec<(i64, Key)> = hits
+        .iter()
+        .map(|h| (h.message.chat_id.as_i64().unwrap_or(0), (h.message.ts_ms(), h.message.event_id)))
+        .collect();
+    let found: HashMap<i64, &Hit> = hits.iter().map(|h| (h.message.event_id, h)).collect();
+    for (n, b) in data.blocks(&keys, around.0, around.1)?.iter().enumerate() {
+        if n > 0 {
+            sink.header("--")?;
+        }
+        data.block(b, |m| match found.get(&m.event_id) {
+            Some(h) => sink.record(&record(h, Some(n + 1), true, with_chat)),
+            None => sink.record(&record(&Hit { message: m, field: None }, Some(n + 1), false, with_chat)),
+        })?;
+    }
+    Ok(())
+}
+
+/// The record of a match or (without a field, in a block) of context: the message, then `hit`, `block`
+/// and `match`; in the text of a block `* ` marks a match.
+fn record(h: &Hit, block: Option<usize>, hit: bool, with_chat: bool) -> Row {
     let mut json = h.message.json();
-    json.insert("hit".into(), Value::Bool(true));
-    json.insert("block".into(), Value::Null);
+    json.insert("hit".into(), Value::Bool(hit));
+    json.insert("block".into(), block.map_or(Value::Null, Value::from));
     json.insert("match".into(), h.field.map_or(Value::Null, Value::from));
-    Row { json, text: render::message(&h.message, with_chat, None) }
+    let text = render::message(&h.message, with_chat, None);
+    let text = match block {
+        Some(_) => format!("{} {}", if hit { "*" } else { " " }, text.replace("\n    ", "\n      ")),
+        None => text,
+    };
+    Row { json, text }
 }

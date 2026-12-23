@@ -69,7 +69,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `N matches, M shown` on stderr. `--deleted`: only messages deleted in Viber. How TEXT is read:
   `--word` (whole words), `--regex` (case-insensitive, linear time, no backreferences or lookaround;
   with `--word` whole words), `--forms` (forms of Russian and English words), `--fuzzy` (typos: 1 edit,
-  2 in words over 7 letters).
+  2 in words over 7 letters). `--context N` (`--context-before N`, `--context-after N`): N messages of
+  the same chat around each match, `hit` false for them, `block` numbers the blocks. `--oldest`: oldest
+  first. With many matches start with `--summary` (a row per chat: `messages`, `first`, `last`, no
+  texts) and narrow the query.
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
   out.
 - `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that

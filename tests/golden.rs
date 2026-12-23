@@ -288,6 +288,21 @@ fn search_cases() -> Vec<Case<'static>> {
         ("search-forms", ALL, vec!["search", "lines", "--forms"]),
         ("search-forms-ru", &["text"], vec!["search", "приветы", "--forms"]),
         ("search-fuzzy", ALL, vec!["search", "helo", "--fuzzy"]),
+        ("search-context", ALL, vec!["search", "look", "--context", "2"]),
+        (
+            "search-context-join",
+            ALL,
+            vec!["search", "hello|look", "--regex", "--context-before", "1", "--context-after", "1"],
+        ),
+        ("search-context-blocks", ALL, vec!["search", "yo|look", "--regex", "--context", "1"]),
+        (
+            "search-context-filter",
+            &["text"],
+            vec!["search", "--type", "file", "--chat", "Карл", "--context-before", "1"],
+        ),
+        ("search-oldest", ALL, vec!["search", "e", "--chat", "Family", "--oldest"]),
+        ("search-summary", ALL, vec!["search", "e", "--summary"]),
+        ("search-summary-limit", &["text"], vec!["search", "e", "--summary", "--limit", "2"]),
     ]
 }
 
@@ -309,6 +324,7 @@ fn error_cases() -> Vec<Case<'static>> {
         ("errors-regex-empty", &["text"], vec!["search", "--regex", "x*"]),
         ("errors-pattern", &["text"], vec!["search", "x", "--regex", "--forms"]),
         ("errors-pattern-text", &["text"], vec!["search", "--fuzzy", "--chat", "Alice"]),
+        ("errors-summary", &["text"], vec!["search", "e", "--summary", "--context", "1"]),
     ]
 }
 
