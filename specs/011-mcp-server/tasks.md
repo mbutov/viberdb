@@ -68,8 +68,11 @@ list the tools, call each with the arguments of a golden case, compare the recor
 
 - [ ] T016 Claude Code and MCP Inspector on Linux, macOS and Windows: connect, `chats`, `messages`,
   `search`, `events` with `wait` 30 s while a message is sent from the phone (SC-003, SC-007, SC-008)
-- [ ] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
+- [x] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
   are the same byte for byte, no file outside the cache (SC-002)
+  Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,
+  messages, search, events; 0 errors; all 433 files of the profile byte-identical; median chats 113 ms,
+  messages 302 ms, search 223 ms; stdin closed - exit at once, code 0.
 - [ ] T018 10 minutes idle: CPU below 0.1% of a core, no writes; closing stdin ends the process within
   1 s (SC-004); `chats` within 0.3 s on the largest account (SC-006)
 - [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23)
