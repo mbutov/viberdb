@@ -764,3 +764,27 @@ fn watch_stops_when_its_reader_goes() {
     let mut w = Running { child, out: std::sync::mpsc::channel().1, err };
     assert_eq!(w.exit_code(10), Some(0));
 }
+
+#[test]
+fn a_call_record_changed_after_the_call_is_edited() {
+    let mut v = Viber::new(true);
+    v.writes(
+        "insert into Events values (4, 1765000180000, 1, 10, 1, 1003, 80, '',
+            '{\"desktop_info\":{\"call_type\":0,\"call_status\":1}}', '', '')",
+    );
+    let (calls, start) = v.events(&["--after", "3.0.1"]);
+    assert_eq!((calls.len(), calls[0]["type"].as_str()), (1, Some("call")));
+    v.writes("update Events set Info = '{\"desktop_info\":{\"call_type\":0,\"call_status\":4}}' where EventID = 4");
+    let (records, next) = v.events(&["--after", &start]);
+    assert_eq!(records.len(), 1, "{records:?}");
+    let e = &records[0];
+    assert_eq!(
+        (e["event"].as_str(), e["type"].as_str(), e["edit_of"].as_i64()),
+        (Some("edited"), Some("call"), Some(1003))
+    );
+    assert_eq!(next, "4.0.2");
+    // a cursor from before the call: the call as it is now, once
+    let (all, _) = v.events(&["--after", "3.0.1"]);
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0]["event"], "message");
+}

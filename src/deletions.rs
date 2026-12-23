@@ -8,6 +8,9 @@
 //! new cache. Row ids of other tables come along; they are harmless: those Events rows did not change.
 //!
 //! A rebuilt cache is compared with the old one as a whole, by EventID, without holding either in memory.
+//!
+//! The same comparison notices a call record (29.x, code 80) that Viber changed after the call (its outcome
+//! and duration): `watch` and `events` report it as `edited` (013 FR-012, 009 User Story 4).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::File;
@@ -24,6 +27,8 @@ use crate::see::Layout;
 
 /// Code of a message deleted for everyone.
 const DELETED_FOR_EVERYONE: i64 = 72;
+/// Code of a call record (29.x).
+const CALL: i64 = 80;
 /// Code of a pin: Viber keeps pins when it cleans communities.
 const PIN: i64 = 15;
 /// Viber 29.x keeps this many of the last events of a community (002 Assumptions).
@@ -43,6 +48,8 @@ pub struct Row {
     pub ts: i64,
     /// an edit event (Info.edit): not a message of its own
     pub edit: bool,
+    /// a call record: what Viber may change after the call (Info, Duration, Body)
+    pub call: Option<String>,
 }
 
 // --- pages ---------------------------------------------------------------------------------------------
@@ -130,10 +137,12 @@ pub fn candidates(
     let mut read_new = |pgno: u32| -> io::Result<Vec<u8>> {
         match changed.get(&pgno) {
             Some(p) => Ok(p.to_vec()),
-            None => {
+            // unchanged: as in the old cache; a page past its end that did not change has no data
+            None if pgno <= old_pages => {
                 live::read_at(old, &mut new_page, u64::from(pgno - 1) * layout.page_size as u64)?;
                 Ok(new_page.clone())
             }
+            None => Ok(vec![0u8; layout.page_size]),
         }
     };
     let mut next = be32(&read_new(1)?, 32).unwrap_or(0);
@@ -162,6 +171,8 @@ struct Schema {
     merged: bool,
     has_events: bool,
     has_messages: bool,
+    /// 29.x: Events.Duration (of calls)
+    has_duration: bool,
 }
 
 impl Schema {
@@ -175,6 +186,7 @@ impl Schema {
             merged: events.iter().any(|c| c == "MessageType"),
             has_events: !events.is_empty(),
             has_messages: !columns("Messages")?.is_empty(),
+            has_duration: events.iter().any(|c| c == "Duration"),
         })
     }
 
@@ -187,9 +199,12 @@ impl Schema {
             )
         };
         if self.merged {
+            let duration = if self.has_duration { "e.Duration" } else { "''" };
             format!(
                 "select e.EventID id, coalesce(e.MessageType, 0) code, e.ChatID chat, e.Token token, \
-                 e.TimeStamp ts, {} edit from Events e where 1{filter} order by e.EventID",
+                 e.TimeStamp ts, {} edit, case when e.MessageType = {CALL} then coalesce(e.Info, '') || '|' || \
+                 coalesce({duration}, '') || '|' || coalesce(e.Body, '') end call \
+                 from Events e where 1{filter} order by e.EventID",
                 edit("e.Info")
             )
         } else {
@@ -200,7 +215,7 @@ impl Schema {
             };
             format!(
                 "select e.EventID id, coalesce({code}, 0) code, e.ChatID chat, e.Token token, e.TimeStamp ts, \
-                 {info} edit from Events e {join} where e.Type = {}{filter} order by e.EventID",
+                 {info} edit, null call from Events e {join} where e.Type = {}{filter} order by e.EventID",
                 crate::data::EVENT_MESSAGE
             )
         }
@@ -216,6 +231,7 @@ fn row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
         token: crate::db::json(r.get_ref(3)?),
         ts: int(4)?,
         edit: int(5)? != 0,
+        call: r.get(6)?,
     })
 }
 
@@ -294,8 +310,8 @@ pub fn compare(old: &Path, new: &Path) -> Result<Vec<Gone>> {
 }
 
 /// Both sides in EventID order: a message that was there and is gone (or has another token now) was deleted
-/// for oneself; one that turned into code 72 was deleted for everyone. Edit events are not messages. Each
-/// deletion comes with the time of the message.
+/// for oneself; one that turned into code 72 was deleted for everyone; a call record that changed is a
+/// `call`. Edit events are not messages. Each comes with the time of the message.
 fn diff(
     before: impl Iterator<Item = Result<Row>>,
     after: impl Iterator<Item = Result<Row>>,
@@ -328,6 +344,7 @@ fn diff(
         }
         let kind = match now {
             Some(a) if a.token == b.token && a.code == DELETED_FOR_EVERYONE => "everyone",
+            Some(a) if a.token == b.token && a.call.is_some() && b.call.is_some() && a.call != b.call => "call",
             Some(a) if a.token == b.token => continue,
             _ => "me",
         };
@@ -393,4 +410,53 @@ fn community_oldest(con: &Connection, schema: &Schema, chat: i64) -> Result<Opti
         Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
     })?;
     Ok(Some(first))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn varints() {
+        assert_eq!(varint(&[0x05], 0), Some((5, 1)));
+        assert_eq!(varint(&[0x81, 0x00], 0), Some((128, 2)));
+        assert_eq!(varint(&[0xff; 9], 0), Some((u64::MAX, 9)));
+        assert_eq!(varint(&[0x81], 0), None, "cut short");
+    }
+
+    #[test]
+    fn row_ids_of_the_leaf_pages() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join("t.db");
+        let con = Connection::open(&path).unwrap();
+        con.execute_batch(
+            "pragma page_size = 1024; create table t(id integer primary key, v text);
+             with recursive n(i) as (select 1 union all select i + 1 from n where i < 500)
+             insert into t select i * 1000003, printf('%050d', i) from n;
+             insert into t values (1099511627776, 'big'), (-5, 'negative');
+             create index t_v on t(v);",
+        )
+        .unwrap();
+        let want: BTreeSet<i64> = con
+            .prepare("select rowid from t")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        drop(con);
+        let bytes = std::fs::read(&path).unwrap();
+        let mut got = BTreeSet::new();
+        for (i, page) in bytes.chunks(1024).enumerate() {
+            leaf_rowids(page, i as u32 + 1, 1024, &mut got);
+        }
+        // page 1 is the leaf of sqlite_master (rows 1 and 2: the table and the index); index pages give nothing
+        got.remove(&1);
+        got.remove(&2);
+        assert_eq!(got, want);
+        let mut none = BTreeSet::new();
+        leaf_rowids(&[0u8; 1024], 3, 1024, &mut none);
+        leaf_rowids(&[13, 0, 0, 255, 255, 0, 0, 0, 0xff, 0xff], 3, 1024, &mut none);
+        assert!(none.is_empty(), "garbage gives nothing");
+    }
 }

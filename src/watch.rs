@@ -114,7 +114,9 @@ pub fn after(
     let from = not_ahead(from, end, &mut warnings);
     let msgs = data.after(from, f.chat_ids, f.reactions)?;
     let dels = match deletions {
-        Deletions::Journal(Some(j)) if from.deletion < end.deletion => deleted_after(j, from, f, &mut warnings)?,
+        Deletions::Journal(Some(j)) if from.deletion < end.deletion => {
+            journal_records(data, j, from, f, &mut warnings)?
+        }
         _ => Vec::new(),
     };
     let ts = |m: &Message| m.get("ts").and_then(Value::as_i64).unwrap_or(0);
@@ -128,7 +130,7 @@ pub fn after(
             i += 1;
         } else {
             at.deletion = dels[j].pos;
-            records.push(deleted(data, at, &dels[j])?);
+            records.push(record(dels[j].event, at, dels[j].record.clone()));
             j += 1;
         }
     }
@@ -165,10 +167,24 @@ fn not_ahead(from: Cursor, end: Cursor, warnings: &mut Vec<String>) -> Cursor {
     }
 }
 
-/// The deletions of the journal after the cursor that the follower may have seen: a message with an
-/// EventID above the cursor came and went between two looks (one deleted for everyone is still there, as a
-/// `message` of type `deleted`). Gaps and dropped records become warnings.
-fn deleted_after(j: &Journal, from: Cursor, f: &Follow<'_>, warnings: &mut Vec<String>) -> Result<Vec<Entry>> {
+/// A record of the journal as an event: a deletion, or a call record that changed.
+struct Noticed {
+    pos: i64,
+    noticed: i64,
+    event: &'static str,
+    record: Message,
+}
+
+/// The records of the journal after the cursor that the follower may have seen: a message with an EventID
+/// above the cursor came after it (one deleted for everyone is still there, as a `message` of type
+/// `deleted`; a call record is there as it is now). Gaps and dropped records become warnings.
+fn journal_records(
+    data: &Data,
+    j: &Journal,
+    from: Cursor,
+    f: &Follow<'_>,
+    warnings: &mut Vec<String>,
+) -> Result<Vec<Noticed>> {
     let (first, at) = j.first_kept()?;
     if from.deletion + 1 < first {
         let since = at.map_or_else(|| "now".to_string(), |t| ts_local(&Value::from(t)));
@@ -177,7 +193,7 @@ fn deleted_after(j: &Journal, from: Cursor, f: &Follow<'_>, warnings: &mut Vec<S
             crate::journal::MAX_RECORDS
         ));
     }
-    let mut out = Vec::new();
+    let mut entries = Vec::new();
     for e in j.after(from.deletion, f.chat_ids)? {
         if e.kind == "gap" {
             warnings.push(format!(
@@ -185,8 +201,23 @@ fn deleted_after(j: &Journal, from: Cursor, f: &Follow<'_>, warnings: &mut Vec<S
                 ts_local(&Value::from(e.noticed))
             ));
         } else if e.event_id.is_none_or(|id| id <= from.event) {
-            out.push(e);
+            entries.push(e);
         }
+    }
+    let calls: Vec<i64> = entries.iter().filter(|e| e.kind == "call").filter_map(|e| e.event_id).collect();
+    let mut calls = data.by_event_ids(&calls)?;
+    let mut out = Vec::with_capacity(entries.len());
+    for e in entries {
+        let (event, record) = if e.kind == "call" {
+            // as it is now; gone meanwhile: its deletion follows
+            let Some(mut m) = e.event_id.and_then(|id| calls.remove(&id)) else { continue };
+            m.insert("edited".into(), Value::Bool(true));
+            m.insert("edit_of".into(), m["token"].clone());
+            ("edited", m)
+        } else {
+            ("deleted", deleted(data, &e)?)
+        };
+        out.push(Noticed { pos: e.pos, noticed: e.noticed, event, record });
     }
     Ok(out)
 }
@@ -200,8 +231,8 @@ pub fn record(event: &str, cursor: Cursor, m: Message) -> Message {
     r
 }
 
-/// The record of a deletion: when it was noticed, the chat, the token; no text.
-fn deleted(data: &Data, cursor: Cursor, e: &Entry) -> Result<Message> {
+/// A deletion: when it was noticed, the chat, the token; no text.
+fn deleted(data: &Data, e: &Entry) -> Result<Message> {
     let mut m = Message::new();
     m.insert("time".into(), Value::from(ts_local(&Value::from(e.noticed))));
     m.insert("ts".into(), Value::from(e.noticed));
@@ -210,7 +241,7 @@ fn deleted(data: &Data, cursor: Cursor, e: &Entry) -> Result<Message> {
     m.insert("type".into(), Value::from("deleted"));
     m.insert("token".into(), e.token.clone());
     m.insert("deleted_for".into(), Value::from(e.kind.clone()));
-    Ok(record("deleted", cursor, m))
+    Ok(m)
 }
 
 /// A cursor that does not parse, explained.

@@ -209,7 +209,7 @@ pub struct SyncReport {
     pub synced: String,
     /// why the previous cache answered (Sync::Stale)
     pub lag: Option<Lag>,
-    /// deletions written into the journal
+    /// deletions written into the journal (changed call records not counted)
     pub deleted: u32,
 }
 
@@ -337,7 +337,7 @@ fn record_deletions(cache: &Cache, gone: Option<Vec<journal::Gone>>) -> Result<u
         journal::gap(&cache.deleted, now_ms)?;
         return Ok(0);
     }
-    Ok(gone.map_or(0, |g| g.len() as u32))
+    Ok(gone.map_or(0, |g| g.iter().filter(|g| g.kind != "call").count() as u32))
 }
 
 /// The live files are as the metadata recorded them, and that state can be trusted: every file was last
