@@ -50,11 +50,13 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
 * `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
   reading pragmas; writes, ATTACH, VACUUM (INTO), setting pragmas and
   extensions are refused (exit code 1), see `read_only_sql` in `main.rs`.
-* `watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME]` - follow a
-  running Viber, one event record per line (`event`: message, edited,
-  reaction, deleted; `cursor`) until stopped; `events --after CURSOR` - one
-  batch after a cursor, the last line is the new cursor. Run them only when
-  the user asked to follow Viber, and stop `watch` when the task is over.
+* `watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME]
+  [--interval S]` - follow a running Viber, one event record per line
+  (`event`: message, edited, reaction, deleted; `cursor`) until stopped;
+  `events --after CURSOR [--limit N] [--wait S]` - one batch after a cursor,
+  deletions included, the last line is the new cursor (`--wait` up to 120 s
+  for the first event). A cursor is `EVENT.REACTION.DELETION`. Run them only
+  when the user asked to follow Viber, and stop `watch` when the task is over.
 * `decrypt [-o FILE] [--force]` - sync the copy in the cache and print its
   path, or write it into FILE, a plain SQLite file for other tools (never
   inside the Viber profile; an existing file is replaced only when it
@@ -79,6 +81,8 @@ JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`,
 `payload_path`, `thumbnail_path`, `edited`, and `local_path` with `--files`.
 An edit is an event of its own (`Info.edit.token` names the original, which
 already has the new text): it is left out when the original is in the history.
+A `deleted` event has only `time`/`ts` (when the deletion was noticed),
+`chat_id`, `chat`, `token` and `deleted_for` (`everyone`, `me`).
 
 `type`: text, photo, video, sticker, location, voice, formatted, link,
 contact (text is name and phone), file, pin, deleted, service, call, reaction
@@ -145,19 +149,27 @@ Rust, `src/`:
     journal (bytes 18-19 = 1) and gets a new change counter. Metadata in
     `<phone>.db.json` (written only when the cache changed; `syncing` while
     pages are written: an interrupted sync makes the next one build anew),
-    one sync per account under `<phone>.lock`.
+    one sync per account under `<phone>.lock`. Before writing, a sync takes
+    the rows of the pages it replaces, cuts or frees and compares them
+    afterwards (`deletions.rs`); deletions and changed call records go into
+    the journal `<phone>.deleted.db` (`journal.rs`: SQLite, no text, 30 days
+    and 100 000 records); a rebuild compares the old and the new cache or
+    writes a `gap`.
   * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
     the command opens the copy; never sync while this process has the cache
-    open: closing a descriptor drops the POSIX locks of the process),
-    the checks of `decrypt -o`.
+    or its journal open: closing a descriptor drops the POSIX locks of the
+    process), `Session` (the key found once, for `watch` and `events
+    --wait`), the checks of `decrypt -o`.
 * `data.rs` - queries and message decoding for both schemas; `Attachments`;
-  `Cursor` (last EventID and, 29.x, last ReactionID - both AUTOINCREMENT),
-  `after()` and `recent()` for following the history.
-* `watch.rs` - `watch` and `events`: event records, deletions noticed by
-  comparing the last messages of two copies. A watcher looks at the size and
-  mtime of viber.db and its WAL every `--interval` seconds and syncs the
-  cache only after a change, then opens it anew; several watchers share the
-  cached copy. How Viber records edits and deletions:
+  `Cursor` (last EventID, 29.x last ReactionID, position in the deletion
+  journal - all AUTOINCREMENT), `after()` for following the history.
+* `watch.rs` - `watch` and `events`: event records from the cache and the
+  deletion journal merged by time; cursor checks (ahead, older than the
+  journal, gaps). A watcher keeps nothing of the history: it looks at the
+  size and mtime of viber.db and its WAL every `--interval` seconds, syncs
+  the cache only after a change, opens the cache and the journal, reads and
+  closes them; several watchers share one sync. How Viber records edits and
+  deletions:
   `docs/en/schema.md`.
 * `setup.rs` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS.
 * `out.rs` - output formats: JSON Lines, TSV quoted like a CSV writer,
