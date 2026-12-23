@@ -110,7 +110,7 @@ An agent or a developer writes a query to a database of an old schema or checks 
 ## Assumptions
 
 - Research (2026-12-23) in a Windows 11 VM: versions 13.9.1.10, 18.8.0.4, 21.6.0.2, 23.9.0.4, 24.5.0, 25.9.0, 26.0.0, 26.8.4, 27.3.0 were installed one after another over one profile; none of them required a new activation or an update. For each one the schema, the file format and test events were recorded; the migration steps were reconstructed from the binaries (Windows 18.8-27.3, Linux 27.3 and 29.7) and described in our own words (outside the repository, `~/viber_restore/old-versions`).
-- The encryption of a new Viber 21.6 profile and the key by SID were checked on data 2026-12-23 (a new activation of the account by the owner); the conversion of an open database by the server flag was not checked on data.
+- The encryption of a new Viber 21.6 profile and the key by SID were checked on data 2026-12-23 (a new activation of the account by the owner). The conversion of an open database was checked 2026-12-23 with Viber 27.3 for Windows, started by hand through `UserSettings.SecuredData` = 10 in `config.db` (the value the server flag writes): Viber converted the database to SEE with reserve 0 and works with it. A conversion started by the real server flag was not observed.
 - Without access to the update server the old Viber 13.9 downloads and installs 17.5.1.2 by itself; in the VM the update download is blocked in `hosts`.
 - Installers of old versions for Linux (deb, rpm, AppImage: 13.3-24.9) and macOS (18.6-24.6) were found; the check on these platforms comes after Windows.
 - An old Viber may not let the user into the account or may require an update; such versions are not supported live (Edge Cases).
