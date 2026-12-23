@@ -85,14 +85,15 @@ records, FR-017).
 **Independent Test**: a chat of 20 messages with matches in the 5th and the 7th: `--context 2` gives
 3-9 once; a summary of 3 chats.
 
-- [ ] T019 [US4] `src/history/context.rs`: the keys of a chat, ranges joined, blocks (R9); unit tests:
+- [x] T019 [US4] `src/history/context.rs`: the keys of a chat, ranges joined, blocks (R9); unit tests:
   overlap, touch, the edges of a chat
-- [ ] T020 [US4] `src/cmd/search.rs`: the context options, `hit` false for context, `block`, the text
+- [x] T020 [US4] `src/cmd/search.rs`: the context options, `hit` false for context, `block`, the text
   with `--` and `* `
-- [ ] T021 [US5] `--summary`, `--by chat`, `--oldest` (the note `N matches, M shown (--limit)` came with T011)
-- [ ] T022 [US4] [US5] `tests/support/history.rs`: a chat of 20 messages; golden `search-context`,
-  `search-context-join`, `search-summary`, `search-oldest`, `search-limit`
-- [ ] T023 [US4] [US5] docs and `changes.md`
+- [x] T021 [US5] `--summary`, `--by chat`, `--oldest` (the note `N matches, M shown (--limit)` came with T011)
+- [x] T022 [US4] [US5] golden `search-context`, `search-context-blocks`, `search-context-filter`, `search-summary-limit`,
+  `search-context-join`, `search-summary`, `search-oldest`, the limit note in `search-from-me` (the 20
+  messages of the independent test are the unit test of `history/context.rs`)
+- [x] T023 [US4] [US5] docs and `changes.md`
 
 ## Phase 6: FR-020 - forwarded
 

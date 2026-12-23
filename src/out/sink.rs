@@ -39,7 +39,8 @@ pub trait Sink {
     /// TSV columns of the records that follow: a key a record lacks is an empty cell, one not listed is
     /// left out (records of different kinds in one table).
     fn columns(&mut self, cols: &[&str]);
-    /// A line before the records, only in --format text (the column names of sql).
+    /// A line only in --format text: before the records (the column names of sql), between blocks of
+    /// records (search with context).
     fn header(&mut self, text: &str) -> Result<()>;
     /// A heading for people, only in --format text, on stderr (the chat of messages).
     fn heading(&mut self, text: &str);

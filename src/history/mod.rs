@@ -3,6 +3,7 @@
 
 mod chats;
 mod contacts;
+mod context;
 mod files;
 mod fold;
 mod follow;
@@ -22,6 +23,7 @@ use serde_json::Value;
 
 pub use chats::Chat;
 pub use contacts::{Contact, Grep};
+pub use context::Key;
 pub use files::{Attachments, CopyFiles, Found};
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
 pub use message::{Author, Hit, Query};
