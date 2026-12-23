@@ -57,21 +57,21 @@ The profile is `~/.ViberPC` on Linux, `~/Library/Application Support/ViberPC` on
 | 3 | video | as photo |
 | 4 | sticker | |
 | 5 | location | |
-| 6 | voice | seen in 29.x: `Info.audio_ptt`, `Body` is a file id |
+| 6 | voice | seen in 29.x: `Info.audio_ptt`, `Body` is the upload id of the voice message (not a file) |
 | 7 | voice | |
 | 8 | formatted | seen in 29.x: `Info.fmtMsgContent`, text in `Body` |
 | 9 | link | `Body` or `Info.URL`, preview in `Info` |
 | 10 | contact | `Info.Name`, `Info.PhoneNumber` |
 | 11 | file | `Info.fileInfo.FileName` |
 | 15 | pin | `Info.pin` with the pinned text |
-| 66 | deleted message | `Body` is the member id |
+| 66 | service | a member was added to a group: `Body` is the member id (MID) |
 | 72 | deleted for everyone | the original row turns into it: `Body` and `Info` are cleared |
-| 77 | service | no text |
+| 67, 69 | service | several members were added, a member was removed by an admin |
+| 77 | service | a member left the group |
 | 80 | call | seen in 29.x: `Info.desktop_info.call_type`, `call_status` |
 
 Code 7 comes from the Viber protocol and was not seen in the test data.
-Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65, 67,
-69 (service-like, with `Body`).
+Unknown codes are reported as `typeN`: 29.x also has 0 (no text) and 65 (service-like, with `Body`).
 
 ## Info JSON
 

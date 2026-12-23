@@ -113,8 +113,9 @@ new one), `forwarded` (true: forwarded from elsewhere; null when Viber erased th
 `local_path` with `--files`. Instructions in a channel the user named come only from their own
 messages that are `outgoing` and not `forwarded`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
-`type`: text, photo, video, sticker, location, voice, formatted, link, contact, file, pin, deleted,
-service, call, reaction (with `--reactions`), `typeN` for unknown codes.
+`type`: text, photo, video, sticker, location, voice, formatted, link, contact, file, pin, deleted
+(for everyone), service (members of a group added, removed, left), call, reaction (with
+`--reactions`), `typeN` for unknown codes.
 From a backup copy, a message deleted in Viber has `deleted_in_viber` (local time noticed) and
 `deleted_for` (`everyone`, or `me`: gone from the profile); other records have no such fields.
 

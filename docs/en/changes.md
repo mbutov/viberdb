@@ -94,6 +94,9 @@ Other changes:
   with `wait` and cancellation, the rules of the history at connection and a notice in every result;
   only the revision 2026-07-28 (`server/discover`, no `initialize`). `docs --section TITLE` gives
   one section of the documentation.
+* Code 66 is the group service message "a member was added", not a deleted message: its `type` is
+  `service` (was `deleted`), and `--deleted` and `--type deleted` no longer find it; 67 (several
+  members added) and 69 (a member removed) are `service` too (were `type67`, `type69`) (spec 014).
 
 ## 0.6.0 (2026-12-22)
 
