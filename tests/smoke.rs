@@ -2,6 +2,7 @@
 //! The history stays private: the test checks the shape of the output and never prints it (assertion
 //! messages carry only the exit status and stderr, which has no data); the decrypted copy goes into a
 //! temporary cache that is deleted afterwards, not into the cache of the user.
+//! VIBERDB_NO_SMOKE=1 skips it: for sessions that must not touch the real history.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -36,6 +37,10 @@ fn json_lines(cache: &Path, args: &[&str]) -> Vec<serde_json::Value> {
 fn info_chats_messages() {
     if !have_profile() {
         eprintln!("no local Viber profile, skipped");
+        return;
+    }
+    if std::env::var_os("VIBERDB_NO_SMOKE").is_some_and(|v| v == "1") {
+        eprintln!("VIBERDB_NO_SMOKE=1, skipped");
         return;
     }
     let cache = tempfile::tempdir().unwrap();

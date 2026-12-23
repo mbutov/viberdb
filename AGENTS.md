@@ -227,6 +227,11 @@ plain SQLite database with 12 reserved bytes, encrypted page by page in the
 SEE format, and WAL journals of real SQLite transactions with encrypted
 frames; the unit tests include it from `src/main.rs`, `tests/cli.rs` builds a
 whole profile with it (the key from `src/keys.rs`).
+`tests/support/history.rs` is one synthetic history in the tables of each
+schema (69, 83, 85); `tests/golden.rs` runs the reading commands on it in the
+three formats and compares the outputs with `tests/golden/` (Unix, `TZ=UTC`).
+A change of output shows up there: `VIBERDB_BLESS=1 cargo test --test golden`
+writes the files anew; review their diff in the PR.
 
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
@@ -239,7 +244,8 @@ step (`tests/docs.rs` checks that they name every command). README and
 README.ru are short and point to the site.
 
 Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
-nothing where there is none), `cargo clippy --all-targets -- -D warnings` and
+nothing where there is none; sessions that must not touch the real history
+set `VIBERDB_NO_SMOKE=1` or run `cargo test -- --skip info_chats_messages`), `cargo clippy --all-targets -- -D warnings` and
 `cargo fmt --check` clean.
 Style: few common crates, small functions, no `unwrap` outside tests, English
 comments and docs.
