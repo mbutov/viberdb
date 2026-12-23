@@ -1,0 +1,28 @@
+event	cursor	time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	edit_of	deleted_for
+message	1.0.0	2025-12-06 05:47:40	1765000060000	10	Alice	false	Alice	+375000000002	text	Привет	1001								false		
+message	2.0.0	2025-12-06 05:48:40	1765000120000	10	Alice	true	me		text	hello / second line	1002	1001	Привет						false		
+message	3.0.0	2025-12-06 05:49:40	1765000180000	10	Alice	false	Alice	+375000000002	contact	Bob +375000000003	1003								false		
+message	4.0.0	2025-12-06 05:50:40	1765000240000	10	Alice	false	Alice	+375000000002	link	https://example.org/a	1004								false		
+message	5.0.0	2025-12-06 05:51:40	1765000300000	10	Alice	false	Alice	+375000000002	photo	look	1005			photo.jpg	5	5ae0c1c8a5260bc7b6648f6fbd115c35	/elsewhere/photo.jpg	/elsewhere/thumb-5.jpg	false		
+message	6.0.0	2025-12-06 05:52:40	1765000360000	10	Alice	false	Alice	+375000000002	file		1006			report.pdf	7	734526549aa5456d071139d61e90b9c0	/elsewhere/report.pdf		false		
+message	7.0.0	2025-12-06 05:53:40	1765000420000	10	Alice	false	Alice	+375000000002	deleted		1007								false		
+message	8.0.0	2025-12-06 05:54:40	1765000480000	10	Alice	false	Alice	+375000000002	type99		1008								false		
+message	9.0.0	2025-12-06 05:55:40	1765000540000	10	Alice	false	Alice	+375000000002	unknown	no type	1009								false		
+message	10.0.0	2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby	+375000000003	text	"tab	here, ""quoted"""	1010								false		
+message	11.0.0	2025-12-06 05:57:40	1765000660000	20	Family	true	me		sticker		1011								false		
+message	12.0.0	2025-12-06 05:58:40	1765000720000	30	+375000000004	false	+375000000004	+375000000004	text	yo	1012								false		
+edited	13.0.0	2025-12-06 05:59:40	1765000780000	10	Alice	true	me		text	hello! / second line	1013								true	1002	
+edited	14.0.0	2025-12-06 06:00:40	1765000840000	30	+375000000004	false	+375000000004	+375000000004	text	yo!	1014								true	999	
+message	15.0.0	2025-12-06 06:01:40	1765000900000	30	+375000000004	false	+375000000004	+375000000004	deleted		1015								false		
+message	16.0.0	2025-12-06 06:02:40	1765000960000	20	Family	false	Alice	+375000000002	service		1016								false		
+message	17.0.0	2025-12-06 06:03:40	1765001020000	10	Alice	false	Alice	+375000000002	call		1017								false		
+message	18.0.0	2025-12-06 06:04:40	1765001080000	10	Alice	true	me		voice		1018								false		
+message	19.0.0	2025-12-06 06:05:40	1765001140000	20	Family	true	me		pin		1019								false		
+message	20.0.0	2025-12-06 06:06:40	1765001200000	70	Карл	false	Карл	+375000000005	formatted	*bold* text	1020								false		
+message	21.0.0	2025-12-06 06:07:40	1765001260000	70	Карл	true	me		location		1021								false		
+message	22.0.0	2025-12-06 06:08:40	1765001320000	70	Карл	false	Карл	+375000000005	video		1022			clip.mp4				/elsewhere/thumb-22.jpg	false		
+message	23.0.0	2025-12-06 06:09:40	1765001380000	70	Карл	false	Карл	+375000000005	file		1023			lost.zip	9		/elsewhere/lost.zip		false		
+reaction	23.51.0	2025-12-06 06:16:40	1765001800000	10	Alice	false	Alice	+375000000002	reaction	reaction to message 1002	2051								false		
+reaction	23.52.0	2025-12-06 06:17:40	1765001860000	20	Family	true	me		reaction	reaction to message 1010	2052								false		
+--- stderr
+cursor 23.52.0

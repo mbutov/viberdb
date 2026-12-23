@@ -1,0 +1,4 @@
+{"time":"2025-12-06 05:51:40","sender":"Alice","type":"photo","file_name":"photo.jpg","status":"file","path":"<TMP>/ViberPC/ViberDownloads/photo.jpg","copied_to":"<TMP>/out/2025-12/2025-12-06_055140_Alice.jpg","token":1005}
+{"time":"2025-12-06 05:52:40","sender":"Alice","type":"file","file_name":"report.pdf","status":"file","path":"<TMP>/ViberPC/ViberDownloads/renamed.pdf","copied_to":"<TMP>/out/2025-12/2025-12-06_055240_Alice.pdf","token":1006}
+--- stderr
+files 2, thumbnails only 0, missing 0; copied 0, already there 2

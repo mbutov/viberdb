@@ -1,0 +1,28 @@
+2025-12-06 05:47:40 [Alice] Alice: Привет
+2025-12-06 05:48:40 [Alice] me: (reply to: Привет) hello
+    second line
+2025-12-06 05:49:40 [Alice] Alice: [contact] Bob +375000000003
+2025-12-06 05:50:40 [Alice] Alice: [link] https://example.org/a
+2025-12-06 05:51:40 [Alice] Alice: [photo: photo.jpg] look
+2025-12-06 05:52:40 [Alice] Alice: [file: report.pdf]
+2025-12-06 05:53:40 [Alice] Alice: [deleted]
+2025-12-06 05:54:40 [Alice] Alice: [type99]
+2025-12-06 05:55:40 [Alice] Alice: [unknown] no type
+2025-12-06 05:56:40 [Family] Bobby: tab	here, "quoted"
+2025-12-06 05:57:40 [Family] me: [sticker]
+2025-12-06 05:58:40 [+375000000004] +375000000004: yo
+2025-12-06 05:59:40 [Alice] me: hello!
+    second line (edited)
+2025-12-06 06:00:40 [+375000000004] +375000000004: yo! (edited)
+2025-12-06 06:01:40 [+375000000004] +375000000004: [deleted]
+2025-12-06 06:02:40 [Family] Alice: [service]
+2025-12-06 06:03:40 [Alice] Alice: [call]
+2025-12-06 06:04:40 [Alice] me: [voice]
+2025-12-06 06:05:40 [Family] me: [pin]
+2025-12-06 06:06:40 [Карл] Карл: [formatted] *bold* text
+2025-12-06 06:07:40 [Карл] me: [location]
+2025-12-06 06:08:40 [Карл] Карл: [video: clip.mp4]
+2025-12-06 06:09:40 [Карл] Карл: [file: lost.zip]
+2025-12-06 06:16:40 [Alice] Alice: [reaction] reaction to message 1002
+2025-12-06 06:17:40 [Family] me: [reaction] reaction to message 1010
+cursor 52.0.0

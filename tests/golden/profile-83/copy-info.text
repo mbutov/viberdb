@@ -1,0 +1,16 @@
+backup      : <TMP>/backup
+created     : <NOW>
+updated     : <NOW>
+viberdb     : <VERSION>
+machine     : <MACHINE>
+platform    : linux-x86_64
+account     : 375000000001 Me default=true in_profile=true schema=83 messages=23 state=<NOW>
+account     : 375000000001
+decrypted   : <TMP>/backup/375000000001/history-1.db
+schema_version: 83
+schema_described: true
+viber_version: 29.7.0.15
+events      : 23
+chats       : 7
+contacts    : 5
+last_event  : 2025-12-06 06:09:40

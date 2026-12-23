@@ -1,0 +1,13 @@
+time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited
+2025-12-06 05:47:40	1765000060000	10	Alice	false	Alice	+375000000002	text	Привет	1001								false
+2025-12-06 05:48:40	1765000120000	10	Alice	true	me		text	hello / second line	1002	1001	Привет						true
+2025-12-06 05:49:40	1765000180000	10	Alice	false	Alice	+375000000002	contact	Bob +375000000003	1003								false
+2025-12-06 05:50:40	1765000240000	10	Alice	false	Alice	+375000000002	link	https://example.org/a	1004								false
+2025-12-06 05:51:40	1765000300000	10	Alice	false	Alice	+375000000002	photo	look	1005			photo.jpg	5	5ae0c1c8a5260bc7b6648f6fbd115c35	/elsewhere/photo.jpg	/elsewhere/thumb-5.jpg	false
+2025-12-06 05:52:40	1765000360000	10	Alice	false	Alice	+375000000002	file		1006			report.pdf	7	734526549aa5456d071139d61e90b9c0	/elsewhere/report.pdf		false
+2025-12-06 05:53:40	1765000420000	10	Alice	false	Alice	+375000000002	deleted		1007								false
+2025-12-06 05:54:40	1765000480000	10	Alice	false	Alice	+375000000002	type99		1008								false
+2025-12-06 05:55:40	1765000540000	10	Alice	false	Alice	+375000000002	unknown	no type	1009								false
+2025-12-06 06:03:40	1765001020000	10	Alice	false	Alice	+375000000002	call		1017								false
+2025-12-06 06:04:40	1765001080000	10	Alice	true	me		voice		1018								false
+2025-12-06 06:16:40	1765001800000	10	Alice	false	Alice	+375000000002	reaction	reaction to message 1002	2051								false

@@ -1,0 +1,3 @@
+--- stderr
+viberdb: attachments need a profile: the files are found next to it (not with --plain)
+--- exit 1

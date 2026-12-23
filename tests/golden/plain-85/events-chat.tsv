@@ -1,0 +1,5 @@
+event	cursor	time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	edit_of	deleted_for
+message	10.0.0	2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby	+375000000003	text	"tab	here, ""quoted"""	1010								false		
+message	11.0.0	2025-12-06 05:57:40	1765000660000	20	Family	true	me		sticker		1011								false		
+--- stderr
+cursor 11.0.0

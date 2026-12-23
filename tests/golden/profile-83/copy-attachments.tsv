@@ -1,0 +1,5 @@
+time	sender	type	file_name	status	path	copied_to	token
+2025-12-06 05:51:40	Alice	photo	photo.jpg	file	<TMP>/backup/375000000001/files/2025-12/20251206-055140_1005.jpg		1005
+2025-12-06 05:52:40	Alice	file	report.pdf	file	<TMP>/backup/375000000001/files/2025-12/20251206-055240_1006.pdf		1006
+--- stderr
+files 2, thumbnails only 0, missing 0
