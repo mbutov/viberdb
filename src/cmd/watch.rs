@@ -7,7 +7,6 @@ use clap::Args;
 use super::follow::{self, Deletions};
 use super::{Ctx, Status, chat_ids, render};
 use crate::base::error::Result;
-use crate::base::paths;
 use crate::history::{Batch, Body, Event, Follow, Since};
 use crate::history::{Cursor, Data, Query};
 use crate::out::{Row, Sink};
@@ -41,16 +40,15 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         .filter(|s| !s.is_empty())
         .map(|s| crate::history::parse_since(s, chrono::Utc::now().timestamp_millis()))
         .transpose()?;
-    let s = &ctx.source;
-    let prof = s.profile()?;
-    let acc = prof.account(s.account.as_deref())?;
-    let session = Session::new(&paths::cache(), &prof, &acc, s.key()?)?;
+    let prof = ctx.profile()?;
+    let acc = ctx.account(&prof)?;
+    let session = Session::new(&crate::store::cache::default_dir(), &prof, &acc, ctx.key()?)?;
     if session.cache.load_meta().is_none() {
         sink.note("viberdb: building the cache of the account (once)");
     }
     sink.columns(crate::history::COLUMNS);
     let seen = live::State::of(&acc.db);
-    let report = session.sync(s.refresh)?;
+    let report = session.sync(ctx.source.refresh)?;
     if report.sync == Sync::Stale {
         sink.note(&lag_warning(&report));
     }

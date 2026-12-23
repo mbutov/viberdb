@@ -9,7 +9,6 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use crate::base::error::{Result, fail};
-use crate::base::paths;
 use crate::store::cache::{self, Cache, Source, Sync, SyncReport};
 use crate::store::keys;
 use crate::store::live::Snapshot;
@@ -41,7 +40,7 @@ impl Decrypted {
 /// Commands open their SQLite connection to the cache only after this: a sync must not run while this
 /// process has the cache open (cache.rs, write_changes).
 pub fn decrypt(profile: &Profile, account: &Account, explicit_key: Option<&str>, refresh: bool) -> Result<Decrypted> {
-    decrypt_in(&paths::cache(), profile, account, explicit_key, refresh)
+    decrypt_in(&crate::store::cache::default_dir(), profile, account, explicit_key, refresh)
 }
 
 pub fn decrypt_in(

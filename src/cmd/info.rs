@@ -2,7 +2,8 @@
 
 use serde_json::{Map, Value};
 
-use super::{Ctx, Source, Status};
+use super::ctx::Origin;
+use super::{At, Ctx, Status};
 use crate::backup;
 use crate::base::error::{Error, Result};
 use crate::base::json::plain;
@@ -49,9 +50,8 @@ fn account_line(acc: &Value) -> String {
 }
 
 pub fn run(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Status> {
-    let s = &ctx.source;
-    let mut info = where_from(s)?;
-    match counts(s, sink) {
+    let mut info = where_from(ctx)?;
+    match counts(ctx, sink) {
         Ok(more) => info.extend(more),
         Err(Error::Io(e)) => return Err(Error::Io(e)),
         Err(e) => {
@@ -64,16 +64,17 @@ pub fn run(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Status> {
 }
 
 /// The backup copy, the plain copy or the profile with its accounts.
-fn where_from(s: &Source) -> Result<Map<String, Value>> {
-    if let Some(dir) = s.backup_dir()? {
-        return backup::info(&dir);
-    }
+fn where_from(ctx: &Ctx) -> Result<Map<String, Value>> {
     let mut info = Map::new();
-    if let Some(plain) = &s.plain {
-        info.insert("plain".into(), Value::from(show(&abspath(plain))));
-        return Ok(info);
+    match &ctx.source.at {
+        At::Backup(dir) => return backup::info(dir),
+        At::Plain(plain) => {
+            info.insert("plain".into(), Value::from(show(&abspath(plain))));
+            return Ok(info);
+        }
+        At::Live => {}
     }
-    let prof = s.profile()?;
+    let prof = ctx.profile()?;
     let source = if prof.machine_id_given() {
         "given"
     } else if prof.is_copy() {
@@ -91,19 +92,22 @@ fn where_from(s: &Source) -> Result<Map<String, Value>> {
     Ok(info)
 }
 
-fn counts(s: &Source, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
-    let o = s.open(sink)?;
+fn counts(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
+    let o = ctx.open(sink)?;
     let c = &o.data.con;
     let one = |sql: &str| -> Result<Value> { Ok(c.query_row(sql, [], |r| r.get_ref(0).map(sqlite::json))?) };
     let mut m = Map::new();
-    if let Some(acc) = &o.account {
-        m.insert("account".into(), Value::from(acc.id.clone()));
+    match &o.origin {
+        Origin::Live { account, .. } => {
+            m.insert("account".into(), Value::from(account.id.clone()));
+        }
+        Origin::Backup { entry, .. } => {
+            m.insert("account".into(), Value::from(entry.id.clone()));
+        }
+        Origin::Plain => {}
     }
-    if let Some((_, entry)) = &o.backup {
-        m.insert("account".into(), Value::from(entry.id.clone()));
-    }
-    m.insert("decrypted".into(), Value::from(show(&o.path)));
-    if let Some(d) = &o.decrypted {
+    m.insert("decrypted".into(), Value::from(show(&o.db)));
+    if let Origin::Live { decrypted: d, .. } = &o.origin {
         let r = &d.report;
         m.insert("key_scheme".into(), Value::from(d.key_scheme));
         m.insert("cache".into(), Value::from(show(d.path())));

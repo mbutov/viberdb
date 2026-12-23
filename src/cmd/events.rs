@@ -8,7 +8,6 @@ use serde_json::{Map, Value};
 use super::follow::{self, Deletions};
 use super::{Ctx, Status, chat_ids, render};
 use crate::base::error::Result;
-use crate::base::paths;
 use crate::history::{Batch, Follow};
 use crate::history::{Cursor, Data};
 use crate::out::{Record, Row, Sink};
@@ -68,17 +67,16 @@ fn batch(data: &Data, deletions: Deletions<'_>, from: Option<Cursor>, p: &Params
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let pause = follow::interval(p.interval)?;
     let from = p.after.as_deref().filter(|s| !s.is_empty()).map(crate::history::parse_cursor).transpose()?;
-    let s = &ctx.source;
-    if s.plain.is_some() {
+    if ctx.plain().is_some() {
         // a plain copy does not change: no waiting, no deletions (002 FR-004)
-        let o = s.open(sink)?;
+        let o = ctx.open(sink)?;
         return print(sink, &batch(&o.data, Deletions::Plain, from, p)?);
     }
-    let prof = s.profile()?;
-    let acc = prof.account(s.account.as_deref())?;
-    let session = Session::new(&paths::cache(), &prof, &acc, s.key()?)?;
+    let prof = ctx.profile()?;
+    let acc = ctx.account(&prof)?;
+    let session = Session::new(&crate::store::cache::default_dir(), &prof, &acc, ctx.key()?)?;
     let deadline = Instant::now() + Duration::from_secs(p.wait);
-    let mut refresh = s.refresh;
+    let mut refresh = ctx.source.refresh;
     loop {
         let seen = live::State::of(&acc.db);
         let report = session.sync(refresh)?;

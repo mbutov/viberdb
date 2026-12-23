@@ -128,18 +128,22 @@ Rust, one crate, `src/` in layers (directories); the target structure and the st
 are in `specs/015-code-structure`:
 
 * `main.rs` - only `cli::main()`.
-* `cli/` - argv (clap), the global options, stdout and stderr, exit codes,
-  broken pipe; the only layer that prints.
+* `cli/` - argv (clap), the global options (`source.rs`: where the data is,
+  turned into `cmd::SourceSpec`), stdout and stderr, exit codes, broken
+  pipe; the only layer that prints.
 * `cmd/` - one file per command: `Params` (clap `Args`) and
   `run(ctx, &params, sink)`; a command never prints or exits, its records
   and notes go to the `Sink` (`out/sink.rs`). `Command::accepts` is the one
   table of which sources (`--plain`, `--backup`) a command takes.
-  `source.rs` - the global options of the source and the opened history;
+  `ctx.rs` - `Ctx`: the source (live profile, `--plain`, `--backup`);
+  `Ctx::ready` syncs the cache and gives only a path, `Ctx::open` then opens
+  the history (`Opened`: the history and its `Origin`, which tells where the
+  files of messages are);
   `render.rs` - the text of messages and events; `follow.rs` - event
   records of `watch` and `events` (below).
 * `base/` - uses no other layer:
   * `error.rs` - `Error`, `Result`, `fail`, `note!`; `paths.rs` - `~`,
-    absolute paths, private files and directories, the cache directory.
+    absolute paths, private files and directories.
   * `platform.rs` - what differs between the platforms: home, profile and
     cache locations, the machine id (`/etc/machine-id`, `IOPlatformUUID`,
     `MachineGuid` without dashes), release file names (`linux-x86_64`,

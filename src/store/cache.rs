@@ -30,6 +30,14 @@ use crate::store::journal;
 use crate::store::live::{self, Consistent, Snapshot, State};
 use crate::store::see::{Key, Layout, SQLITE_MAGIC};
 
+/// ~/.cache/viberdb, ~/Library/Caches/viberdb on macOS (or $XDG_CACHE_HOME/viberdb).
+pub fn default_dir() -> PathBuf {
+    match std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        Some(x) => PathBuf::from(x).join("viberdb"),
+        None => crate::base::platform::cache_base().join("viberdb"),
+    }
+}
+
 /// Version of the cache format; 1 and 2 were the copies exported by viberdb-unsee (other files, no
 /// reserve), which are made anew.
 pub const FORMAT: i64 = 3;

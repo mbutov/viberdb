@@ -63,14 +63,6 @@ pub fn abspath(p: impl AsRef<Path>) -> PathBuf {
     out
 }
 
-/// ~/.cache/viberdb, ~/Library/Caches/viberdb on macOS (or $XDG_CACHE_HOME/viberdb).
-pub fn cache() -> PathBuf {
-    match env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
-        Some(x) => PathBuf::from(x).join("viberdb"),
-        None => crate::base::platform::cache_base().join("viberdb"),
-    }
-}
-
 /// canonicalize() on Windows gives a verbatim path (\\?\C:\...); the usual form for a drive path.
 pub fn plain_windows_path(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();

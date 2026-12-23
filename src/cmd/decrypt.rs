@@ -20,15 +20,14 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let s = &ctx.source;
-    let key = s.key()?;
-    let prof = s.profile()?;
-    let acc = prof.account(s.account.as_deref())?;
+    let key = ctx.key()?;
+    let prof = ctx.profile()?;
+    let acc = ctx.account(&prof)?;
     let target = p.output.as_deref().map(abspath);
     if let Some(t) = &target {
         check_output(&prof, t, p.force)?;
     }
-    let d = decrypt(&prof, &acc, key, s.refresh)?;
+    let d = decrypt(&prof, &acc, key, ctx.source.refresh)?;
     if let Some(w) = d.lag() {
         sink.note(&w);
     }

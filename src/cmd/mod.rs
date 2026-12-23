@@ -6,6 +6,7 @@ mod attachments;
 mod backup;
 mod chats;
 mod contacts;
+mod ctx;
 mod decrypt;
 mod docs;
 mod events;
@@ -15,7 +16,6 @@ mod install;
 mod messages;
 mod render;
 mod search;
-mod source;
 mod sql;
 mod watch;
 
@@ -25,12 +25,7 @@ use crate::base::error::{Result, fail};
 use crate::history::{Data, parse_time};
 use crate::out::Sink;
 
-pub use source::Source;
-
-/// What every command gets: the global options.
-pub struct Ctx {
-    pub source: Source,
-}
+pub use ctx::{At, Ctx, SourceSpec};
 
 /// How a command ended when it did not fail: `Failed` gives exit code 1 after the output (an `info` that
 /// could not open the history, a `backup` with a failed account).
@@ -118,18 +113,20 @@ impl Command {
         }
     }
 
-    /// Refuses a source the command does not take: --backup first, then --backup with --plain, then
-    /// --plain.
-    pub fn check(&self, s: &Source) -> Result<()> {
+    /// Refuses a source the command does not take (`plain`, `backup`: whether --plain and --backup are
+    /// given): --backup first, then --backup with --plain, then --plain.
+    pub fn check(&self, plain: bool, backup: bool) -> Result<()> {
         let a = self.accepts();
         if !a.source {
             return Ok(());
         }
-        if let (Some(why), Some(_)) = (a.backup, &s.backup) {
+        if let (Some(why), true) = (a.backup, backup) {
             return fail(why);
         }
-        s.backup_dir()?;
-        if let (Some(why), Some(_)) = (a.plain, &s.plain) {
+        if plain && backup {
+            return fail("--backup and --plain cannot be used together");
+        }
+        if let (Some(why), true) = (a.plain, plain) {
             return fail(why);
         }
         Ok(())

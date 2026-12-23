@@ -32,15 +32,15 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let outcome = if p.check {
         backup::check(&dir, p.repair)?
     } else {
-        let prof = s.profile()?;
+        let prof = ctx.profile()?;
         let opts = backup::Options {
             dir: &dir,
             no_files: p.no_files,
             force: p.force,
             account: s.account.as_deref(),
-            key: s.key()?,
+            key: ctx.key()?,
             refresh: s.refresh,
-            cache_dir: paths::cache(),
+            cache_dir: crate::store::cache::default_dir(),
         };
         backup::run(&prof, &opts)?
     };

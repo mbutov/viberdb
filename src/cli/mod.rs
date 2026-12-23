@@ -1,15 +1,18 @@
 //! The command line: argv parsed by clap, the global options, stdout and stderr, exit codes. The only
 //! layer that prints.
 
+mod source;
+
 use std::io;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
 
 use crate::base::platform;
-use crate::cmd::{Command, Ctx, Source, Status};
+use crate::cmd::{Command, Ctx, Status};
 use crate::out::{Format, Out, Sink};
 use crate::setup;
+use source::Source;
 
 #[derive(Parser)]
 #[command(
@@ -51,8 +54,9 @@ pub fn main() -> ExitCode {
         return ExitCode::from(1);
     };
     let mut out = Out::new(a.format, Box::new(io::stdout()), Box::new(io::stderr()), platform::stdout_closed);
-    let ctx = Ctx { source: a.src };
-    let r = cmd.check(&ctx.source).and_then(|()| cmd.run(&ctx, &mut out)).and_then(|status| {
+    let checked = cmd.check(a.src.plain.is_some(), a.src.backup.is_some());
+    let ctx = Ctx { source: a.src.spec() };
+    let r = checked.and_then(|()| cmd.run(&ctx, &mut out)).and_then(|status| {
         out.flush()?; // a closed pipe shows up here for short outputs
         Ok(status)
     });
