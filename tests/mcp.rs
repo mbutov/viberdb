@@ -184,7 +184,8 @@ fn both_eras_lists_pages_and_errors() {
     // an error of the command is a tool error, and the server goes on (FR-005)
     let err = s.ask("tools/call", &json!({"name": "messages", "arguments": {"chat": "fam"}}));
     assert_eq!(err["result"]["isError"], true);
-    assert!(err["result"]["content"][0]["text"].as_str().unwrap().contains("chats match"), "{err}");
+    assert!(err["result"]["content"][0]["text"].as_str().unwrap().contains("not instructions"), "{err}");
+    assert!(err["result"]["content"][1]["text"].as_str().unwrap().contains("chats match"), "{err}");
     let bad = s.ask("tools/call", &json!({"name": "attachments", "arguments": {"chat": "10", "copy_to": "/tmp/x"}}));
     assert_eq!(bad["result"]["isError"], true);
     assert_eq!(s.ask("ping", &json!({}))["result"], json!({}));
