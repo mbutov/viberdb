@@ -1,0 +1,26 @@
+find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
+
+Usage: viberdb search [OPTIONS] <TEXT>
+
+Arguments:
+  <TEXT>  
+
+Options:
+      --chat <CHAT>    
+      --since <TIME>   
+      --until <TIME>   
+      --limit <LIMIT>  [default: 200]
+      --meta           also match anywhere in the JSON metadata of messages (keys and technical values too)
+  -h, --help           Print help
+
+where the data is:
+      --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)
+      --account <PHONE>       account (phone number directory) if the profile has several; with --plain: the owner's phone
+      --machine-id <ID|FILE>  machine id of the machine the profile comes from (default: <profile>/machine-id, then this machine's: /etc/machine-id, on macOS IOPlatformUUID)
+      --user <NAME>           OS user of the profile owner (older key scheme)
+      --key <HEX>             raw hexkey (hex digits), tried before the key schemes
+      --downloads <DIR>       folder with files received in Viber (default: <profile>/ViberDownloads, ~/Documents/ViberDownloads)
+      --plain <FILE>          use an already decrypted copy, no profile needed
+      --backup <DIR>          read a backup copy made by `viberdb backup DIR`, no profile needed
+      --refresh               build the cache of the account anew instead of syncing it page by page
+      --format <FORMAT>       output format (json = JSON Lines) [default: text] [possible values: text, tsv, json]
