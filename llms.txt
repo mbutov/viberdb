@@ -97,7 +97,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
 - `docs [schema] [--full] [--section TITLE]` - this text (or the database for `sql` in full: tables,
-  codes, Viber versions and schemas; or the whole documentation, or one section of it, for example
+  codes, query samples, Viber versions and schemas; or the whole documentation, or one section of it, for example
   `--section "Message types"`) from the binary, without network.
 - `mcp` - an MCP server on stdin/stdout for agents (see "MCP server" below); the user starts it from the
   settings of their agent.
@@ -152,6 +152,7 @@ client that sends `initialize` gets an error. Setup: `claude mcp add viberdb -- 
 - [The key](https://mbutov.github.io/viberdb/keys/): how the key is derived on each system
 - [The database](https://mbutov.github.io/viberdb/schema/): the tables of the Viber database for `sql`
 - [Codes](https://mbutov.github.io/viberdb/codes/): message types, statuses, flags, roles, calls, reactions
+- [Queries](https://mbutov.github.io/viberdb/queries/): typical `sql` queries for each schema
 - [Viber versions](https://mbutov.github.io/viberdb/versions/): the supported Viber versions, the schemas and the transitions between them
 - [llms-full.txt](https://mbutov.github.io/viberdb/llms-full.txt): the whole documentation in one file
 - [AGENTS.md](https://github.com/mbutov/viberdb/blob/master/AGENTS.md): for agents that change the code

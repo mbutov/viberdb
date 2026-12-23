@@ -7,9 +7,10 @@ use std::fs;
 use std::path::PathBuf;
 
 /// The pages of llms-full.txt, in the order of the site.
-const PAGES: [&str; 6] = ["index", "changes", "keys", "schema", "codes", "versions"];
-/// The pages of `docs schema` (spec 014 FR-007): the tables, the codes, the versions and transitions.
-const SCHEMA_PAGES: [&str; 3] = ["schema", "codes", "versions"];
+const PAGES: [&str; 7] = ["index", "changes", "keys", "schema", "codes", "queries", "versions"];
+/// The pages of `docs schema` (spec 014 FR-007): the tables, the codes, the samples, the versions and
+/// transitions.
+const SCHEMA_PAGES: [&str; 4] = ["schema", "codes", "queries", "versions"];
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));

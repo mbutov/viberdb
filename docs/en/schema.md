@@ -1,8 +1,8 @@
 # Viber Desktop database
 
 This page describes the tables of the account database of Viber Desktop for the `sql` command and for
-any SQLite program; [the codes](codes.md) of their columns and [the Viber versions and
-schemas](versions.md) with the transitions between them are on pages of their own.
+any SQLite program: [the codes](codes.md) of their columns, [query samples](queries.md), [the Viber
+versions and schemas](versions.md) with the transitions between them.
 Facts come from Viber Desktop for Linux 27.3.0.2 and 29.7.0.15, macOS and Windows 29.9.2, and
 Windows 13.9.1.10-27.3.0 installed one over another on one profile; what was only read from the Viber
 binary, and not seen in data, is marked on [the codes page](codes.md).

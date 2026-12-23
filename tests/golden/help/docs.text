@@ -3,7 +3,7 @@ print the documentation for agents (llms.txt) from the binary
 Usage: viberdb docs [OPTIONS] [TOPIC]
 
 Arguments:
-  [TOPIC]  schema: the documentation of the database in full (tables, codes, Viber versions) [possible values: schema]
+  [TOPIC]  schema: the documentation of the database in full (tables, codes, query samples, Viber versions) [possible values: schema]
 
 Options:
       --full             the whole documentation (llms-full.txt)

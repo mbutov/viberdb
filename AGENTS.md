@@ -86,7 +86,7 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
 * `docs [schema] [--full] [--section TITLE]` - `llms.txt` (or the pages of the
-  database, `docs/en/{schema,codes,versions}.md`; or `llms-full.txt`, or one
+  database, `docs/en/{schema,codes,queries,versions}.md`; or `llms-full.txt`, or one
   section of it) from the binary.
 * `mcp` - an MCP server on stdin and stdout (spec 011): the reading commands
   (`info`, `chats`, `contacts`, `messages`, `search`, `attachments` without
@@ -127,7 +127,8 @@ contact (text is name and phone), file, pin, deleted (72, for everyone), service
 (66, 67, 69, 77: members of a group added, removed, left), call, reaction
 (with `--reactions`; text names the token of the liked message),
 `typeN` for unknown codes, or `unknown` when the message has no type.
-Table layout: `docs/en/schema.md`; codes: `docs/en/codes.md`; Viber versions,
+Table layout: `docs/en/schema.md`; codes: `docs/en/codes.md`; query samples:
+`docs/en/queries.md`; Viber versions,
 old schemas and their transitions: `docs/en/versions.md`.
 
 ## Attachments
@@ -357,6 +358,10 @@ schema (69, 83, 85); `tests/golden.rs` runs the reading commands on it in the
 three formats and compares the outputs with `tests/golden/` (Unix, `TZ=UTC`).
 A change of output shows up there: `VIBERDB_BLESS=1 cargo test --test golden`
 writes the files anew; review their diff in the PR.
+`tests/samples.rs` runs each query sample of `docs/en/queries.md` on the three
+schemas (the history with `samples_sql`) and compares it with
+`tests/golden/samples/` (the same file for every schema); the Russian page must
+have the same SQL.
 
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
