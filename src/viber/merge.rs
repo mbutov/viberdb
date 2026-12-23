@@ -1,0 +1,137 @@
+//! What the merge of a backup history (spec 002, `backup/history.rs`) asks of Viber's tables: the queries
+//! it reads them with and which tables it carries over, so that the backup itself names no table of Viber.
+//! `db` is the name of an attached database: `main` (the profile) or `old` (the previous history).
+
+use rusqlite::Connection;
+
+use super::schema::{Generation, columns};
+use crate::base::error::Result;
+
+/// What the ids of a column are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Id {
+    Contact,
+    Chat,
+    Event,
+    Reaction,
+}
+
+/// A table whose rows the merge carries over from the previous history: the rows are those of `key`, an
+/// id of `of`; the columns of `refs` hold ids of other rows.
+#[derive(Clone, Copy, Debug)]
+pub struct Table {
+    pub name: &'static str,
+    pub key: &'static str,
+    pub of: Id,
+    pub refs: &'static [(&'static str, Id)],
+    /// columns Viber keeps unique: a value the profile gives to another row is left out (null)
+    pub unique: &'static [&'static str],
+    /// a row that clashes with one of the profile is left out
+    pub ignore: bool,
+}
+
+const fn table(name: &'static str, key: &'static str, of: Id, refs: &'static [(&'static str, Id)]) -> Table {
+    Table { name, key, of, refs, unique: &[], ignore: false }
+}
+
+const PEOPLE: &[(&str, Id)] = &[("ContactID", Id::Contact)];
+const BOTH: &[(&str, Id)] = &[("ChatID", Id::Chat), ("ContactID", Id::Contact)];
+
+/// The tables carried over, in this order: the contacts and chats first, then what refers to them.
+pub fn carried(generation: Generation) -> Vec<Table> {
+    let mut out = vec![
+        Table { unique: &["MID", "EncryptedMID", "Number"], ..table("Contact", "ContactID", Id::Contact, &[]) },
+        table("ChatInfo", "ChatID", Id::Chat, &[]),
+        table("ChatRelation", "ChatID", Id::Chat, PEOPLE),
+        table("Events", "EventID", Id::Event, BOTH),
+    ];
+    out.push(match generation {
+        Generation::V27 => table("Messages", "EventID", Id::Event, &[]),
+        Generation::V29 => Table { ignore: true, ..table("Reactions", "ReactionID", Id::Reaction, BOTH) },
+    });
+    out
+}
+
+/// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code).
+pub fn messages(generation: Generation, db: &str) -> String {
+    match generation {
+        Generation::V29 => format!("select EventID, Token, ChatID, TimeStamp, Direction, MessageType from {db}.Events"),
+        Generation::V27 => format!(
+            "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type from {db}.Events e \
+             join {db}.Messages m on m.EventID = e.EventID where e.Type = 0"
+        ),
+    }
+}
+
+/// `"name"` if the columns have it, else null.
+fn column_or_null(cols: &[String], name: &str) -> String {
+    if cols.iter().any(|c| c == name) { format!("\"{name}\"") } else { "null".into() }
+}
+
+/// The contacts of `db` as (ContactID, MID, EncryptedMID, Number); a column the table lacks is null.
+pub fn contacts(con: &Connection, db: &str) -> Result<String> {
+    let cols = columns(con, db, "Contact")?;
+    Ok(format!(
+        "select ContactID, {}, {}, {} from {db}.Contact",
+        column_or_null(&cols, "MID"),
+        column_or_null(&cols, "EncryptedMID"),
+        column_or_null(&cols, "Number")
+    ))
+}
+
+/// The members of chats in `db` as (ChatID, ContactID).
+pub fn members(db: &str) -> String {
+    format!("select ChatID, ContactID from {db}.ChatRelation")
+}
+
+/// The chats of `db` as (ChatID, Token, Flags, PGType); a column the table lacks is null.
+pub fn chats(con: &Connection, db: &str) -> Result<String> {
+    let cols = columns(con, db, "ChatInfo")?;
+    Ok(format!(
+        "select ChatID, {}, {}, {} from {db}.ChatInfo",
+        column_or_null(&cols, "Token"),
+        column_or_null(&cols, "Flags"),
+        column_or_null(&cols, "PGType")
+    ))
+}
+
+/// The EventIDs of the profile.
+pub const EVENT_IDS: &str = "select EventID from main.Events";
+
+/// 27.x: the likes of the previous history as (EventID, the token of the liked message as text).
+pub const OLD_LIKES: &str = "select e.EventID, m.Body from old.Events e left join old.Messages m on m.EventID = e.EventID \
+     where e.Type = 3";
+
+/// 29.x: whether `db` has the table of reactions.
+pub fn has_reactions(con: &Connection, db: &str) -> Result<bool> {
+    Ok(!columns(con, db, "Reactions")?.is_empty())
+}
+
+/// 29.x: the ReactionIDs of the profile.
+pub const REACTION_IDS: &str = "select ReactionID from main.Reactions";
+/// 29.x: the reactions of the previous history as (ReactionID, MessageToken).
+pub const OLD_REACTIONS: &str = "select ReactionID, MessageToken from old.Reactions";
+
+/// Deletes the message ?1 of the profile (its rows in every table that holds a message).
+pub fn delete_message(generation: Generation) -> &'static [&'static str] {
+    match generation {
+        Generation::V29 => &["delete from main.Events where EventID = ?1"],
+        Generation::V27 => {
+            &["delete from main.Events where EventID = ?1", "delete from main.Messages where EventID = ?1"]
+        }
+    }
+}
+
+/// Every message of the history as translated from the schema ?1 (`ViberdbOrigin`), unless it has an
+/// origin already.
+pub const MARK_TRANSLATED: &str =
+    "insert or ignore into ViberdbOrigin (EventID, Token, Schema, Profile) select EventID, Token, ?1, 1 from Events";
+
+/// The versions of the previous history the profile does not have (the same tables, an older schema: the
+/// history keeps the newer one).
+pub const KEEP_VERSIONS: &str = "insert into main.Versions select * from old.Versions \
+     where VersionNumber not in (select VersionNumber from main.Versions)";
+
+/// The indexes of the previous history on the tables a translation from 69 makes anew.
+pub const OLD_INDEXES: &str = "select sql from old.sqlite_master where type = 'index' and sql is not null \
+     and tbl_name in ('Events', 'Reactions')";

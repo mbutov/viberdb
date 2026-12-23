@@ -35,15 +35,6 @@ const VIBER_TABLES: [&str; 10] = [
     "Settings",
 ];
 
-/// Files that may name Viber's tables, and why.
-const TABLE_EXCEPTIONS: &[(&str, &str)] = &[
-    (
-        "src/backup/history.rs",
-        "the merge of a backup history carries rows of every table of Viber over, table by table (spec 002)",
-    ),
-    ("src/backup/manifest.rs", "README.txt of a backup copy shows the owner a query over its tables"),
-];
-
 /// The code of a file without comments, as (code, string literals); `#[cfg(test)]` items are skipped.
 struct Scanned {
     code: String,
@@ -230,7 +221,7 @@ fn layers_use_only_the_layers_below() {
 fn only_the_viber_layer_names_viber_tables() {
     let mut wrong = Vec::new();
     for (rel, s) in files() {
-        if rel.starts_with("src/viber/") || TABLE_EXCEPTIONS.iter().any(|(f, _)| *f == rel) {
+        if rel.starts_with("src/viber/") {
             continue;
         }
         for lit in &s.strings {

@@ -39,7 +39,9 @@
   `mcp` по той же причине.
 - Слои `cli` и `cmd` используют `setup` (обновление старого бинарника при запуске, install).
 - Имена таблиц Viber вне `src/viber/`: слияние истории копии (`backup/history.rs`) и README копии
-  (`backup/manifest.rs`) - исключения с причиной в `tests/architecture.rs`.
+  (`backup/manifest.rs`) были исключениями с причиной в `tests/architecture.rs`. Решено (#100): SQL
+  слияния и таблицы, которые оно переносит, - в `viber/merge.rs`, строки README с именами таблиц - в
+  `viber/readme.rs` (текст README.txt тот же байт в байт); исключений в тесте нет.
 - Длинные функции копии 002 (`merge`, `run`, `check`, `load_side`, аргументы `plan`/`carry`) были с
   `#[expect(..., reason)]`. Решено (#99): они разделены на шаги, аргументы `plan` и `carry` собраны в
   структуры `Scope` и `Carry`; `#[expect]` по порогам `clippy.toml` в коде нет.

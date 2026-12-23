@@ -27,10 +27,16 @@ pub struct Layout {
     pub chat_flags: bool,
 }
 
+impl Generation {
+    /// The tables of the attached database `db` (main, old).
+    pub fn of(con: &Connection, db: &str) -> Result<Generation> {
+        Ok(if has_column(con, db, "Events", "MessageType")? { Generation::V29 } else { Generation::V27 })
+    }
+}
+
 impl Layout {
     pub fn detect(con: &Connection) -> Result<Layout> {
-        let generation =
-            if has_column(con, "main", "Events", "MessageType")? { Generation::V29 } else { Generation::V27 };
+        let generation = Generation::of(con, "main")?;
         Ok(Layout {
             generation,
             reactions_table: generation == Generation::V29 && has_column(con, "main", "Reactions", "ReactionID")?,
