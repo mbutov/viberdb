@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 #[allow(dead_code, reason = "only the key of a machine id")]
-#[path = "../src/keys.rs"]
+#[path = "../src/store/keys.rs"]
 mod keys;
 #[path = "support/sample.rs"]
 mod sample;
@@ -342,7 +342,7 @@ fn a_new_message_between_two_runs() {
 }
 
 /// The previous cache answers, with a warning, while another viberdb keeps reading it: deterministic, unlike
-/// a writer racing the reads (the cause "Viber kept writing" is tested in src/cache.rs with hooks).
+/// a writer racing the reads (the cause "Viber kept writing" is tested in src/store/cache.rs with hooks).
 #[test]
 fn the_previous_cache_answers_while_another_viberdb_reads_it() {
     let mut v = Viber::new(true);

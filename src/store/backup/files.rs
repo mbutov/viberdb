@@ -8,12 +8,12 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use super::manifest::{AccountEntry, FileEntry};
-use crate::data::{Attachments, Data, Message, Query, field, file_size, has_file, message_key};
-use crate::db;
-use crate::error::{IoContext, Result};
-use crate::json::truthy;
-use crate::paths::{self, extension, show};
-use crate::profile::{Account, Profile};
+use crate::base::error::{IoContext, Result};
+use crate::base::json::truthy;
+use crate::base::paths::{self, extension, show};
+use crate::base::sqlite;
+use crate::history::{Attachments, Data, Message, Query, field, file_size, has_file, message_key};
+use crate::store::profile::{Account, Profile};
 
 /// A file to copy: from the machine to `entry.path` (size and md5 are filled in by the copy).
 pub(super) struct Copy {
@@ -150,7 +150,9 @@ pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> 
         ))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let (Some(id), name) = (db::json(r.get_ref(0)?).as_i64(), db::text(r.get_ref(1)?)) else { continue };
+            let (Some(id), name) = (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::text(r.get_ref(1)?)) else {
+                continue;
+            };
             if !safe_name(&name) {
                 continue;
             }
@@ -195,6 +197,6 @@ pub(super) fn copy_file(from: &Path, to: &Path) -> Result<(u64, String)> {
         size += n as u64;
     }
     tmp.as_file().sync_all().at(tmp.path())?;
-    crate::cache::persist(tmp.into_temp_path(), to)?;
-    Ok((size, crate::hash::hex(&h.finalize())))
+    crate::store::cache::persist(tmp.into_temp_path(), to)?;
+    Ok((size, crate::base::hash::hex(&h.finalize())))
 }

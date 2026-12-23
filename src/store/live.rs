@@ -10,11 +10,11 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-use crate::error::{Error, IoContext, Result, fail};
-use crate::fileio::read_at;
-use crate::paths::show;
-use crate::see::{Layout, NONCE_LEN, Nonce};
-use crate::wal::Wal;
+use crate::base::error::{Error, IoContext, Result, fail};
+use crate::base::paths::show;
+use crate::store::io::read_at;
+use crate::store::see::{Layout, NONCE_LEN, Nonce};
+use crate::store::wal::Wal;
 
 /// Reads of the live files before giving up (the caller then answers from the cache it has).
 pub const TRIES: u32 = 5;
@@ -234,7 +234,7 @@ pub fn read_consistent<T>(
 mod tests {
     use super::*;
     use crate::sample::{self, WalWriter};
-    use crate::see::Key;
+    use crate::store::see::Key;
     use std::time::SystemTime;
 
     fn key() -> Key {
@@ -253,7 +253,7 @@ mod tests {
     fn plain_page(pgno: u32, fill: u8) -> Vec<u8> {
         let mut p = vec![fill; 512];
         if pgno == 1 {
-            p[..16].copy_from_slice(crate::see::SQLITE_MAGIC);
+            p[..16].copy_from_slice(crate::store::see::SQLITE_MAGIC);
             p[16..21].copy_from_slice(&[2, 0, 2, 2, 12]);
         }
         p
@@ -309,7 +309,7 @@ mod tests {
     #[test]
     fn pages_without_data_are_zeros() {
         // the lock-byte page moved to page 3 (only in this thread); the WAL grows the database to 7 pages
-        crate::see::TEST_PENDING_BYTE.with(|c| c.set(2 * 512));
+        crate::store::see::TEST_PENDING_BYTE.with(|c| c.set(2 * 512));
         let dir = tempfile::tempdir().unwrap();
         let mut w = WalWriter::new(512, (3, 4), false);
         w.encrypted_frame(7, &plain_page(7, 70), 7);
@@ -324,7 +324,7 @@ mod tests {
         let nonces = snap.nonces().unwrap();
         assert_eq!((nonces.len(), nonces[2], nonces[5]), (7, [0; 12], [0; 12]));
         assert_ne!(nonces[3], [0; 12]);
-        crate::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
+        crate::store::see::TEST_PENDING_BYTE.with(|c| c.set(0x4000_0000));
     }
 
     #[test]

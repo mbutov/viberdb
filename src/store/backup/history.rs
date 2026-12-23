@@ -9,8 +9,8 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use crate::db;
-use crate::error::Result;
+use crate::base::error::Result;
+use crate::base::sqlite;
 
 /// Version of the rules that build a history; a history of other rules is built again.
 pub const FORMAT: i64 = 1;
@@ -40,19 +40,19 @@ pub struct Built {
 /// The schema of a database (the last row of Versions, 69.0.0.0 -> 69) in `schema` (main, old).
 pub fn schema_version(con: &Connection, schema: &str) -> Option<i64> {
     let sql = format!("select VersionNumber from {schema}.Versions order by rowid desc limit 1");
-    let v = con.query_row(&sql, [], |r| r.get_ref(0).map(db::text)).ok()?;
+    let v = con.query_row(&sql, [], |r| r.get_ref(0).map(sqlite::text)).ok()?;
     v.split('.').next().and_then(|n| n.trim().parse().ok())
 }
 
 /// The Viber that wrote last (Settings.ViberVersion).
 pub fn viber_version(con: &Connection, schema: &str) -> Option<String> {
     let sql = format!("select Value from {schema}.Settings where Title = 'ViberVersion'");
-    con.query_row(&sql, [], |r| r.get_ref(0).map(db::text)).ok()
+    con.query_row(&sql, [], |r| r.get_ref(0).map(sqlite::text)).ok()
 }
 
 /// The schema and the Viber version of a database file.
 pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
-    let con = db::open_ro(path)?;
+    let con = sqlite::open_ro(path)?;
     Ok((schema_version(&con, "main"), viber_version(&con, "main")))
 }
 
@@ -145,7 +145,7 @@ fn load_messages(con: &Connection, layout: Layout, schema: &str) -> Result<Vec<M
     let mut rows = st.query([])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
-        let int = |i: usize| -> rusqlite::Result<Option<i64>> { Ok(db::json(r.get_ref(i)?).as_i64()) };
+        let int = |i: usize| -> rusqlite::Result<Option<i64>> { Ok(sqlite::json(r.get_ref(i)?).as_i64()) };
         out.push(Msg {
             id: int(0)?.unwrap_or(0),
             token: int(1)?.unwrap_or(0),
@@ -183,7 +183,7 @@ fn ids(con: &Connection, sql: &str) -> Result<HashSet<i64>> {
     let mut rows = st.query([])?;
     let mut out = HashSet::new();
     while let Some(r) = rows.next()? {
-        if let Some(i) = db::json(r.get_ref(0)?).as_i64() {
+        if let Some(i) = sqlite::json(r.get_ref(0)?).as_i64() {
             out.insert(i);
         }
     }
@@ -240,9 +240,9 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
         let mut st = con.prepare(&sql)?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
+            let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
             let (mid, encrypted, number) =
-                (db::text(r.get_ref(1)?), db::text(r.get_ref(2)?), digits(&db::text(r.get_ref(3)?)));
+                (sqlite::text(r.get_ref(1)?), sqlite::text(r.get_ref(2)?), digits(&sqlite::text(r.get_ref(3)?)));
             let keys: Vec<String> = [("m", mid), ("e", encrypted), ("n", number.clone())]
                 .into_iter()
                 .filter(|(_, v)| !v.is_empty())
@@ -261,7 +261,9 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
         let mut st = con.prepare(&format!("select ChatID, ContactID from {schema}.ChatRelation"))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            if let (Some(chat), Some(contact)) = (db::json(r.get_ref(0)?).as_i64(), db::json(r.get_ref(1)?).as_i64()) {
+            if let (Some(chat), Some(contact)) =
+                (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
+            {
                 side.members.entry(chat).or_default().insert(contact);
             }
         }
@@ -276,10 +278,10 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
     let mut st = con.prepare(&sql)?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
-        let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
-        let token = db::text(r.get_ref(1)?);
-        let group = db::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
-        if db::json(r.get_ref(3)?).as_i64() == Some(COMMUNITY) {
+        let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+        let token = sqlite::text(r.get_ref(1)?);
+        let group = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
+        if sqlite::json(r.get_ref(3)?).as_i64() == Some(COMMUNITY) {
             side.communities.insert(id);
         }
         let others: Vec<i64> =
@@ -455,7 +457,9 @@ enum Fate {
 fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
     let (lay_new, lay_old) = (layout(con, "main")?, layout(con, "old")?);
     if lay_new != lay_old {
-        return crate::error::fail("the previous history has another layout of the tables; it is not carried over");
+        return crate::base::error::fail(
+            "the previous history has another layout of the tables; it is not carried over",
+        );
     }
     let new = load_side(con, "main", phone)?;
     let old = load_side(con, "old", phone)?;
@@ -524,7 +528,7 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
              where e.Type = 3",
         )?;
         let likes: Vec<(i64, String)> =
-            st.query_map([], |r| Ok((r.get(0)?, db::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
+            st.query_map([], |r| Ok((r.get(0)?, sqlite::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
         for (id, target) in likes {
             if target.trim().parse::<i64>().is_ok_and(|t| carried_tokens.contains(&t)) {
                 picked_events.insert(id, event_ids.take(id));
@@ -534,7 +538,7 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
         let mut reaction_ids = Ids::new(ids(con, "select ReactionID from main.Reactions")?);
         let mut st = con.prepare("select ReactionID, MessageToken from old.Reactions")?;
         let rows: Vec<(i64, i64)> = st
-            .query_map([], |r| Ok((r.get(0)?, db::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?
+            .query_map([], |r| Ok((r.get(0)?, sqlite::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?
             .collect::<rusqlite::Result<_>>()?;
         for (id, target) in rows {
             if carried_tokens.contains(&target) {
@@ -654,7 +658,7 @@ fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
         (Some(p), Some(h)) if p == h => Ok(Meeting::Same),
         (Some(p), Some(h)) if p < h => Ok(Meeting::ProfileUp),
         (Some(_), Some(_)) => Ok(Meeting::HistoryUp),
-        _ => crate::error::fail(format!(
+        _ => crate::base::error::fail(format!(
             "the profile has database schema {} and the backup {}: viberdb cannot bring them together",
             profile.map_or("unknown".into(), |s| s.to_string()),
             history.map_or("unknown".into(), |s| s.to_string())
@@ -750,7 +754,7 @@ fn keep_indexes(con: &Connection) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::data::{Data, Message, Query, field};
+    use crate::history::{Data, Message, Query, field};
 
     const T0: i64 = 1_765_000_000_000;
     const MIN: i64 = 60_000;
@@ -966,7 +970,7 @@ mod tests {
                 "{name}"
             );
             let m = &records(&two.history, 10, false)[2];
-            assert_eq!(m["deleted_in_viber"], serde_json::json!(crate::data::ts_local(&NOW.into())), "{name}");
+            assert_eq!(m["deleted_in_viber"], serde_json::json!(crate::history::ts_local(&NOW.into())), "{name}");
             assert_eq!(field(&records(&two.history, 10, false)[0], "sender"), "Alice", "{name}");
 
             // the next run keeps the marks as they were; a message back in the profile loses its mark

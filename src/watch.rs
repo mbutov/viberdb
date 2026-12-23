@@ -16,11 +16,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::cache::{Cache, Sync, SyncReport};
-use crate::data::{Cursor, Data, Message, field, ts_local};
-use crate::error::{Error, Result, fail};
-use crate::journal::{Entry, Journal};
-use crate::live::State;
+use crate::base::error::{Error, Result, fail};
+use crate::history::{Cursor, Data, Message, field, ts_local};
+use crate::store::cache::{Cache, Sync, SyncReport};
+use crate::store::journal::{Entry, Journal};
+use crate::store::live::State;
 
 /// A stale cache (the previous one answered) for longer than this is reported once (FR-005).
 const LAG_WARNING: Duration = Duration::from_secs(30);
@@ -90,7 +90,7 @@ pub struct Batch {
 /// Runs `f` with the cache and the journal each in one read transaction: a sync by another process
 /// between two queries would otherwise make the cursor miss or repeat events.
 fn snapshot<T>(data: &Data, deletions: Deletions<'_>, f: impl FnOnce() -> Result<T>) -> Result<T> {
-    crate::db::snapshot(&data.con, || match deletions {
+    crate::base::sqlite::snapshot(&data.con, || match deletions {
         Deletions::Journal(Some(j)) => j.snapshot(f),
         _ => f(),
     })
@@ -213,7 +213,7 @@ fn journal_records(
         let since = at.map_or_else(|| "now".to_string(), |t| ts_local(&Value::from(t)));
         warnings.push(format!(
             "deletions before {since} are no longer kept (30 days, {} records); earlier ones are missed",
-            crate::journal::MAX_RECORDS
+            crate::store::journal::MAX_RECORDS
         ));
     }
     let mut entries = Vec::new();
@@ -302,7 +302,7 @@ pub fn parse_since(s: &str, now_ms: i64) -> Result<Since> {
     {
         return Ok(Since::Time(now_ms - n * u * 1000));
     }
-    crate::data::parse_time(s).map(Since::Time)
+    crate::history::parse_time(s).map(Since::Time)
 }
 
 /// `--interval`: the pause between two looks at viber.db, 0.2-60 s (FR-003).
@@ -368,7 +368,7 @@ impl Lag {
             return None;
         }
         self.warned = true;
-        Some(format!("{}; events lag behind (cache of {})", crate::decrypt::lag_reason(report), report.synced))
+        Some(format!("{}; events lag behind (cache of {})", crate::store::decrypt::lag_reason(report), report.synced))
     }
 }
 
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn a_long_lag_is_reported_once() {
-        let stale = SyncReport { lag: Some(crate::cache::Lag::KeptChanging), ..SyncReport::stale_for_tests() };
+        let stale = SyncReport { lag: Some(crate::store::cache::Lag::KeptChanging), ..SyncReport::stale_for_tests() };
         let fresh = SyncReport { sync: Sync::Fresh, ..stale.clone() };
         let t0 = Instant::now();
         let mut lag = Lag::default();

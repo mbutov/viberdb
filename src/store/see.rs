@@ -12,7 +12,7 @@ use aes::{Aes128, Aes256};
 use ofb::Ofb;
 use ofb::cipher::{KeyIvInit, StreamCipher};
 
-use crate::error::{Result, fail};
+use crate::base::error::{Result, fail};
 
 pub const NONCE_LEN: usize = 12;
 pub type Nonce = [u8; NONCE_LEN];
@@ -212,7 +212,7 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hash::hex;
+    use crate::base::hash::hex;
     use sha2::{Digest, Sha256};
 
     fn layout(page_size: usize) -> Layout {

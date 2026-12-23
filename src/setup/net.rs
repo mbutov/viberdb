@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use ureq::ResponseExt;
 
-use crate::error::{Error, IoContext, Result};
+use crate::base::error::{Error, IoContext, Result};
 
 pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()

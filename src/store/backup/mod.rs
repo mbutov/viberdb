@@ -20,12 +20,12 @@ use serde_json::{Map, Value};
 
 use self::files::{Copy, copy_file, plan_avatars, plan_message_files};
 use self::manifest::{AccountEntry, FileEntry, Kept, Manifest};
-use crate::data::Data;
-use crate::decrypt::{Decrypted, decrypt_in};
-use crate::error::{IoContext, Result, fail};
-use crate::paths::{self, abspath, show};
-use crate::platform;
-use crate::profile::{Account, Profile};
+use crate::base::error::{IoContext, Result, fail};
+use crate::base::paths::{self, abspath, show};
+use crate::base::platform;
+use crate::history::Data;
+use crate::store::decrypt::{Decrypted, decrypt_in};
+use crate::store::profile::{Account, Profile};
 pub use check::check;
 
 /// Room kept free on top of what a run writes.
@@ -148,7 +148,7 @@ fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
                 done.bytes += size;
                 p.entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
             }
-            Err(crate::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {
+            Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {
                 if c.entry.kind == "file" {
                     done.missing += 1;
                 }
@@ -172,7 +172,7 @@ fn plan<'a>(
     entry.nick = acc.nick.clone();
     entry.default = acc.default;
     entry.in_profile = true;
-    let fingerprint = crate::cache::fingerprint(&d.cache)?;
+    let fingerprint = crate::store::cache::fingerprint(&d.cache)?;
     let schema = history::describe(&d.cache.db)?.0;
     let newest = history::KNOWN_SCHEMAS.iter().max().copied().unwrap_or(0);
     if schema.is_some_and(|s| s > newest) {
@@ -241,7 +241,7 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let generation = p.entry.generation + 1;
     let name = format!("history-{generation}.db");
     let part = adir.join(format!(".{name}.part"));
-    crate::cache::copy_to(&p.d.cache, &part)?;
+    crate::store::cache::copy_to(&p.d.cache, &part)?;
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let built = history::build(&part, old.as_deref(), &p.acc.id, chrono::Utc::now().timestamp_millis())?;
     // with write access: Windows flushes only a file opened for writing
@@ -271,7 +271,7 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     e.history = format!("{}/{name}", p.acc.id);
     e.generation = generation;
     e.history_size = size_of(&target);
-    e.history_md5 = crate::hash::md5_file(&target).unwrap_or_default();
+    e.history_md5 = crate::base::hash::md5_file(&target).unwrap_or_default();
     e.history_format = history::FORMAT;
     e.fingerprint = fingerprint.to_string();
     e.state = p.d.report.synced.clone();
@@ -293,7 +293,7 @@ fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut 
     paths::create_private_dir(&adir).at(&adir)?;
     let name = format!("history-{schema}-{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
     let target = adir.join(&name);
-    crate::cache::copy_to(&p.d.cache, &target)?;
+    crate::store::cache::copy_to(&p.d.cache, &target)?;
     let size = size_of(&target);
     done.bytes += size;
     p.entry.unsupported.push(Kept {
@@ -301,7 +301,7 @@ fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut 
         from: Some(schema),
         path: format!("{}/unsupported/{name}", p.acc.id),
         size,
-        md5: crate::hash::md5_file(&target).unwrap_or_default(),
+        md5: crate::base::hash::md5_file(&target).unwrap_or_default(),
         fingerprint: fingerprint.to_string(),
         ..Kept::default()
     });
@@ -467,7 +467,7 @@ fn account_info(a: &AccountEntry) -> Value {
 
 /// A summary record of `backup` as a line of text.
 pub fn row_text(r: &Map<String, Value>) -> String {
-    let f = |k: &str| crate::json::plain(r.get(k).unwrap_or(&Value::Null));
+    let f = |k: &str| crate::base::json::plain(r.get(k).unwrap_or(&Value::Null));
     if r.contains_key("problems") {
         return format!(
             "{}: {} files, {} problems, {} removed, {} restored",

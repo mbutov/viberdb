@@ -15,9 +15,9 @@ use std::time::Duration;
 use rusqlite::{Connection, OpenFlags, params};
 use serde_json::Value;
 
-use crate::db;
-use crate::error::{IoContext, Result};
-use crate::paths;
+use crate::base::error::{IoContext, Result};
+use crate::base::paths;
+use crate::base::sqlite;
 
 /// At most this many records are kept (FR-022).
 pub const MAX_RECORDS: i64 = 100_000;
@@ -79,7 +79,7 @@ pub fn append(path: &Path, gone: &[Gone], now_ms: i64) -> Result<()> {
         let mut st =
             tx.prepare("insert into deleted(noticed, kind, chat_id, token, event_id) values (?1, ?2, ?3, ?4, ?5)")?;
         for g in gone {
-            st.execute(params![now_ms, g.kind, g.chat_id, db::sql_value(&g.token), g.event_id])?;
+            st.execute(params![now_ms, g.kind, g.chat_id, sqlite::sql_value(&g.token), g.event_id])?;
         }
         Ok(())
     })
@@ -108,7 +108,7 @@ fn write(path: &Path, now_ms: i64, add: impl FnOnce(&Connection) -> rusqlite::Re
 /// Removes a journal that cannot be written (damaged): the next write starts a new one.
 pub fn remove(path: &Path) {
     let _ = fs::remove_file(path);
-    let _ = fs::remove_file(crate::paths::with_suffix(path, "-journal"));
+    let _ = fs::remove_file(crate::base::paths::with_suffix(path, "-journal"));
 }
 
 /// The journal opened for reading.
@@ -130,9 +130,9 @@ impl Journal {
         Ok((has > 0).then_some(Journal { con }))
     }
 
-    /// Runs `f` inside one read transaction of the journal (see db::snapshot).
+    /// Runs `f` inside one read transaction of the journal (see sqlite::snapshot).
     pub fn snapshot<T>(&self, f: impl FnOnce() -> Result<T>) -> Result<T> {
-        db::snapshot(&self.con, f)
+        sqlite::snapshot(&self.con, f)
     }
 
     /// The last position ever given (the records may have been dropped since), 0 for none.
@@ -178,7 +178,7 @@ impl Journal {
                 noticed: r.get(1)?,
                 kind: r.get(2)?,
                 chat_id: r.get(3)?,
-                token: db::json(r.get_ref(4)?),
+                token: sqlite::json(r.get_ref(4)?),
                 event_id: r.get(5)?,
             });
         }

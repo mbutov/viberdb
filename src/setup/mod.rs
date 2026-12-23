@@ -1,15 +1,17 @@
 //! The binary installs, upgrades and removes itself; it also runs without installation.
 
+pub mod bundle;
+pub mod net;
+
 use std::env;
 use std::fs::{self};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use crate::error::{IoContext, Result, fail};
-use crate::net;
-use crate::paths::{self, abspath, expand_user};
-use crate::platform::home;
+use crate::base::error::{IoContext, Result, fail};
+use crate::base::paths::{self, abspath, expand_user};
+use crate::base::platform::home;
 
 pub const REPO: &str = "mbutov/viberdb";
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -20,7 +22,7 @@ pub fn bin_dir(dir: Option<&str>) -> PathBuf {
         Some(d) => abspath(expand_user(d)),
         None => match env::var("XDG_BIN_HOME").ok().filter(|d| !d.is_empty()) {
             Some(d) => PathBuf::from(d),
-            None if cfg!(windows) => crate::platform::cache_base().join("Programs").join("viberdb"),
+            None if cfg!(windows) => crate::base::platform::cache_base().join("Programs").join("viberdb"),
             None => home().join(".local").join("bin"),
         },
     }
@@ -28,7 +30,7 @@ pub fn bin_dir(dir: Option<&str>) -> PathBuf {
 
 /// The file name of the command: viberdb, viberdb.exe.
 fn command_name() -> String {
-    format!("viberdb{}", crate::platform::EXE)
+    format!("viberdb{}", crate::base::platform::EXE)
 }
 
 /// Whether `dir` is one of the directories in $PATH.
@@ -129,7 +131,7 @@ pub fn install(exe: &Path, dir: &Path) -> Result<Installed> {
 
 /// The release asset with the binary for this machine.
 pub fn asset_name() -> Option<String> {
-    crate::platform::TARGET.map(|t| format!("viberdb-{t}{}", crate::platform::EXE))
+    crate::base::platform::TARGET.map(|t| format!("viberdb-{t}{}", crate::base::platform::EXE))
 }
 
 /// The numbers of a release tag: "0.4.0" (an old "v0.3.0" too); None for other tags such as helper-2.
@@ -232,7 +234,7 @@ pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgrade
     let tmp = tempfile::Builder::new().prefix("viberdb-upgrade-").tempdir()?;
     let file = tmp.path().join(&asset);
     net::download(&format!("{base}/{asset}"), &file)?;
-    if crate::hash::sha256_file(&file)? != want {
+    if crate::base::hash::sha256_file(&file)? != want {
         return fail(format!("{asset} of {tag} has a wrong sha256; nothing changed"));
     }
     replace_with(&file, exe)?;

@@ -5,12 +5,12 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::error::{IoContext, Result};
-use crate::platform;
-use crate::platform::home;
+use crate::base::error::{IoContext, Result};
+use crate::base::platform;
+use crate::base::platform::home;
 
 /// The short documentation for agents.
-pub const LLMS: &str = include_str!("../llms.txt");
+pub const LLMS: &str = include_str!("../../llms.txt");
 /// The English pages of the documentation site in one file.
 pub const LLMS_FULL: &str = include_str!(concat!(env!("OUT_DIR"), "/llms-full.txt"));
 

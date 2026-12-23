@@ -12,12 +12,12 @@ use rusqlite::functions::FunctionFlags;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
-use crate::db;
-use crate::error::{Result, fail};
-use crate::hash::{hex, md5_file};
-use crate::json::{clean, plain, truthy};
-use crate::paths::show;
-use crate::profile::{Account, Profile};
+use crate::base::error::{Result, fail};
+use crate::base::hash::{hex, md5_file};
+use crate::base::json::{clean, plain, truthy};
+use crate::base::paths::show;
+use crate::base::sqlite;
+use crate::store::profile::{Account, Profile};
 
 pub const EVENT_MESSAGE: i64 = 0;
 pub const EVENT_REACTION: i64 = 3;
@@ -86,7 +86,7 @@ pub fn parse_time(s: &str) -> Result<i64> {
 fn contains(haystack: ValueRef<'_>, needle: &str) -> bool {
     match haystack {
         ValueRef::Null => false,
-        other => db::text(other).to_lowercase().contains(needle),
+        other => sqlite::text(other).to_lowercase().contains(needle),
     }
 }
 
@@ -226,14 +226,14 @@ pub struct Data {
 
 impl Data {
     pub fn open(path: &Path, account_id: Option<&str>) -> Result<Data> {
-        let con = db::open_ro(path)?;
+        let con = sqlite::open_ro(path)?;
         let flags = FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC;
         con.create_scalar_function("vdb_info_contains", 2, flags, |ctx| {
-            let needle = db::text(ctx.get_raw(1));
+            let needle = sqlite::text(ctx.get_raw(1));
             Ok(info_contains(ctx.get_raw(0), &needle))
         })?;
         con.create_scalar_function("vdb_contains", 2, flags, |ctx| {
-            let needle = db::text(ctx.get_raw(1));
+            let needle = sqlite::text(ctx.get_raw(1));
             Ok(contains(ctx.get_raw(0), &needle))
         })?;
         let mut contacts = Vec::new();
@@ -242,10 +242,10 @@ impl Data {
             let mut st = con.prepare("select ContactID, Name, ClientName, Number from Contact")?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
-                let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
-                let name = clean(&db::text(r.get_ref(1)?));
-                let name = if name.is_empty() { clean(&db::text(r.get_ref(2)?)) } else { name };
-                let c = Contact { id, name, phone: db::text(r.get_ref(3)?) };
+                let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+                let name = clean(&sqlite::text(r.get_ref(1)?));
+                let name = if name.is_empty() { clean(&sqlite::text(r.get_ref(2)?)) } else { name };
+                let c = Contact { id, name, phone: sqlite::text(r.get_ref(3)?) };
                 match by_id.get(&id) {
                     Some(&i) => contacts[i] = c, // a repeated id replaces the earlier row
                     None => {
@@ -305,7 +305,7 @@ impl Data {
         Ok(self.chats.get_or_init(|| chats))
     }
 
-    #[expect(clippy::too_many_lines, reason = "R6: data.rs is cut into history/ and the record gets a type (R7)")]
+    #[expect(clippy::too_many_lines, reason = "R6: history/mod.rs is cut into files and the record gets a type (R7)")]
     fn load_chats(&self) -> Result<Vec<Chat>> {
         let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
         {
@@ -313,7 +313,7 @@ impl Data {
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
                 if let (Some(chat), Some(contact)) =
-                    (db::json(r.get_ref(0)?).as_i64(), db::json(r.get_ref(1)?).as_i64())
+                    (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::json(r.get_ref(1)?).as_i64())
                 {
                     members.entry(chat).or_default().push(contact);
                 }
@@ -329,8 +329,8 @@ impl Data {
             let mut st = self.con.prepare(&sql)?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {
-                if let Some(chat) = db::json(r.get_ref(0)?).as_i64() {
-                    stats.insert(chat, (r.get(1)?, db::json(r.get_ref(2)?), db::json(r.get_ref(3)?)));
+                if let Some(chat) = sqlite::json(r.get_ref(0)?).as_i64() {
+                    stats.insert(chat, (r.get(1)?, sqlite::json(r.get_ref(2)?), sqlite::json(r.get_ref(3)?)));
                 }
             }
         }
@@ -342,13 +342,13 @@ impl Data {
         let mut st = self.con.prepare(&format!("select ChatID, Name, {flags} from ChatInfo"))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
-            let group_flag = db::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
+            let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+            let group_flag = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
             let others: Vec<i64> = members
                 .get(&id)
                 .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
                 .unwrap_or_default();
-            let mut name = clean(&db::text(r.get_ref(1)?));
+            let mut name = clean(&sqlite::text(r.get_ref(1)?));
             let kind = if group_flag || !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
             if name.is_empty() {
                 let names: Vec<String> = others.iter().map(|&c| self.contact_name(&Value::from(c))).collect();
@@ -452,7 +452,7 @@ impl Data {
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query(rusqlite::params_from_iter(args))?;
         while let Some(r) = rows.next()? {
-            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             let mut m = self.message(&cols, &names);
             let was_edited = m.get("token").and_then(Value::as_i64).is_some_and(|t| edited.contains(&t));
             m.insert("edited".into(), Value::Bool(was_edited));
@@ -536,7 +536,8 @@ impl Data {
             let mut rows = st.query([from])?;
             let mut out = Vec::new();
             while let Some(r) = rows.next()? {
-                let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+                let cols: Vec<Value> =
+                    (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
                 let mut m = self.message(&cols, &names);
                 // new: changed later only by an edit of its own; an edit carries the new text
                 let is_edit = m.contains_key("edit_of");
@@ -589,7 +590,7 @@ impl Data {
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(db::json)).collect::<rusqlite::Result<_>>()?;
+            let cols: Vec<Value> = (0..12).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
             out.insert(cols[0].as_i64().unwrap_or(0), self.message(&cols, &names));
         }
         Ok(out)
@@ -602,7 +603,7 @@ impl Data {
 
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
     /// PayloadPath, ThumbnailPath.
-    #[expect(clippy::too_many_lines, reason = "R6: data.rs is cut into history/ and the record gets a type (R7)")]
+    #[expect(clippy::too_many_lines, reason = "R6: history/mod.rs is cut into files and the record gets a type (R7)")]
     fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
         let [_, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb] = c else {
             unreachable!("events_source has 12 columns")
@@ -786,11 +787,11 @@ impl Attachments {
     }
 
     /// The files of a backup copy in `dir` (spec 002): only they are found.
-    pub fn in_backup(dir: &Path, files: &[crate::backup::manifest::FileEntry]) -> Attachments {
+    pub fn in_backup(dir: &Path, files: &[crate::store::backup::manifest::FileEntry]) -> Attachments {
         let mut copy: HashMap<String, CopyFiles> = HashMap::new();
         for f in files {
             let slot = copy.entry(f.key.clone()).or_default();
-            let path = Some(crate::backup::manifest::path_in(dir, &f.path));
+            let path = Some(crate::store::backup::manifest::path_in(dir, &f.path));
             match f.kind.as_str() {
                 "file" => slot.0 = path,
                 "thumbnail" => slot.1 = path,
@@ -1311,7 +1312,7 @@ mod schema_tests {
                 .unwrap()
                 .map(|r| r.unwrap())
                 .collect();
-            let before = crate::deletions::before(&db, &rowids).unwrap();
+            let before = crate::store::deletions::before(&db, &rowids).unwrap();
             assert_eq!(before.len(), 11, "{name}: the messages, not the reactions");
             let table = if name == "27.x" { "Messages" } else { "Events" };
             let code = if name == "27.x" { "Type" } else { "MessageType" };
@@ -1319,12 +1320,16 @@ mod schema_tests {
             con.execute(&format!("delete from {table} where EventID in (7, 10)"), []).unwrap();
             con.execute("delete from Events where EventID in (7, 10)", []).unwrap();
             drop(con);
-            let gone = crate::deletions::after(&db, &before).unwrap();
+            let gone = crate::store::deletions::after(&db, &before).unwrap();
             let got: Vec<(i64, &str, Value)> = gone.iter().map(|g| (g.chat_id, g.kind, g.token.clone())).collect();
             // 10 is an edit: its row going away is no deletion; 11 was deleted for everyone before
             assert_eq!(got, [(20, "me", json!(107)), (30, "everyone", json!(108))], "{name}");
             assert_eq!(gone[0].event_id, 7, "{name}");
-            assert!(crate::deletions::after(&db, &crate::deletions::before(&db, &rowids).unwrap()).unwrap().is_empty());
+            assert!(
+                crate::store::deletions::after(&db, &crate::store::deletions::before(&db, &rowids).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
         }
     }
 

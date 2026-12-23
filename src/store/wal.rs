@@ -8,8 +8,8 @@ use std::collections::HashMap;
 use std::fs::File;
 use std::path::Path;
 
-use crate::error::{Result, fail};
-use crate::fileio::read_some;
+use crate::base::error::{Result, fail};
+use crate::store::io::read_some;
 
 pub const HEADER_LEN: usize = 32;
 pub const FRAME_HEADER_LEN: usize = 24;

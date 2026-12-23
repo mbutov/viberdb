@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-use crate::error::{IoContext, Result, fail};
-use crate::paths;
+use crate::base::error::{IoContext, Result, fail};
+use crate::base::paths;
 
 /// The manifest file in DIR.
 pub const FILE: &str = "viberdb-backup.json";
@@ -86,7 +86,7 @@ pub struct FileEntry {
     pub path: String,
     /// file, thumbnail, avatar
     pub kind: String,
-    /// the key of the message (data::message_key), contact-<id> or chat-<id> for an avatar
+    /// the key of the message (history::message_key), contact-<id> or chat-<id> for an avatar
     pub key: String,
     /// the token of the message (null for avatars)
     pub token: Value,
@@ -344,7 +344,7 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     paths::chmod(tmp.path(), 0o600).at(tmp.path())?;
     tmp.write_all(bytes).at(tmp.path())?;
     tmp.as_file().sync_all().at(tmp.path())?;
-    crate::cache::persist(tmp.into_temp_path(), &dir.join(name))
+    crate::store::cache::persist(tmp.into_temp_path(), &dir.join(name))
 }
 
 /// The description of the copy for people who find the directory (SC-007).

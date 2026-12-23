@@ -6,7 +6,7 @@
 
 use rusqlite::Connection;
 
-use crate::error::Result;
+use crate::base::error::Result;
 
 /// Columns of Events the translation reads, with the type a missing one gets (trimmed databases).
 const EVENT_COLUMNS: [(&str, &str); 5] = [
@@ -240,7 +240,7 @@ pub fn to_83(con: &Connection) -> Result<()> {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::data::{Data, Query, field};
+    use crate::history::{Data, Query, field};
     use serde_json::Value;
 
     /// A database in schema 69 with the cases the translation must get right: text, a sticker, a voice
@@ -315,14 +315,14 @@ pub mod tests {
         let one = |sql: &str| -> i64 { con.query_row(sql, [], |r| r.get(0)).unwrap() };
         let texts = |sql: &str| -> Vec<String> {
             let mut st = con.prepare(sql).unwrap();
-            st.query_map([], |r| r.get_ref(0).map(crate::db::text)).unwrap().map(|x| x.unwrap()).collect()
+            st.query_map([], |r| r.get_ref(0).map(crate::base::sqlite::text)).unwrap().map(|x| x.unwrap()).collect()
         };
         let gone = texts(
             "select name from sqlite_master where name in ('Messages', 'Calls', 'LikeRelation', 'MessageInfo') \
              or type = 'trigger'",
         );
         assert!(gone.is_empty(), "{gone:?}");
-        assert_eq!(crate::backup::history::schema_version(&con, "main"), Some(83));
+        assert_eq!(crate::store::backup::history::schema_version(&con, "main"), Some(83));
         assert_eq!(
             texts("select EventID || ':' || MessageType from Events order by EventID"),
             ["1:1", "2:4", "3:6", "4:1", "5:8", "6:80", "7:80", "14:2"]

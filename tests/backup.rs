@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::Value;
 
 #[allow(dead_code, reason = "only the key of a machine id")]
-#[path = "../src/keys.rs"]
+#[path = "../src/store/keys.rs"]
 mod keys;
 #[path = "support/sample.rs"]
 mod sample;
