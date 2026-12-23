@@ -329,3 +329,125 @@ fn commands_that_need_the_profile_refuse_a_copy() {
     assert_eq!(rc, 1);
     assert!(err.contains("is not a viberdb backup"), "{err}");
 }
+
+/// Files of messages next to the profile: a document and a photo with its thumbnail in the downloads, a
+/// file never downloaded, a file still being downloaded; avatars of Alice and of the group.
+fn with_files() -> Viber {
+    let mut v = Viber::new();
+    let downloads = v.profile.join("ViberDownloads");
+    let account = v.profile.join(PHONE);
+    for d in [&downloads, &account.join("Thumbnails"), &account.join("Avatars"), &account.join("Icons")] {
+        fs::create_dir_all(d).unwrap();
+    }
+    fs::write(downloads.join("report.pdf"), "the report").unwrap();
+    fs::write(downloads.join("photo.jpg"), "a photo").unwrap();
+    fs::write(downloads.join("big.mp4"), "half").unwrap();
+    fs::write(account.join("Thumbnails").join("thumb-1.jpg"), "small").unwrap();
+    fs::write(account.join("Avatars").join("av-alice"), "alice").unwrap();
+    fs::write(account.join("Icons").join("icon-family.jpg"), "family").unwrap();
+    let file =
+        |name: &str, size: usize| format!("{{\"fileInfo\": {{\"FileName\": \"{name}\", \"FileSize\": {size}}}}}");
+    let at = |name: &str| downloads.join(name).to_str().unwrap().replace('\'', "''");
+    v.writes(&format!(
+        "insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body, Info,
+                            PayloadPath, ThumbnailPath) values
+            (10, 1765000300000, 0, 10, 2, 2000, 11, '', '{}', '{}', ''),
+            (11, 1765000360000, 0, 10, 2, 2001, 2, '', '{}', '{}', 'thumb-1.jpg'),
+            (12, 1765000420000, 0, 10, 2, 2002, 11, '', '{}', '/nowhere/lost.doc', ''),
+            (13, 1765000480000, 0, 10, 2, 2003, 3, '', '{}', '{}', '')",
+        file("report.pdf", 10),
+        at("report.pdf"),
+        file("photo.jpg", 7),
+        at("photo.jpg"),
+        file("lost.doc", 3),
+        file("big.mp4", 20),
+        at("big.mp4"),
+    ));
+    v
+}
+
+fn manifest_files(v: &Viber) -> Vec<(String, String, String)> {
+    let m = v.manifest();
+    m["accounts"][0]["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| {
+            let s = |k: &str| f[k].as_str().unwrap().to_string();
+            (s("kind"), s("key"), s("path"))
+        })
+        .collect()
+}
+
+#[test]
+fn files_of_messages_and_avatars_are_copied_once() {
+    let v = with_files();
+    let r = &v.backup(&[])[0];
+    assert_eq!((r["files"].as_i64(), r["missing_files"].as_i64()), (Some(5), Some(2)), "{r}");
+    let files = manifest_files(&v);
+    let kinds: Vec<(&str, &str)> = files.iter().map(|(k, key, _)| (k.as_str(), key.as_str())).collect();
+    assert_eq!(
+        kinds,
+        [("file", "2000"), ("file", "2001"), ("thumbnail", "2001"), ("avatar", "contact-2"), ("avatar", "chat-20")]
+    );
+    let report = v.backup_dir().join(&files[0].2);
+    assert_eq!(fs::read_to_string(&report).unwrap(), "the report");
+    assert!(files[0].2.starts_with(&format!("{PHONE}/files/2025-12/20251206-")), "{}", files[0].2);
+    assert!(files[0].2.ends_with("_2000.pdf") && files[2].2.ends_with("_2001_thumb.jpg"), "{files:?}");
+    assert!(files.iter().all(|f| !f.2.contains("report") && !f.2.contains("Alice")), "no names from the chat");
+    let m = v.manifest();
+    let entry = &m["accounts"][0]["files"][0];
+    assert_eq!(
+        (entry["name"].as_str(), entry["size"].as_i64(), entry["token"].as_i64()),
+        (Some("report.pdf"), Some(10), Some(2000))
+    );
+
+    // nothing new: nothing is read or written
+    let before = snapshot(&v.backup_dir());
+    let r = &v.backup(&[])[0];
+    assert_eq!((r["files"].as_i64(), r["missing_files"].as_i64(), r["bytes"].as_i64()), (Some(0), Some(2), Some(0)));
+    assert_eq!(snapshot(&v.backup_dir()), before);
+
+    // the download finished; the report is gone from the machine; Alice has a new picture
+    let downloads = v.profile.join("ViberDownloads");
+    fs::write(downloads.join("big.mp4"), "twenty bytes video!!").unwrap();
+    fs::remove_file(downloads.join("report.pdf")).unwrap();
+    fs::write(v.profile.join(PHONE).join("Avatars").join("av-alice"), "alice, newer").unwrap();
+    let r = &v.backup(&[])[0];
+    assert_eq!((r["files"].as_i64(), r["missing_files"].as_i64()), (Some(2), Some(1)), "{r}");
+    assert_eq!(fs::read_to_string(&report).unwrap(), "the report", "a file once copied stays");
+    let files = manifest_files(&v);
+    let alice: Vec<&str> = files.iter().filter(|f| f.1 == "contact-2").map(|f| f.2.as_str()).collect();
+    assert_eq!(
+        alice,
+        [format!("{PHONE}/avatars/contact-2-1"), format!("{PHONE}/avatars/contact-2-2")].map(|p| p + ".jpg")
+    );
+
+    // the copy gives its own files
+    let found = v.on_copy(&["--format", "json", "attachments", "Alice"]);
+    let status: Vec<(&str, &str)> =
+        found.iter().map(|f| (f["status"].as_str().unwrap(), f["file_name"].as_str().unwrap())).collect();
+    assert_eq!(status, [("file", "report.pdf"), ("file", "photo.jpg"), ("missing", "lost.doc"), ("file", "big.mp4")]);
+    assert!(found[0]["path"].as_str().unwrap().starts_with(v.backup_dir().to_str().unwrap()));
+    let out = v.dir.path().join("out");
+    let dir = v.backup_dir();
+    let (rc, _, err) =
+        v.bare(&["--backup", dir.to_str().unwrap(), "attachments", "Alice", "--copy-to", out.to_str().unwrap()]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(snapshot(&out).len(), 3);
+    let local: Vec<String> = v
+        .on_copy(&["--format", "json", "messages", "Alice", "--files"])
+        .iter()
+        .filter_map(|m| m["local_path"].as_str().map(str::to_string))
+        .collect();
+    assert!(local.iter().filter(|p| !p.is_empty()).all(|p| p.starts_with(dir.to_str().unwrap())), "{local:?}");
+}
+
+#[test]
+fn no_files_copies_only_the_history() {
+    let v = with_files();
+    let r = &v.backup(&["--no-files"])[0];
+    assert_eq!((r["files"].as_i64(), r["missing_files"].as_i64()), (Some(0), Some(0)));
+    assert!(!v.backup_dir().join(PHONE).join("files").exists());
+    assert!(manifest_files(&v).is_empty());
+}

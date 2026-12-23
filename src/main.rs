@@ -653,8 +653,10 @@ fn cmd_messages(
 ) -> Result<u8> {
     let o = a.src.open()?;
     let chat = o.data.resolve_chat(chat)?;
-    let att = match (&o.profile, &o.account) {
-        (Some(p), Some(acc)) if files => Some(Attachments::new(p, acc)),
+    let att = match (&o.profile, &o.account, &o.backup) {
+        _ if !files => None,
+        (Some(p), Some(acc), _) => Some(Attachments::new(p, acc)),
+        (_, _, Some((dir, _, entry))) => Some(Attachments::in_backup(dir, &entry.files)),
         _ => None,
     };
     if files && att.is_none() {
@@ -949,11 +951,12 @@ fn cmd_attachments(
     missing: bool,
 ) -> Result<u8> {
     let o = a.src.open()?;
-    let (Some(prof), Some(acc)) = (&o.profile, &o.account) else {
-        return fail("attachments need a profile: the files are found next to it (not with --plain)");
+    let att = match (&o.profile, &o.account, &o.backup) {
+        (Some(prof), Some(acc), _) => Attachments::new(prof, acc),
+        (_, _, Some((dir, _, entry))) => Attachments::in_backup(dir, &entry.files),
+        _ => return fail("attachments need a profile: the files are found next to it (not with --plain)"),
     };
     let chat = o.data.resolve_chat(chat)?;
-    let att = Attachments::new(prof, acc);
     attachments(&o.data, &att, out, &chat, time_arg(since)?, time_arg(until)?, copy_to.as_deref(), missing)
 }
 
