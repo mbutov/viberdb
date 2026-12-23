@@ -291,19 +291,12 @@ fn history_without_viber() {
     assert_eq!(v.texts("Alice"), ["Привет", "hi", "ПРИВЕТ всем"]);
     let found: Vec<_> = v.json(&["search", "привет"]).iter().map(|m| m["text"].to_string()).collect();
     assert_eq!(found, ["\"ПРИВЕТ всем\"", "\"Привет\""]);
-    let cache = info_of_a_fresh_cache(&v);
+    info_of_a_fresh_cache(&v);
     assert_eq!(before, v.profile_files(), "the profile is not changed, nothing is created in it");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&v.cache().join("viberdb")), 0o700);
-        assert_eq!(mode(&cache), 0o600);
-    }
 }
 
-/// `info` after the first run: the key scheme, the cache and its sync, the schema; the cache path.
-fn info_of_a_fresh_cache(v: &Viber) -> PathBuf {
+/// `info` after the first run: the key scheme, the cache and its sync, the schema; the cache is private.
+fn info_of_a_fresh_cache(v: &Viber) {
     let info = v.info();
     assert_eq!(info["key_scheme"], "machine-id");
     assert_eq!((info["sync"].as_str(), info["cached"].as_bool()), (Some("current"), Some(true)));
@@ -316,7 +309,13 @@ fn info_of_a_fresh_cache(v: &Viber) -> PathBuf {
     for gone in ["viber_dir", "viber_found", "viber_downloaded", "unsee", "error"] {
         assert!(info.get(gone).is_none(), "{gone}: {info}");
     }
-    cache
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&v.cache().join("viberdb")), 0o700);
+        assert_eq!(mode(&cache), 0o600);
+    }
 }
 
 #[test]
