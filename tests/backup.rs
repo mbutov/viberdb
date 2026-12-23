@@ -451,3 +451,77 @@ fn no_files_copies_only_the_history() {
     assert!(!v.backup_dir().join(PHONE).join("files").exists());
     assert!(manifest_files(&v).is_empty());
 }
+
+/// `backup --check [--repair]`: the exit code and the lines of stderr.
+fn check(v: &Viber, repair: bool) -> (i32, Vec<String>) {
+    let dir = v.backup_dir();
+    let mut args = vec!["--format", "json", "backup", "--check", dir.to_str().unwrap()];
+    if repair {
+        args.push("--repair");
+    }
+    let (rc, out, err) = v.bare(&args);
+    assert_eq!(out.lines().count(), 1, "a record per account: {out}");
+    (rc, err.lines().map(str::to_string).collect())
+}
+
+#[test]
+fn check_finds_damage_and_repair_mends_what_it_can() {
+    let v = with_files();
+    v.backup(&[]);
+    assert_eq!(check(&v, false), (0, vec![]));
+    let files = manifest_files(&v);
+    let (report, photo) = (v.backup_dir().join(&files[0].2), v.backup_dir().join(&files[1].2));
+    fs::write(&photo, "A PHOTO").unwrap(); // the same size, other bytes
+    fs::remove_file(&report).unwrap();
+    let (rc, err) = check(&v, false);
+    assert_eq!(rc, 1);
+    assert_eq!(err, [format!("{}: missing", files[0].2), format!("{}: md5 differs from the manifest", files[1].2)]);
+
+    // an interrupted run left a history and a file that are not in the manifest
+    let extra_history = v.backup_dir().join(PHONE).join("history-9.db");
+    fs::write(&extra_history, "half").unwrap();
+    let extra_file = v.backup_dir().join(PHONE).join("files").join("2026-01").join("x.jpg");
+    fs::create_dir_all(extra_file.parent().unwrap()).unwrap();
+    fs::write(&extra_file, "x").unwrap();
+    fs::write(v.backup_dir().join(".viberdb-abc.part"), "manifest in the making").unwrap();
+    let (rc, err) = check(&v, false);
+    assert_eq!((rc, err.len()), (1, 5), "{err:?}");
+    assert!(err.iter().any(|l| l == &format!("{PHONE}/history-9.db: extra (not in the manifest)")), "{err:?}");
+
+    // the files are still on the machine: copied again; the extra ones go
+    let (rc, err) = check(&v, true);
+    assert_eq!(rc, 0, "{err:?}");
+    assert_eq!(err.len(), 5, "{err:?}");
+    assert_eq!(fs::read_to_string(&photo).unwrap(), "a photo");
+    assert!(report.exists() && !extra_history.exists() && !extra_file.exists());
+    assert_eq!(check(&v, false), (0, vec![]));
+
+    // gone from the copy and from the machine: stays a problem; a damaged history too
+    fs::remove_file(&report).unwrap();
+    fs::remove_file(v.profile.join("ViberDownloads").join("report.pdf")).unwrap();
+    fs::write(v.history(), "not a database any more").unwrap();
+    let (rc, err) = check(&v, true);
+    assert_eq!(rc, 1);
+    assert_eq!(err.len(), 2, "{err:?}");
+    assert!(err[0].starts_with(&format!("{PHONE}/history-1.db: ")), "{err:?}");
+}
+
+#[test]
+fn an_interrupted_run_leaves_the_previous_copy() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    let manifest = fs::read(v.backup_dir().join("viberdb-backup.json")).unwrap();
+    let history = fs::read(v.history()).unwrap();
+    // what a run killed before its commit leaves: the next generation and a file, both not in the manifest
+    fs::write(v.backup_dir().join(PHONE).join("history-2.db"), "half a history").unwrap();
+    fs::write(v.backup_dir().join(PHONE).join(".history-2.db.part"), "half a history").unwrap();
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 3, "the previous copy reads");
+    assert_eq!(fs::read(v.backup_dir().join("viberdb-backup.json")).unwrap(), manifest);
+    assert_eq!(fs::read(v.history()).unwrap(), history);
+    // the next run overwrites them and commits
+    v.writes(NEW_MESSAGE);
+    v.backup(&[]);
+    assert!(v.history().ends_with("history-2.db"));
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 4);
+    assert_eq!(check(&v, false), (0, vec![]));
+}
