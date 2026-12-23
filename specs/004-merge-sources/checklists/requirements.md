@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Добавление других источников в копию
+# Specification Quality Checklist: Adding other sources to the backup
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -8,12 +8,12 @@
 
 - [x] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - правила опознания (токен чата, идентификатор участника) требуют знания данных Viber; без них правила расхождений не проверить
+- [ ] Written for non-technical stakeholders - the identity rules (chat token, Viber member id) need knowledge of Viber data; without it the difference rules cannot be checked
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are resolved, see Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,9 +31,9 @@
 
 ## Notes
 
-- Зависит от 001 и 002: добавление источников - режим `backup` (`backup DIR --add`), результат - обычная копия 002.
-- Решения (Clarifications): один вид копии, команды `merge` нет (FR-001, FR-012; сняты FR-003, FR-013, FR-014, FR-017, FR-019 - FR-022); общее правило удалений (FR-009); сообщения только из добавленных источников не помечаются удалёнными при обновлении из профиля (FR-023); ключ и идентификатор машины для каждого источника (FR-018).
-- Решено: время сообщения при расхождении часов (FR-010).
-- Решено: история в последней доступной схеме (002, FR-026); аккаунты вливаются каждый в свой, не сливаются (FR-004, 002 FR-027).
-- Решено: US2 (один номер на нескольких машинах) - случай владельца, P2.
-- Проверено на живых профилях 2026-12-23: токен сообщения одинаков на устройствах, у личных чатов токен чата пуст - личный чат опознаётся по собеседнику (FR-006). Проверить на профиле владельца: SC-004 (2 мин) - оценка.
+- Depends on 001 and 002: adding sources is a `backup` mode (`backup DIR --add`), the result is a normal 002 backup.
+- Decisions (Clarifications): one kind of backup, there is no `merge` command (FR-001, FR-012; removed FR-003, FR-013, FR-014, FR-017, FR-019 - FR-022); the general deletion rule (FR-009); messages only from added sources are not marked deleted on an update from the profile (FR-023); key and machine id for each source (FR-018).
+- Resolved: message time when machine clocks differ (FR-010).
+- Resolved: history in the latest available schema (002, FR-026); each account is merged into its own, accounts are not merged together (FR-004, 002 FR-027).
+- Resolved: US2 (one number on several machines) - the owner's case, P2.
+- Checked on live profiles 2026-12-23: the message token is the same on devices, for one-to-one chats the chat token is empty - a one-to-one chat is recognized by the other person (FR-006). To check on the owner's profile: SC-004 (2 min) - an estimate.

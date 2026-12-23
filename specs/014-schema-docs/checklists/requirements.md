@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Документация схемы базы Viber для запросов `sql`
+# Specification Quality Checklist: Viber database schema documentation for `sql` queries
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -6,14 +6,14 @@
 
 ## Content Quality
 
-- [x] No implementation details (languages, frameworks, APIs) - таблицы и столбцы Viber - это содержание документации, а не способ реализации
+- [x] No implementation details (languages, frameworks, APIs) - Viber tables and columns are the content of the documentation, not the way of implementation
 - [x] Focused on user value and business needs
-- [ ] Written for non-technical stakeholders - функция для агентов и разработчиков, читатель знает SQL
+- [ ] Written for non-technical stakeholders - the feature is for agents and developers, the reader knows SQL
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are resolved, see Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Зависит от 001 (`sql` по кэшу) и 002 (история копии, таблицы viberdb).
-- Перевод схемы решён: история копии хранится в самой новой схеме (002 FR-026); описание различий схем (FR-002) нужно для перевода и для чтения сохранённой истории прежней схемы (002 FR-025).
-- FR-013: общих представлений нет, решение владельца.
-- Проверено 2026-12-23: поддерживаемые схемы 69, 83, 85 (85 - те же таблицы, что 83); описание перехода 69 -> 83 сверено с данными лаптопа; код 66 в нынешних `docs/{en,ru}/schema.md` описан неверно (Edge Cases).
+- Depends on 001 (`sql` on the cache) and 002 (backup history, viberdb tables).
+- The schema migration is decided: the backup history is kept in the newest schema (002 FR-026); the description of schema differences (FR-002) is needed for the migration and for reading the saved history of the previous schema (002 FR-025).
+- FR-013: no common views, owner decision.
+- Checked 2026-12-23: supported schemas 69, 83, 85 (85 has the same tables as 83); the description of the migration 69 -> 83 was compared with the laptop data; code 66 in the current `docs/{en,ru}/schema.md` is described wrongly (Edge Cases).

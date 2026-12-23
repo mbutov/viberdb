@@ -1,4 +1,4 @@
-# Feature Specification: Экспорт чата
+# Feature Specification: Chat export
 
 **Feature Branch**: `003-chat-export`
 
@@ -6,166 +6,166 @@
 
 **Status**: Draft
 
-**Input**: User description: "Экспорт чата: история одного чата в отдельный каталог вместе со всеми его фото, видео и файлами, в виде, который человек прочитает без viberdb, и в машиночитаемом виде (JSON Lines). Ответы, реакции, правки, удалённые сообщения, файлы, которых нет на диске, стабильные имена файлов, повторный запуск в тот же каталог, диапазон дат, групповые чаты."
+**Input**: User description: "Chat export: the history of one chat into a separate directory together with all its photos, videos and files, in a form a person can read without viberdb, and in a machine-readable form (JSON Lines). Replies, reactions, edits, deleted messages, files that are not on disk, stable file names, a repeated run into the same directory, a date range, group chats."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Какие формы экспорта для чтения? -> A: как в Telegram: HTML и машиночитаемая форма (JSON Lines); без Markdown.
-- Q: Повторный экспорт в тот же каталог: что делать с сообщением, удалённым в Viber после прошлого экспорта? -> A: архив: прежний текст и файл остаются с пометкой "удалено в Viber" и датой.
-- Q: Как поступать с сообщениями, удалёнными в Viber, в экспорте, резервной копии (002), при добавлении источников (`backup --add`, 004) и в сравнении (012)? -> A: одно правило: сообщение, удалённое в Viber, остаётся с прежним содержимым и пометкой "удалено в Viber" со временем, когда удаление замечено (решение владельца 2026-12-22; FR-015).
-- Q: Что делает `--force`? -> A: одно правило во всех командах, как у `decrypt -o`: существующая цель того же вида, что пишет viberdb (здесь - любой каталог экспорта viberdb, какие бы чаты в нём ни были), обновляется; всё остальное - только с `--force` (решение владельца 2026-12-22; FR-009).
-- Q: Один чат за раз или несколько? -> A: несколько чатов одной командой: каждый в своём подкаталоге и общая страница-оглавление, как у Telegram (FR-001, FR-019).
-- Q: Нужны ли аватары и стикеры? -> A: аватары участников и чата нужны (FR-017); изображения стикеров - нет: стикер показывается пометкой "стикер" (FR-018).
-- Q: Обновляет ли экспорт предыдущий? -> A: да: повторный экспорт в тот же каталог обновляет прежний экспорт (FR-008), в том числе экспорт нескольких чатов.
-- Q: Какое сообщение повторный экспорт помечает "удалено в Viber"? -> A: сообщение экспорта, которого нет в источнике, - только по правилу периода копии (002 FR-024: не старше самого старого сообщения аккаунта в источнике) и только если оно попадает в период экспорта (`--since`/`--until`); `deleted_for` - как в копии (002 FR-023) (решение владельца 2026-12-23; FR-021).
-- Q: Можно ли без `--force` добавить чат в каталог, где уже экспортированы другие чаты, и как раскладывается экспорт одного чата? -> A: да: цель того же вида - любой каталог экспорта viberdb, чат добавляется в экспорт и оглавление, остальные чаты остаются как были; экспорт одного чата раскладывается так же, как нескольких: подкаталог по идентификатору чата и общее оглавление (решение владельца 2026-12-23; FR-008, FR-009, FR-019).
+- Q: Which export forms for reading? -> A: as in Telegram: HTML and a machine-readable form (JSON Lines); no Markdown.
+- Q: Repeated export into the same directory: what to do with a message deleted in Viber after the previous export? -> A: archive: the old text and file stay, marked "deleted in Viber" with a date.
+- Q: How to handle messages deleted in Viber in the export, the backup (002), when adding sources (`backup --add`, 004) and in the comparison (012)? -> A: one rule: a message deleted in Viber stays with its old content and the mark "deleted in Viber" with the time when the deletion was noticed (owner decision 2026-12-22; FR-015).
+- Q: What does `--force` do? -> A: one rule in all commands, as for `decrypt -o`: an existing target of the same kind that viberdb writes (here - any viberdb export directory, whatever chats it holds) is updated; everything else - only with `--force` (owner decision 2026-12-22; FR-009).
+- Q: One chat at a time or several? -> A: several chats with one command: each in its own subdirectory, plus a shared table-of-contents page, as in Telegram (FR-001, FR-019).
+- Q: Are avatars and stickers needed? -> A: avatars of members and of the chat are needed (FR-017); sticker images are not: a sticker is shown with the mark "sticker" (FR-018).
+- Q: Does an export update the previous one? -> A: yes: a repeated export into the same directory updates the previous export (FR-008), including an export of several chats.
+- Q: Which message does a repeated export mark "deleted in Viber"? -> A: an export message that is not in the source - only under the backup period rule (002 FR-024: not older than the oldest message of the account in the source) and only if it falls within the export period (`--since`/`--until`); `deleted_for` - as in the backup (002 FR-023) (owner decision 2026-12-23; FR-021).
+- Q: Can a chat be added without `--force` to a directory where other chats are already exported, and how is an export of one chat laid out? -> A: yes: a target of the same kind is any viberdb export directory; the chat is added to the export and to the table of contents, the other chats stay as they were; an export of one chat is laid out the same way as of several: a subdirectory by chat id and a shared table of contents (owner decision 2026-12-23; FR-008, FR-009, FR-019).
 
 ### Session 2026-12-23
 
-- Q: Где лежат аватары участников и чата? -> A: аватар контакта - файл `<аккаунт>/Avatars/<Contact.DownloadID>` (JPEG без расширения), картинка группы - `<аккаунт>/Icons/<ChatInfo.IconID>.jpg`, у личного чата - аватар собеседника (проверено на живых профилях 2026-12-23; FR-017).
-- Q: Хранит ли Viber эмодзи стикера? -> A: нет: в базе есть только номер стикера (`Messages.StickerID` в 27.x, `Events.Body` в 29.x), эмодзи и таблиц стикеров нет; стикер на странице - пометка "стикер", номер - в JSON Lines (проверено на живых профилях 2026-12-23; FR-018).
+- Q: Where are the avatars of members and of the chat? -> A: a contact avatar is the file `<account>/Avatars/<Contact.DownloadID>` (JPEG without an extension), a group picture is `<account>/Icons/<ChatInfo.IconID>.jpg`, a one-to-one chat uses the avatar of the other person (checked on live profiles 2026-12-23; FR-017).
+- Q: Does Viber store the emoji of a sticker? -> A: no: the database has only the sticker number (`Messages.StickerID` in 27.x, `Events.Body` in 29.x), there are no emoji and no sticker tables; on the page a sticker is the mark "sticker", the number is in JSON Lines (checked on live profiles 2026-12-23; FR-018).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Чат, который можно открыть без viberdb (Priority: P1)
+### User Story 1 - A chat that opens without viberdb (Priority: P1)
 
-Владелец сохраняет историю одного чата вместе с фото, видео и файлами в отдельный каталог и открывает её в обычном браузере: на другой машине, без Viber, без viberdb и без сети.
+The owner saves the history of one chat together with photos, videos and files into a separate directory and opens it in a normal browser: on another machine, without Viber, without viberdb and without a network.
 
-**Why this priority**: Это и есть цель функции: сохранить переписку (семейный чат, переписку с мастером, рабочий чат) так, чтобы её можно было прочитать через годы или отдать на флешке.
+**Why this priority**: This is the goal of the feature: to save a conversation (a family chat, a conversation with a repairman, a work chat) so that it can be read years later or handed over on a USB stick.
 
-**Independent Test**: `viberdb export <чат> -o ./family`, скопировать `./family` на машину без viberdb, открыть `index.html` в браузере с отключённой сетью; сверить число сообщений и найденных файлов с выводом `viberdb messages <чат>` и `viberdb attachments <чат>`.
+**Independent Test**: `viberdb export <chat> -o ./family`, copy `./family` to a machine without viberdb, open `index.html` in a browser with the network off; compare the number of messages and found files with the output of `viberdb messages <chat>` and `viberdb attachments <chat>`.
 
 **Acceptance Scenarios**:
 
-1. **Given** чат с текстами, фото, видео, голосовыми и файлами, **When** владелец запускает `export ЧАТ -o КАТАЛОГ`, **Then** в каталоге появляются страница для чтения, файл JSON Lines со всеми сообщениями и копии всех найденных на диске вложений, а страница показывает фото и ссылки на остальные файлы из этого же каталога.
-2. **Given** вложение, которое Viber не скачал на этой машине, **When** владелец экспортирует чат, **Then** сообщение в экспорте есть, а на месте файла - пометка "файл не скачан" с именем и размером из данных Viber; если есть только миниатюра, экспорт показывает её с пометкой "только миниатюра".
-3. **Given** готовый экспорт, **When** владелец открывает его страницу без сети, **Then** браузер не делает ни одного сетевого запроса и не выполняет скриптов.
-4. **Given** `КАТАЛОГ` внутри профиля Viber, **When** владелец запускает экспорт, **Then** viberdb отказывается и ничего не пишет.
+1. **Given** a chat with texts, photos, videos, voice messages and files, **When** the owner runs `export CHAT -o DIR`, **Then** the directory gets a reading page, a JSON Lines file with all messages and copies of all attachments found on disk, and the page shows photos and links to the other files from the same directory.
+2. **Given** an attachment that Viber did not download on this machine, **When** the owner exports the chat, **Then** the message is in the export, and in place of the file there is the mark "file not downloaded" with the name and size from Viber data; if only a thumbnail exists, the export shows it with the mark "thumbnail only".
+3. **Given** a finished export, **When** the owner opens its page without a network, **Then** the browser makes no network requests and runs no scripts.
+4. **Given** `DIR` inside the Viber profile, **When** the owner runs the export, **Then** viberdb refuses and writes nothing.
 
 ---
 
-### User Story 2 - Обновить экспорт повторным запуском (Priority: P2)
+### User Story 2 - Update the export with a repeated run (Priority: P2)
 
-Владелец время от времени повторяет экспорт того же чата в тот же каталог, и экспорт дополняется новыми сообщениями и файлами без дублей и без повторного копирования.
+From time to time the owner repeats the export of the same chat into the same directory, and the export gets new messages and files without duplicates and without copying again.
 
-**Why this priority**: Архив чата живёт долго; без обновления владелец каждый раз копирует гигабайты заново или получает несколько копий одного файла.
+**Why this priority**: A chat archive lives for a long time; without an update the owner copies gigabytes again each time or gets several copies of one file.
 
-**Independent Test**: Экспортировать чат, отправить в него сообщение с фото, повторить ту же команду; сравнить содержимое каталога до и после.
+**Independent Test**: Export a chat, send a message with a photo to it, repeat the same command; compare the directory contents before and after.
 
 **Acceptance Scenarios**:
 
-1. **Given** экспорт чата в `КАТАЛОГ` и одно новое сообщение с фото, **When** владелец повторяет экспорт в тот же каталог, **Then** в экспорте появляются новое сообщение и одно новое фото, а уже скопированные файлы не переписываются и сохраняют свои имена.
-2. **Given** вложение, которое при первом экспорте было "не скачано", а потом Viber его скачал, **When** владелец повторяет экспорт, **Then** файл копируется и пометка исчезает.
-3. **Given** непустой `КАТАЛОГ`, который не является каталогом экспорта viberdb (посторонние файлы), **When** владелец запускает экспорт без `--force`, **Then** viberdb отказывается и ничего не меняет; каталог экспорта viberdb с другими чатами отказа не вызывает (User Story 4, сценарий 4).
-4. **Given** сообщение, удалённое в Viber после прошлого экспорта, **When** владелец повторяет экспорт, **Then** прежний текст и файл остаются в экспорте с пометкой "удалено в Viber" и датой, когда удаление замечено.
+1. **Given** an export of a chat in `DIR` and one new message with a photo, **When** the owner repeats the export into the same directory, **Then** the export gets the new message and one new photo, and the files already copied are not rewritten and keep their names.
+2. **Given** an attachment that was "not downloaded" at the first export, and that Viber downloaded later, **When** the owner repeats the export, **Then** the file is copied and the mark disappears.
+3. **Given** a non-empty `DIR` that is not a viberdb export directory (unrelated files), **When** the owner runs the export without `--force`, **Then** viberdb refuses and changes nothing; a viberdb export directory with other chats does not cause a refusal (User Story 4, scenario 4).
+4. **Given** a message deleted in Viber after the previous export, **When** the owner repeats the export, **Then** the old text and file stay in the export with the mark "deleted in Viber" and the date when the deletion was noticed.
 
 ---
 
-### User Story 3 - Часть истории за период (Priority: P3)
+### User Story 3 - Part of the history for a period (Priority: P3)
 
-Владелец экспортирует только сообщения за период (например, переписку по ремонту за август), чтобы отдать её третьему лицу или приложить к документам.
+The owner exports only the messages for a period (for example, the conversation about a renovation in August) to give it to a third party or attach it to documents.
 
-**Why this priority**: Полезно, но реже полного экспорта; без периода владелец может отредактировать полный экспорт вручную.
+**Why this priority**: Useful, but needed less often than a full export; without a period the owner can edit a full export by hand.
 
-**Independent Test**: `viberdb export <чат> --since 2026-08-01 --until 2026-09-01 -o ./repair`; убедиться, что в экспорте только сообщения и файлы этого периода.
+**Independent Test**: `viberdb export <chat> --since 2026-08-01 --until 2026-09-01 -o ./repair`; make sure the export has only messages and files of this period.
 
 **Acceptance Scenarios**:
 
-1. **Given** чат с сообщениями за год, **When** владелец задаёт `--since` и `--until`, **Then** экспорт содержит только сообщения из этого промежутка и только их вложения.
-2. **Given** ответ внутри периода на сообщение вне периода, **When** владелец экспортирует период, **Then** экспорт показывает цитату из данных ответа, без ссылки на отсутствующее сообщение.
+1. **Given** a chat with messages for a year, **When** the owner sets `--since` and `--until`, **Then** the export contains only messages from this interval and only their attachments.
+2. **Given** a reply inside the period to a message outside the period, **When** the owner exports the period, **Then** the export shows the quote from the reply data, without a link to the missing message.
 
 ---
 
-### User Story 4 - Несколько чатов одним экспортом (Priority: P3)
+### User Story 4 - Several chats in one export (Priority: P3)
 
-Владелец экспортирует несколько чатов одной командой и получает один каталог с оглавлением, как экспорт Telegram; повторный запуск обновляет все чаты.
+The owner exports several chats with one command and gets one directory with a table of contents, like a Telegram export; a repeated run updates all chats.
 
-**Why this priority**: Удобство поверх экспорта одного чата: те же страницы, но одним действием и с общим оглавлением.
+**Why this priority**: A convenience on top of the export of one chat: the same pages, but in one action and with a shared table of contents.
 
-**Independent Test**: `viberdb export Семья Дача -o ./archive`, открыть `./archive/index.html`: два чата со ссылками; повторить с тремя чатами: третий добавлен, первые два обновлены.
+**Independent Test**: `viberdb export Family Cottage -o ./archive`, open `./archive/index.html`: two chats with links; repeat with three chats: the third is added, the first two are updated.
 
 **Acceptance Scenarios**:
 
-1. **Given** два чата, **When** владелец запускает `export ЧАТ1 ЧАТ2 -o КАТАЛОГ`, **Then** в каталоге - подкаталог для каждого чата и общая страница-оглавление со ссылками на оба.
-2. **Given** экспорт двух чатов, **When** владелец запускает экспорт тех же чатов и ещё одного в тот же каталог, **Then** первые два чата обновлены, третий добавлен в экспорт и оглавление.
-3. **Given** экспорт трёх чатов, **When** владелец экспортирует в тот же каталог только один из них, **Then** этот чат обновлён, остальные два остаются как были.
-4. **Given** экспорт одного чата в `КАТАЛОГ`, **When** владелец без `--force` экспортирует в тот же каталог другой чат, **Then** второй чат добавлен в свой подкаталог и в оглавление, первый остаётся как был.
+1. **Given** two chats, **When** the owner runs `export CHAT1 CHAT2 -o DIR`, **Then** the directory has a subdirectory for each chat and a shared table-of-contents page with links to both.
+2. **Given** an export of two chats, **When** the owner runs an export of the same chats and one more into the same directory, **Then** the first two chats are updated, the third is added to the export and to the table of contents.
+3. **Given** an export of three chats, **When** the owner exports only one of them into the same directory, **Then** this chat is updated, the other two stay as they were.
+4. **Given** an export of one chat in `DIR`, **When** the owner exports another chat into the same directory without `--force`, **Then** the second chat is added to its own subdirectory and to the table of contents, the first stays as it was.
 
 ---
 
 ### Edge Cases
 
-- Групповой чат: у каждого сообщения указан автор; список участников с их именами на момент экспорта есть в начале страницы и в сведениях об экспорте.
-- Ответ на сообщение: показывается цитата и, если исходное сообщение есть в экспорте, ссылка на него.
-- Реакции: под сообщением - реакции с числом и, в групповом чате, с именами поставивших; в JSON Lines - отдельные записи, как у `messages --reactions`.
-- Изменённое сообщение: показывается последний текст с пометкой "изменено"; прежний текст Viber не хранит, и экспорт его не обещает.
-- Сообщение, удалённое для всех: Viber стирает текст и данные; экспорт показывает "сообщение удалено" со временем и автором.
-- Звонки, закрепления, служебные сообщения: строкой события, без пустых "сообщений".
-- Стикер, геопозиция, контакт: стикер - пометкой "стикер" (эмодзи стикера Viber не хранит); геопозиция - координатами текстом, контакт - именем и телефоном.
-- Имя файла от отправителя содержит `/`, `..`, управляющие символы или опасное расширение: имя копии формируется viberdb (FR-006), исходное имя показывается только как текст.
-- Текст сообщения содержит разметку HTML или скрипт: показывается как текст, не исполняется.
-- Один файл переслан в чат несколько раз: каждый раз своя запись; одинаковые по содержимому копии в экспорте допускаются.
-- Чат очень большой (сотни тысяч сообщений): страница для чтения делится на части по месяцам с оглавлением, чтобы браузер открывал её без задержки.
-- Чат без сообщений в заданном периоде: экспорт создаётся пустым, viberdb предупреждает в stderr, код выхода 0.
-- `--plain ФАЙЛ` (уже расшифрованная копия без профиля): история экспортируется, файлов нет; все вложения в состоянии `no_profile` ("нет профиля", как у `attachments`, 010 FR-003), предупреждение в stderr.
-- Не хватает места на диске или запуск прерван: в экспорте не остаётся недописанных файлов, которые выглядят целыми; повторный запуск доводит экспорт до конца.
-- Viber пишет в базу во время экспорта: экспорт отражает одно согласованное состояние истории (спецификация 001).
-- Имя чата неоднозначно: ошибка со списком кандидатов, как у `messages`.
+- Group chat: each message shows its author; the list of members with their names at the time of the export is at the top of the page and in the export details.
+- Reply to a message: the quote is shown and, if the original message is in the export, a link to it.
+- Reactions: under the message - reactions with a count and, in a group chat, with the names of those who reacted; in JSON Lines - separate records, as in `messages --reactions`.
+- Edited message: the last text is shown with the mark "edited"; Viber does not store the old text, and the export does not promise it.
+- Message deleted for everyone: Viber erases the text and data; the export shows "message deleted" with the time and the author.
+- Calls, pins, service messages: as an event line, without empty "messages".
+- Sticker, location, contact: a sticker - with the mark "sticker" (Viber does not store the sticker emoji); a location - as coordinates in text, a contact - as a name and phone number.
+- The file name from the sender contains `/`, `..`, control characters or a dangerous extension: viberdb forms the copy name (FR-006), the original name is shown only as text.
+- The message text contains HTML markup or a script: it is shown as text and is not run.
+- One file is forwarded to the chat several times: each time it is a separate record; copies with the same content are allowed in the export.
+- A very large chat (hundreds of thousands of messages): the reading page is split into parts by month with a table of contents, so that the browser opens it without delay.
+- A chat with no messages in the given period: the export is created empty, viberdb warns in stderr, exit code 0.
+- `--plain FILE` (an already decrypted copy without a profile): the history is exported, there are no files; all attachments are in the state `no_profile` ("no profile", as in `attachments`, 010 FR-003), a warning in stderr.
+- Not enough disk space or the run is interrupted: the export keeps no partly written files that look complete; a repeated run finishes the export.
+- Viber writes to the database during the export: the export reflects one consistent state of the history (specification 001).
+- The chat name is ambiguous: an error with a list of candidates, as in `messages`.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `export ЧАТ... -o КАТАЛОГ` MUST экспортировать историю одного или нескольких чатов, каждый из которых задан так же, как в `messages` (id, имя, часть имени, телефон), в указанный каталог.
-- **FR-002**: Экспорт MUST содержать страницу для чтения в формате HTML, которая открывается в распространённых браузерах без viberdb, без сети и без скриптов, и показывает время, автора, текст, ответы, реакции, пометки правки и удаления, фото и видео из каталога экспорта, ссылки на остальные файлы.
-- **FR-003**: Экспорт MUST содержать файл JSON Lines с записями сообщений в формате `messages --format json` (с реакциями) и с полями вложения: `file_path` - путь копии файла относительно каталога экспорта (null, если копии нет) и `status` - состояние вложения со значениями `attachments` (`file`, `thumbnail`, `missing`, `no_profile`; 010 FR-003). Сообщения с пометкой "удалено в Viber" MUST нести поля пометки `deleted_in_viber` и `deleted_for` (002, FR-023).
-- **FR-004**: Экспорт MUST содержать сведения об экспорте: чат, участники, период, время экспорта, версия viberdb, число сообщений и файлов по состояниям.
-- **FR-005**: viberdb MUST копировать в каталог экспорта каждое вложение, найденное на диске (файл или только миниатюра), и помечать ненайденные; поиск файла - как у `attachments`.
-- **FR-006**: Имя копии вложения MUST зависеть только от времени и идентификатора сообщения и от безопасного расширения (безопасное расширение выбирается как у `attachments --copy-to`, 010 FR-012; в отличие от имени копии `--copy-to`, имя копии экспорта не содержит имени отправителя) и MUST NOT содержать имени файла, имени отправителя и других данных из переписки; при повторных запусках имя копии одного вложения не меняется.
-- **FR-007**: Весь текст из переписки (сообщения, имена, имена файлов, ссылки) MUST выводиться на странице как текст: без исполнения разметки и скриптов и без загрузки чего-либо из сети; ссылки из сообщений открываются только по щелчку.
-- **FR-008**: Экспорт в существующий каталог экспорта viberdb MUST обновлять его: для каждого чата из команды, который уже есть в экспорте, - добавлять новые сообщения и файлы, обновлять правки, реакции и пометки, не переписывать неизменившиеся файлы; чат из команды, которого в экспорте нет, MUST добавляться в экспорт и оглавление; чат, не названный в команде, MUST оставаться в экспорте как был.
-- **FR-009**: Без `--force` viberdb MUST отказываться писать в непустой каталог, который не является каталогом экспорта viberdb (общее правило `--force`: цель того же вида - любой каталог экспорта viberdb, какие бы чаты в нём ни были, - обновляется по FR-008, остальное - только с `--force`). С `--force` экспорт пишется в такой каталог: файлы с именами частей экспорта заменяются, остальные файлы не трогаются.
-- **FR-010**: viberdb MUST отказываться писать экспорт внутрь профиля Viber.
-- **FR-011**: Каталог экспорта и все записанные файлы MUST быть доступны только владельцу.
-- **FR-012**: `--since` и `--until` MUST ограничивать экспорт сообщениями и вложениями из промежутка; формат времени - как у `messages`. `--deleted` MUST оставлять в экспорте только сообщения, удалённые в Viber, и их вложения (общее правило, 005 FR-023).
-- **FR-013**: Прерванный экспорт MUST NOT оставлять недописанных файлов под окончательными именами.
-- **FR-014**: viberdb MUST выводить в stdout итог экспорта в форматах text, TSV и JSON Lines: `path` (каталог), `chats`, `messages`, `files` (скопировано этим запуском), `already` (уже были в экспорте), `missing` (не найдены), `bytes` (скопированный объём), `first`, `last` (время первого и последнего сообщения); `messages`, `files`, `bytes`, `first`, `last` - общие имена сводок (005 FR-012); ход работы и предупреждения - в stderr.
-- **FR-015**: Сообщение, удалённое в Viber (у всех или у себя) после прошлого экспорта, MUST оставаться в экспорте с прежним текстом и файлом и пометкой "удалено в Viber" со временем, когда удаление замечено (общее правило удалений, 002 FR-022; User Story 2, сценарий 4).
-- **FR-016**: Экспорт MUST содержать две формы, как экспорт Telegram: HTML для чтения и машиночитаемую (JSON Lines с полями записей `messages`); Markdown не делается.
-- **FR-017**: Экспорт MUST содержать аватары чата и его участников, найденные в профиле (у группы - картинка группы, у личного чата - аватар собеседника; Assumptions), и показывать их на странице для чтения; если аватара нет, страница показывает инициалы. Копии аватаров MUST называться по идентификатору контакта или чата, без имён из переписки.
-- **FR-018**: Стикер MUST показываться на странице пометкой "стикер": эмодзи стикера Viber не хранит (Assumptions). В JSON Lines запись стикера MUST содержать поле `sticker_id` - номер стикера Viber. Изображения стикеров MUST NOT копироваться.
-- **FR-019**: Экспорт MUST класть каждый чат в свой подкаталог с именем по идентификатору чата (имя не меняется между запусками) и создавать общую страницу-оглавление со списком чатов (имя, вид, число сообщений, период) и ссылками на их страницы; экспорт одного чата MUST раскладываться так же, как экспорт нескольких.
-- **FR-020**: Экспорт MUST работать с `--backup DIR`: история, файлы сообщений и аватары берутся из копии (002, FR-028), сообщения с пометкой "удалено в Viber" - по FR-015.
-- **FR-021**: При повторном экспорте сообщение, которое есть в экспорте, но которого нет в источнике (профиле или копии), MUST получать пометку "удалено в Viber" (FR-015), только если его время не раньше самого старого сообщения аккаунта в источнике (правило периода, 002 FR-024) и попадает в период этого экспорта (`--since`/`--until`); остальные такие сообщения MUST оставаться в экспорте без пометки. `deleted_for` MUST определяться так же, как в копии (002 FR-023): `everyone` - Viber стёр сообщение у всех, `me` - сообщения нет в источнике; у сообщения с пометкой копии (`--backup`) - из этой пометки.
+- **FR-001**: `export CHAT... -o DIR` MUST export the history of one or more chats, each given the same way as in `messages` (id, name, part of a name, phone number), into the given directory.
+- **FR-002**: The export MUST contain a reading page in HTML format that opens in common browsers without viberdb, without a network and without scripts, and shows the time, author, text, replies, reactions, edit and deletion marks, photos and videos from the export directory, and links to the other files.
+- **FR-003**: The export MUST contain a JSON Lines file with message records in the `messages --format json` format (with reactions) and with attachment fields: `file_path` - the path of the file copy relative to the export directory (null if there is no copy) and `status` - the attachment state with the `attachments` values (`file`, `thumbnail`, `missing`, `no_profile`; 010 FR-003). Messages with the mark "deleted in Viber" MUST carry the mark fields `deleted_in_viber` and `deleted_for` (002, FR-023).
+- **FR-004**: The export MUST contain the export details: the chat, members, period, export time, viberdb version, the number of messages and the number of files by state.
+- **FR-005**: viberdb MUST copy into the export directory each attachment found on disk (a file or only a thumbnail) and mark the ones not found; the file search is as in `attachments`.
+- **FR-006**: The name of an attachment copy MUST depend only on the time and id of the message and on a safe extension (the safe extension is chosen as in `attachments --copy-to`, 010 FR-012; unlike the `--copy-to` copy name, the export copy name does not contain the sender name) and MUST NOT contain the file name, the sender name or other data from the conversation; on repeated runs the copy name of one attachment does not change.
+- **FR-007**: All text from the conversation (messages, names, file names, links) MUST be shown on the page as text: without running markup or scripts and without loading anything from the network; links from messages open only on a click.
+- **FR-008**: An export into an existing viberdb export directory MUST update it: for each chat from the command that is already in the export - add new messages and files, update edits, reactions and marks, and not rewrite unchanged files; a chat from the command that is not in the export MUST be added to the export and to the table of contents; a chat not named in the command MUST stay in the export as it was.
+- **FR-009**: Without `--force` viberdb MUST refuse to write into a non-empty directory that is not a viberdb export directory (the general `--force` rule: a target of the same kind - any viberdb export directory, whatever chats it holds - is updated by FR-008, everything else - only with `--force`). With `--force` the export is written into such a directory: files with the names of export parts are replaced, other files are not touched.
+- **FR-010**: viberdb MUST refuse to write the export inside the Viber profile.
+- **FR-011**: The export directory and all written files MUST be accessible only to the owner.
+- **FR-012**: `--since` and `--until` MUST limit the export to messages and attachments from the interval; the time format is as in `messages`. `--deleted` MUST keep in the export only messages deleted in Viber and their attachments (general rule, 005 FR-023).
+- **FR-013**: An interrupted export MUST NOT leave partly written files under final names.
+- **FR-014**: viberdb MUST print to stdout the export result in text, TSV and JSON Lines formats: `path` (directory), `chats`, `messages`, `files` (copied by this run), `already` (were already in the export), `missing` (not found), `bytes` (copied size), `first`, `last` (time of the first and last message); `messages`, `files`, `bytes`, `first`, `last` are shared summary names (005 FR-012); progress and warnings - to stderr.
+- **FR-015**: A message deleted in Viber (for everyone or for me) after the previous export MUST stay in the export with its old text and file and with the mark "deleted in Viber" with the time when the deletion was noticed (general deletion rule, 002 FR-022; User Story 2, scenario 4).
+- **FR-016**: The export MUST contain two forms, like a Telegram export: HTML for reading and a machine-readable form (JSON Lines with the fields of `messages` records); Markdown is not made.
+- **FR-017**: The export MUST contain the avatars of the chat and its members found in the profile (for a group - the group picture, for a one-to-one chat - the avatar of the other person; Assumptions), and show them on the reading page; if there is no avatar, the page shows initials. Avatar copies MUST be named by the contact or chat id, without names from the conversation.
+- **FR-018**: A sticker MUST be shown on the page with the mark "sticker": Viber does not store the sticker emoji (Assumptions). In JSON Lines a sticker record MUST contain the field `sticker_id` - the Viber sticker number. Sticker images MUST NOT be copied.
+- **FR-019**: The export MUST put each chat into its own subdirectory named by the chat id (the name does not change between runs) and create a shared table-of-contents page with a list of chats (name, kind, number of messages, period) and links to their pages; an export of one chat MUST be laid out the same way as an export of several.
+- **FR-020**: The export MUST work with `--backup DIR`: the history, message files and avatars are taken from the backup (002, FR-028), messages with the mark "deleted in Viber" - by FR-015.
+- **FR-021**: On a repeated export, a message that is in the export but not in the source (profile or backup) MUST get the mark "deleted in Viber" (FR-015) only if its time is not earlier than the oldest message of the account in the source (period rule, 002 FR-024) and falls within the period of this export (`--since`/`--until`); other such messages MUST stay in the export without the mark. `deleted_for` MUST be set the same way as in the backup (002 FR-023): `everyone` - Viber erased the message for everyone, `me` - the message is not in the source; for a message with a backup mark (`--backup`) - from this mark.
 
 ### Key Entities
 
-- **Экспорт**: каталог с историей одного или нескольких чатов; для каждого чата - подкаталог по идентификатору чата со страницей для чтения, файлом JSON Lines, сведениями об экспорте, каталогами вложений и аватаров; общее оглавление - всегда, и для одного чата.
-- **Сообщение**: запись как у `messages`: время, автор, тип, текст, ответ, правка, реакции, вложение.
-- **Вложение**: файл сообщения; состояние (`status`, как у `attachments`) - `file` (скопирован), `thumbnail` (только миниатюра), `missing` (не скачан), `no_profile` (нет профиля); путь копии - `file_path`; имя копии стабильно.
-- **Сведения об экспорте**: чат (id и имя), участники, период, время и версия viberdb последнего запуска; по ним viberdb узнаёт каталог экспорта и чаты в нём (FR-008, FR-009).
+- **Export**: a directory with the history of one or more chats; for each chat - a subdirectory by chat id with a reading page, a JSON Lines file, export details, and attachment and avatar directories; a shared table of contents - always, also for one chat.
+- **Message**: a record as in `messages`: time, author, type, text, reply, edit, reactions, attachment.
+- **Attachment**: a message file; the state (`status`, as in `attachments`) - `file` (copied), `thumbnail` (only a thumbnail), `missing` (not downloaded), `no_profile` (no profile); the copy path - `file_path`; the copy name is stable.
+- **Export details**: the chat (id and name), members, period, time and viberdb version of the last run; by them viberdb recognizes an export directory and the chats in it (FR-008, FR-009).
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Страница экспорта чата из 10 000 сообщений открывается в Firefox, Chrome, Safari и Edge без сети за 3 с и не делает ни одного сетевого запроса.
-- **SC-002**: Число записей сообщений в JSON Lines совпадает с выводом `messages --reactions --format json` того же чата и периода; каждое вложение со статусом `file` или `thumbnail` у `attachments` есть в экспорте.
-- **SC-003**: Повторный экспорт без изменений в чате не переписывает ни одного файла вложений и завершается в 10 раз быстрее первого на чате с 1 ГБ вложений.
-- **SC-004**: На тестовом чате с сообщениями, содержащими разметку HTML, скрипты и имена файлов с `..` и `/`, страница не исполняет ни одного скрипта, а все копии лежат внутри каталога экспорта.
-- **SC-005**: Экспорт чата из 10 000 сообщений без вложений завершается за 5 с на рабочем компьютере владельца.
-- **SC-006**: После прерывания экспорта на любом шаге повторный запуск даёт тот же результат, что и непрерванный.
+- **SC-001**: The export page of a chat with 10 000 messages opens in Firefox, Chrome, Safari and Edge without a network in 3 s and makes no network requests.
+- **SC-002**: The number of message records in JSON Lines matches the output of `messages --reactions --format json` for the same chat and period; each attachment with the status `file` or `thumbnail` in `attachments` is in the export.
+- **SC-003**: A repeated export with no changes in the chat rewrites no attachment files and finishes 10 times faster than the first one on a chat with 1 GB of attachments.
+- **SC-004**: On a test chat with messages that contain HTML markup, scripts and file names with `..` and `/`, the page runs no scripts, and all copies are inside the export directory.
+- **SC-005**: An export of a chat with 10 000 messages without attachments finishes in 5 s on the owner's work machine.
+- **SC-006**: After the export is interrupted at any step, a repeated run gives the same result as an uninterrupted one.
 
 ## Assumptions
 
-- Команда называется `export`, каталог задаётся `-o`; окончательные имена команды и параметров уточняются в плане.
-- Форма для чтения - HTML: открывается двойным щелчком на всех трёх платформах и показывает фото на месте; одна страница-оглавление и по странице на месяц. Скрипты и внешние ресурсы не используются (принцип III, II).
-- Формат записей JSON Lines совпадает с `messages`; новые поля (`file_path`, `status`, `sticker_id`, пометка удаления `deleted_in_viber` и `deleted_for`) добавляются, существующие не меняются (принцип V).
-- Источник данных - расшифрованная копия из кэша (спецификация 001); поиск файлов вложений - тот же, что у `attachments`.
-- Экспорт - файл, который владелец явно попросил (принцип II); `uninstall` его не удаляет.
-- Viber хранит у изменённого сообщения только новый текст; прежние тексты в экспорт не попадают.
-- Изображения стикеров не входят в экспорт. Viber не хранит эмодзи стикера, и таблиц стикеров в базе нет (проверено на живых профилях 2026-12-23): у сообщения-стикера есть только номер стикера - `Messages.StickerID` в 27.x, `Events.Body` в 29.x (при переходе схемы номер переносится туда же). Картинки стикеров в профиле есть лишь для части стикеров.
-- Аватары берутся из профиля (проверено на живых профилях 2026-12-23): аватар контакта - файл `<аккаунт>/Avatars/<Contact.DownloadID>` профиля (JPEG без расширения), картинка группы - `<аккаунт>/Icons/<ChatInfo.IconID>.jpg`, у личного чата вместо картинки - аватар собеседника. Viber скачивает аватары по мере показа, поэтому у многих участников файла нет - на странице инициалы.
-- Экспорт всех чатов сразу задаётся перечислением чатов; отдельного параметра "все" нет.
+- The command is called `export`, the directory is given with `-o`; the final names of the command and parameters are set in the plan.
+- The reading form is HTML: it opens with a double click on all three platforms and shows photos in place; one table-of-contents page and one page per month. Scripts and external resources are not used (principle III, II).
+- The JSON Lines record format matches `messages`; new fields (`file_path`, `status`, `sticker_id`, the deletion mark `deleted_in_viber` and `deleted_for`) are added, existing ones do not change (principle V).
+- The data source is the decrypted copy from the cache (specification 001); the search for attachment files is the same as in `attachments`.
+- The export is a file that the owner asked for explicitly (principle II); `uninstall` does not delete it.
+- For an edited message Viber stores only the new text; old texts do not get into the export.
+- Sticker images are not part of the export. Viber does not store the sticker emoji, and there are no sticker tables in the database (checked on live profiles 2026-12-23): a sticker message has only the sticker number - `Messages.StickerID` in 27.x, `Events.Body` in 29.x (a schema migration moves the number there too). Sticker pictures exist in the profile only for some stickers.
+- Avatars are taken from the profile (checked on live profiles 2026-12-23): a contact avatar is the profile file `<account>/Avatars/<Contact.DownloadID>` (JPEG without an extension), a group picture is `<account>/Icons/<ChatInfo.IconID>.jpg`, a one-to-one chat uses the avatar of the other person instead of a picture. Viber downloads avatars as they are shown, so many members have no file - the page shows initials.
+- An export of all chats at once is given by listing the chats; there is no separate "all" parameter.

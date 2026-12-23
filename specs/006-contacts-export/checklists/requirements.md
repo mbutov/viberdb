@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Экспорт адресной книги
+# Specification Quality Checklist: Address book export
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-22
@@ -6,20 +6,20 @@
 
 ## Content Quality
 
-- [ ] No implementation details (languages, frameworks, APIs) - в Assumptions названы столбцы базы Viber (`Contact.Name`, `ClientName` и другие): это источник данных, от которого зависит состав полей, а не выбор реализации
+- [ ] No implementation details (languages, frameworks, APIs) - Assumptions name the Viber database columns (`Contact.Name`, `ClientName` and others): this is the data source that sets the list of fields, not an implementation choice
 - [x] Focused on user value and business needs
 - [x] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [x] No [NEEDS CLARIFICATION] markers remain - вопросы решены, см. Clarifications
+- [x] No [NEEDS CLARIFICATION] markers remain - the questions are resolved, see Clarifications
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
 - [x] Edge cases are identified
-- [x] Scope is clearly bounded - поля, которых нет в базе Viber, и шаблоны CSV Google/Outlook вне функции
+- [x] Scope is clearly bounded - fields that are not in the Viber database and the Google/Outlook CSV templates are out of scope
 - [x] Dependencies and assumptions identified
 
 ## Feature Readiness
@@ -31,7 +31,7 @@
 
 ## Notes
 
-- Решения (Clarifications): по умолчанию только адресная книга, все известные - `--all-known`; общее правило `--force` (FR-008); номера людей не из адресной книги - только с `--phones` (FR-012); имена полей `client_name`, `birthday`, `in_address_book`; вывода файла в stdout нет (FR-013 снято); экспорт работает с `--backup`, фото из аватаров копии (FR-014).
-- Версия vCard 3.0 указана как требование совместимости с программами импорта.
-- Проверено на живых профилях 2026-12-23 (Linux и Windows): фото контакта - `Avatars/<DownloadID>`, день рождения `YYYY-MM-DD` примерно у 10% контактов (Assumptions). Проверить: то же на macOS; смысл признака адресной книги.
-- Какие программы при повторном импорте обновляют карточки по идентификатору, а не создают дубли, не проверено; SC-002 поэтому проверяет только постоянство файла и идентификаторов.
+- Decisions (Clarifications): by default only the address book, all known contacts - `--all-known`; the common `--force` rule (FR-008); the numbers of people not in the address book - only with `--phones` (FR-012); the field names `client_name`, `birthday`, `in_address_book`; there is no file output to stdout (FR-013 removed); the export works with `--backup`, photos from the backup avatars (FR-014).
+- vCard version 3.0 is stated as a requirement of compatibility with import programs.
+- Checked on live profiles 2026-12-23 (Linux and Windows): the contact photo is `Avatars/<DownloadID>`, the birthday `YYYY-MM-DD` is filled in for about 10% of contacts (Assumptions). To check: the same on macOS; the meaning of the address book flag.
+- Which programs update cards by identifier on repeated import instead of creating duplicates is not checked; so SC-002 checks only that the file and the identifiers stay the same.

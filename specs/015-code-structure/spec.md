@@ -1,103 +1,103 @@
-# Feature Specification: Структура кода
+# Feature Specification: Code structure
 
-**Feature Branch**: `015-code-structure` (шаги R0-R9 - отдельные ветки и PR)
+**Feature Branch**: `015-code-structure` (steps R0-R9 are separate branches and PRs)
 
 **Created**: 2026-12-23
 
 **Status**: Draft
 
-**Input**: разбор архитектуры 2026-12-23 и решения владельца: перед 003-012 разложить код по слоям,
-не меняя поведения; записи - типы с ручным `json()`; команда - функция от параметров (структура
-clap) к потоку записей; слои проверяет тест; пороги размера и линты - в CI.
+**Input**: the architecture review of 2026-12-23 and owner decisions: before 003-012, lay out the code in layers
+without changing behavior; records are types with a hand-written `json()`; a command is a function from
+parameters (a clap struct) to a stream of records; a test checks the layers; size limits and lints are in CI.
 
 ## Clarifications
 
 ### Session 2026-12-23
 
-- Q: Один крейт или workspace? -> A: один крейт с каталогами-слоями, направление проверяет
-  `tests/architecture.rs` (решение владельца).
-- Q: Типы записей? -> A: `Message`, `Chat`, `Contact` и другие с ручным `json()`, без serde derive;
-  поля "как хранит Viber" (`token`, `reply_to`, `file_size` ...) остаются `serde_json::Value`
-  (решение владельца).
-- Q: Параметры команд? -> A: структуры clap, команда - `run(ctx, &params, sink)` без печати и
-  выхода; MCP (011) разбирает аргументы тем же clap (решение владельца).
-- Q: Схемы 69/83/85? -> A: перечисление `Layout` и SQL-фрагменты в `src/viber/`, не трейт на
-  схему (решение владельца).
-- Q: Эталонные выводы? -> A: своими файлами в `tests/golden/`, перезапись `VIBERDB_BLESS=1`, без
-  новой зависимости (решение владельца).
+- Q: One crate or a workspace? -> A: one crate with layer directories; `tests/architecture.rs` checks
+  the direction (owner decision).
+- Q: Record types? -> A: `Message`, `Chat`, `Contact` and others with a hand-written `json()`, without serde derive;
+  fields "as Viber stores them" (`token`, `reply_to`, `file_size` ...) stay `serde_json::Value`
+  (owner decision).
+- Q: Command parameters? -> A: clap structs; a command is `run(ctx, &params, sink)` without printing and
+  without exiting; MCP (011) parses arguments with the same clap (owner decision).
+- Q: Schemas 69/83/85? -> A: the `Layout` enum and SQL fragments in `src/viber/`, not a trait per
+  schema (owner decision).
+- Q: Golden outputs? -> A: as plain files in `tests/golden/`, rewritten with `VIBERDB_BLESS=1`, without
+  a new dependency (owner decision).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Поведение не меняется (Priority: P1)
+### User Story 1 - Behavior does not change (Priority: P1)
 
-Пользователь и агент не замечают рефакторинга: те же команды, параметры, выводы в трёх форматах,
-сообщения stderr и коды выхода.
+The user and the agent do not notice the refactoring: the same commands, options, outputs in three formats,
+stderr messages and exit codes.
 
-**Independent Test**: эталонные выводы (R0) всех читающих команд в трёх форматах на синтетических
-базах схем 69, 83, 85 и на синтетическом профиле совпадают побайтно до и после каждого шага.
+**Independent Test**: the golden outputs (R0) of all reading commands in three formats on synthetic
+databases of schemas 69, 83, 85 and on a synthetic profile match byte for byte before and after each step.
 
-### User Story 2 - Новая функция ложится в своё место (Priority: P1)
+### User Story 2 - A new feature goes into its own place (Priority: P1)
 
-Разработчик (агент) 003-012 добавляет команду файлом `src/cmd/<name>.rs` с `Params` и `run`, запись -
-типом в `src/history/`, различие схем - в `src/viber/`; CLI и MCP вызывают одну функцию.
+A developer (agent) of 003-012 adds a command as a file `src/cmd/<name>.rs` with `Params` and `run`, a record -
+as a type in `src/history/`, a schema difference - in `src/viber/`; CLI and MCP call one function.
 
-**Independent Test**: `tests/architecture.rs` падает на зависимости, запрещённой таблицей слоёв, и на
-имени таблицы Viber в строковом литерале вне `src/viber/`.
+**Independent Test**: `tests/architecture.rs` fails on a dependency that the layer table forbids, and on
+a Viber table name in a string literal outside `src/viber/`.
 
-### User Story 3 - Размер не расползается (Priority: P2)
+### User Story 3 - Size does not grow out of control (Priority: P2)
 
-CI не пропускает функцию длиннее 60 строк, с больше чем 5 аргументами, сложностью больше 15,
-`unwrap`/`expect` вне тестов, печать вне входа программы и `#[allow]` без причины.
+CI does not let through a function longer than 60 lines, with more than 5 arguments, with complexity above 15,
+`unwrap`/`expect` outside tests, printing outside the program entry point and `#[allow]` without a reason.
 
-**Independent Test**: `cargo clippy --all-targets -- -D warnings` с `[lints]` из `Cargo.toml` и
+**Independent Test**: `cargo clippy --all-targets -- -D warnings` with `[lints]` from `Cargo.toml` and
 `clippy.toml`.
 
 ### Edge Cases
 
-- Изменился эталон: шаг объясняет причину в PR; без причины эталоны не меняются.
-- Время и пути в эталонах: `TZ=UTC`, временный каталог заменяется на `<TMP>`, время сверки и имя
-  владельца - на метки; эталоны проверяются на Unix (на Windows часовой пояс берётся из системы).
-- `tests/smoke.rs` читает локальный профиль Viber, если он есть: сессии без доступа к настоящей
-  истории пропускают его (`--skip info_chats_messages`).
+- A golden output changed: the step explains the reason in the PR; without a reason golden outputs do not change.
+- Time and paths in golden outputs: `TZ=UTC`, the temporary directory is replaced with `<TMP>`, the sync time and the
+  owner name - with placeholders; golden outputs are checked on Unix (on Windows the time zone is taken from the system).
+- `tests/smoke.rs` reads the local Viber profile if there is one: sessions without access to the real
+  history skip it (`--skip info_chats_messages`).
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: Выводы stdout и stderr, коды выхода, параметры и тексты ошибок всех команд MUST NOT
-  меняться (кроме объяснённых в PR шага).
-- **FR-002**: Код MUST лежать в одном крейте по слоям `base`, `viber`, `store`, `history`, `out`,
-  `setup`, `cmd`, `cli`; разрешённые зависимости - таблица в `tests/architecture.rs` и `AGENTS.md`.
-- **FR-003**: Имена таблиц Viber в строковых литералах MUST встречаться только в `src/viber/` и в
-  перечисленных в тесте исключениях с причиной.
-- **FR-004**: Команда MUST быть файлом `src/cmd/<name>.rs` со структурой параметров clap и функцией
-  `run`, которая отдаёт записи и сообщения в `Sink` и не пишет в stdout/stderr сама.
-- **FR-005**: Записи MUST иметь один метод `json()` с полями в стабильном порядке и `text()`.
-- **FR-006**: Правило блокировок кэша (сверка до открытия соединения) MUST выражаться типами:
-  `store` отдаёт путь к сверенной базе, `history` её открывает.
-- **FR-007**: CI MUST проверять линты и пороги (4.1-4.2 разбора) и тест слоёв.
-- **FR-008**: Новых зависимостей MUST NOT быть.
+- **FR-001**: The stdout and stderr outputs, exit codes, options and error texts of all commands MUST NOT
+  change (except the ones explained in the PR of a step).
+- **FR-002**: The code MUST be in one crate in the layers `base`, `viber`, `store`, `history`, `out`,
+  `setup`, `cmd`, `cli`; the allowed dependencies are a table in `tests/architecture.rs` and `AGENTS.md`.
+- **FR-003**: Viber table names in string literals MUST appear only in `src/viber/` and in
+  the exceptions listed in the test with a reason.
+- **FR-004**: A command MUST be a file `src/cmd/<name>.rs` with a clap parameter struct and a `run`
+  function that gives records and messages to a `Sink` and does not write to stdout/stderr itself.
+- **FR-005**: Records MUST have one `json()` method with fields in a stable order and `text()`.
+- **FR-006**: The cache locking rule (sync before the connection is opened) MUST be expressed with types:
+  `store` gives the path to the synced database, `history` opens it.
+- **FR-007**: CI MUST check the lints and limits (4.1-4.2 of the review) and the layer test.
+- **FR-008**: There MUST NOT be new dependencies.
 
 ### Key Entities
 
-- **Слой**: каталог `src/<слой>/` с разрешёнными зависимостями.
-- **Запись (Record)**: тип с `json()` и `text()`; одна на все форматы и MCP.
-- **Sink**: куда команда отдаёт записи и заметки: stdout CLI, страница MCP, перехват в тестах.
-- **Эталон**: файл `tests/golden/<база>/<команда>.<формат>`.
+- **Layer**: a directory `src/<layer>/` with allowed dependencies.
+- **Record**: a type with `json()` and `text()`; one for all formats and MCP.
+- **Sink**: where a command gives records and notes: CLI stdout, an MCP page, capture in tests.
+- **Golden output**: a file `tests/golden/<database>/<command>.<format>`.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: Эталоны R0 не меняются на шагах R1-R9 (или изменения объяснены в PR).
-- **SC-002**: `tests/architecture.rs` и clippy с порогами зелёные в CI.
-- **SC-003**: `main.rs` - только объявления модулей и вызов `cli::main()`; ни одного
+- **SC-001**: The R0 golden outputs do not change in steps R1-R9 (or the changes are explained in the PR).
+- **SC-002**: `tests/architecture.rs` and clippy with limits are green in CI.
+- **SC-003**: `main.rs` has only module declarations and the call `cli::main()`; not a single
   `#[allow(clippy::too_many_arguments)]`.
-- **SC-004**: Время `cargo build --tests` после правки одного файла не растёт больше чем до 10 с.
+- **SC-004**: The time of `cargo build --tests` after a change in one file does not grow above 10 s.
 
 ## Assumptions
 
-- 002 (`src/backup/`) и 013 (`src/journal.rs`, `src/deletions.rs`) уже в master; они ложатся в
+- 002 (`src/backup/`) and 013 (`src/journal.rs`, `src/deletions.rs`) are already in master; they go into
   `store/backup/`, `store/journal.rs`, `store/deletions.rs`.
-- MCP (011) пишется позже; структура только готовит для него `Command::run` и `Sink`.
-- Фразы для конституции (4.5 разбора) - отдельный PR после R9, его утверждает владелец.
+- MCP (011) is written later; the structure only prepares `Command::run` and `Sink` for it.
+- The wording for the constitution (4.5 of the review) is a separate PR after R9; the owner approves it.
