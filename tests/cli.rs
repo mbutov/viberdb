@@ -283,7 +283,6 @@ impl Viber {
 const NEW_MESSAGE: &str = "insert into Events values (4, 1765000180000, 0, 10, 2, 1003, 1, 'новое', null, '', '')";
 
 #[test]
-#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn history_without_viber() {
     let v = Viber::new(true);
     let before = v.profile_files();
@@ -292,7 +291,19 @@ fn history_without_viber() {
     assert_eq!(v.texts("Alice"), ["Привет", "hi", "ПРИВЕТ всем"]);
     let found: Vec<_> = v.json(&["search", "привет"]).iter().map(|m| m["text"].to_string()).collect();
     assert_eq!(found, ["\"ПРИВЕТ всем\"", "\"Привет\""]);
+    let cache = info_of_a_fresh_cache(&v);
+    assert_eq!(before, v.profile_files(), "the profile is not changed, nothing is created in it");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&v.cache().join("viberdb")), 0o700);
+        assert_eq!(mode(&cache), 0o600);
+    }
+}
 
+/// `info` after the first run: the key scheme, the cache and its sync, the schema; the cache path.
+fn info_of_a_fresh_cache(v: &Viber) -> PathBuf {
     let info = v.info();
     assert_eq!(info["key_scheme"], "machine-id");
     assert_eq!((info["sync"].as_str(), info["cached"].as_bool()), (Some("current"), Some(true)));
@@ -305,14 +316,7 @@ fn history_without_viber() {
     for gone in ["viber_dir", "viber_found", "viber_downloaded", "unsee", "error"] {
         assert!(info.get(gone).is_none(), "{gone}: {info}");
     }
-    assert_eq!(before, v.profile_files(), "the profile is not changed, nothing is created in it");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode(&v.cache().join("viberdb")), 0o700);
-        assert_eq!(mode(&cache), 0o600);
-    }
+    cache
 }
 
 #[test]
@@ -566,7 +570,7 @@ const DELETE_TWO: &str = "delete from Events where EventID = 1;
     update Events set MessageType = 72, Body = null where EventID = 2;";
 
 #[test]
-#[expect(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
+#[allow(clippy::cognitive_complexity, reason = "one scenario checked step by step")]
 fn events_after_a_cursor_report_deletions() {
     let mut v = Viber::new(true);
     let (none, start) = v.events(&[]);

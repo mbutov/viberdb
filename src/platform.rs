@@ -50,7 +50,7 @@ pub use os::MACHINE_ID_SOURCE;
 /// A directory from the environment (%APPDATA%, %LOCALAPPDATA%), else `fallback` under the home directory.
 #[cfg(windows)]
 fn env_dir(name: &str, fallback: &str) -> PathBuf {
-    env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
+    env::var_os(name).filter(|v| !v.is_empty()).map_or_else(|| home().join(fallback), PathBuf::from)
 }
 
 /// The Viber profile of the current user.
