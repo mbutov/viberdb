@@ -29,10 +29,15 @@ impl Decrypted {
     pub fn path(&self) -> &Path {
         &self.cache.db
     }
+
+    /// The warning for stderr when the previous cache answered.
+    pub fn lag(&self) -> Option<String> {
+        (self.report.sync == Sync::Stale).then(|| lag_warning(&self.report))
+    }
 }
 
 /// Finds the key of the account and brings its cache to the state of viber.db; `refresh` builds the
-/// cache anew. When Viber kept writing, the previous cache answers with a warning on stderr.
+/// cache anew. When Viber kept writing, the previous cache answers (`Decrypted::lag`).
 /// Commands open their SQLite connection to the cache only after this: a sync must not run while this
 /// process has the cache open (cache.rs, write_changes).
 pub fn decrypt(profile: &Profile, account: &Account, explicit_key: Option<&str>, refresh: bool) -> Result<Decrypted> {
@@ -48,15 +53,17 @@ pub fn decrypt_in(
 ) -> Result<Decrypted> {
     let session = Session::new(cache_dir, profile, account, explicit_key)?;
     let report = session.sync(refresh)?;
-    if report.sync == Sync::Stale {
-        crate::note!("viberdb: {}; the data may lag behind (cache of {})", lag_reason(&report), report.synced);
-    }
     Ok(Decrypted { cache: session.cache, key_scheme: session.scheme, report })
 }
 
 /// Why a sync answered with the previous cache, for stderr.
 pub fn lag_reason(report: &SyncReport) -> &'static str {
     report.lag.map_or("the cache was not synced", |l| l.warning())
+}
+
+/// "viberdb: <why>; the data may lag behind (cache of <time>)".
+pub fn lag_warning(report: &SyncReport) -> String {
+    format!("viberdb: {}; the data may lag behind (cache of {})", lag_reason(report), report.synced)
 }
 
 /// The cache of an account synced again and again (`watch`, `events --wait`): the key is found once.

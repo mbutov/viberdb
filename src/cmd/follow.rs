@@ -1,4 +1,4 @@
-//! Following the history (spec 013): `watch` prints what Viber records while it runs, `events` prints what
+//! Following the history (spec 013), shared by `watch` and `events`: `watch` prints what Viber records while it runs, `events` prints what
 //! came after a cursor and exits (or, with `--wait`, waits for it). Both read only the cache of the account
 //! and its deletion journal, synced and written by whichever viberdb noticed a change first (cache.rs,
 //! deletions.rs, journal.rs); nothing of the history is kept in memory between two looks. Each keeps its
@@ -311,13 +311,6 @@ pub fn interval(secs: f64) -> Result<Duration> {
         return fail("--interval must be between 0.2 and 60 seconds");
     }
     Ok(Duration::from_secs_f64(secs))
-}
-
-/// `events --wait`: how long to wait for the first event, and how often to look.
-#[derive(Clone, Copy)]
-pub struct Wait {
-    pub secs: u64,
-    pub interval: f64,
 }
 
 /// Waits until the live files are no longer in the state `seen` (true) or `deadline` passes (false),

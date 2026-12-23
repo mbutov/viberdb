@@ -353,7 +353,9 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     // every cache first: a key that does not fit or a profile without accounts changes nothing
     let mut caches = Vec::new();
     for acc in &accs {
-        caches.push(decrypt_in(&o.cache_dir, profile, acc, o.key, o.refresh)?);
+        let d = decrypt_in(&o.cache_dir, profile, acc, o.key, o.refresh)?;
+        notes.extend(d.lag());
+        caches.push(d);
     }
     let mut m = before.clone().unwrap_or_else(|| Manifest {
         format: manifest::FORMAT,
