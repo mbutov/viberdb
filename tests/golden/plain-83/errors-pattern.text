@@ -1,0 +1,7 @@
+--- stderr
+error: the argument '--regex' cannot be used with '--forms'
+
+Usage: viberdb search --regex <TEXT>
+
+For more information, try '--help'.
+--- exit 1

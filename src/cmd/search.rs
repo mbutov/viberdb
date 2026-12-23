@@ -6,7 +6,7 @@ use serde_json::Value;
 use super::chats::Kind;
 use super::{Ctx, Status, render, time_arg};
 use crate::base::error::{Result, fail};
-use crate::history::{Author, Data, Hit, Matcher, Query};
+use crate::history::{Author, Data, Hit, Matcher, Mode, Query};
 use crate::out::{Row, Sink};
 use crate::viber::codes::{TYPE_NAMES, TypeSet};
 
@@ -39,11 +39,33 @@ pub struct Params {
     /// also match anywhere in the JSON metadata of messages (keys and technical values too)
     #[arg(long)]
     pub meta: bool,
+    /// whole words only
+    #[arg(long, conflicts_with_all = ["forms", "fuzzy"])]
+    pub word: bool,
+    /// TEXT is a regular expression (case-insensitive, no backreferences or lookaround)
+    #[arg(long, conflicts_with_all = ["forms", "fuzzy"])]
+    pub regex: bool,
+    /// any form of the words of TEXT (Russian and English)
+    #[arg(long, conflicts_with = "fuzzy")]
+    pub forms: bool,
+    /// the words of TEXT with typos: 1 edit, 2 in words longer than 7 letters, none up to 3 letters
+    #[arg(long)]
+    pub fuzzy: bool,
 }
 
 impl Params {
     fn text(&self) -> Option<&str> {
         self.text.as_deref().filter(|t| !t.is_empty())
+    }
+
+    fn mode(&self) -> Mode {
+        match (self.regex, self.word, self.forms, self.fuzzy) {
+            (true, words, _, _) => Mode::Regex { words },
+            (_, true, _, _) => Mode::Words,
+            (_, _, true, _) => Mode::Forms,
+            (_, _, _, true) => Mode::Fuzzy,
+            _ => Mode::Substring,
+        }
     }
 
     /// Whether a filter is given: without one and without a text the search would list everything.
@@ -94,8 +116,11 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.text().is_none() && !p.filtered() {
         return fail("search needs TEXT or a filter (--chat, --kind, --from, --type, --since, --until, --deleted)");
     }
+    if p.text().is_none() && p.mode() != Mode::Substring {
+        return fail("--word, --regex, --forms and --fuzzy need TEXT");
+    }
     let types = types(&p.types)?;
-    let matcher = p.text().map(|t| Matcher::substring(t, p.meta));
+    let matcher = p.text().map(|t| Matcher::new(t, p.mode(), p.meta)).transpose()?;
     let o = ctx.open(sink)?;
     let ids = chats(&o.data, p)?;
     let from: Option<Author> = p.from.as_deref().map(|f| o.data.resolve_author(f)).transpose()?;

@@ -66,7 +66,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   one filter. Ask for the author and type at once ("photos from Ivan": `--from Ivan --type photo`)
   instead of filtering records yourself. Records add `hit`, `block` and `match` (where it matched:
   `text`, `file_name`, `link`, `contact`, `pin`, `invite`, `meta`); more matches than `--limit`:
-  `N matches, M shown` on stderr. `--deleted`: only messages deleted in Viber.
+  `N matches, M shown` on stderr. `--deleted`: only messages deleted in Viber. How TEXT is read:
+  `--word` (whole words), `--regex` (case-insensitive, linear time, no backreferences or lookaround;
+  with `--word` whole words), `--forms` (forms of Russian and English words), `--fuzzy` (typos: 1 edit,
+  2 in words over 7 letters).
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
   out.
 - `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that

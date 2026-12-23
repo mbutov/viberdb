@@ -10,6 +10,7 @@ mod message;
 mod phone;
 mod record;
 mod search;
+mod stem;
 mod time;
 
 use std::cell::OnceCell;
@@ -25,7 +26,7 @@ pub use files::{Attachments, CopyFiles, Found};
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
 pub use message::{Author, Hit, Query};
 pub use record::{Body, Deleted, Event, Message, text_of};
-pub use search::Matcher;
+pub use search::{Matcher, Mode};
 pub use time::{parse_time, ts_local};
 
 use crate::base::error::Result;

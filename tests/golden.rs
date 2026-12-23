@@ -233,59 +233,83 @@ fn plain_copy_of_each_schema() {
         let db = d.path().join("plain.db");
         history::write(&db, schema);
         let mut g = Golden::new(&format!("plain-{}", schema.number()), d.path());
-        let cases: Vec<Case<'_>> = vec![
-            ("info", ALL, vec!["info"]),
-            ("chats", ALL, vec!["chats"]),
-            ("chats-all", ALL, vec!["chats", "--all"]),
-            ("chats-grep", ALL, vec!["chats", "--all", "--kind", "direct", "--grep", "+375 00 000-00-03"]),
-            ("chats-grep-phone", ALL, vec!["chats", "--all", "--grep", "8 029 123-45-67"]),
-            ("chats-grep-name", ALL, vec!["chats", "--all", "--grep", "петр"]),
-            ("chats-grep-member", ALL, vec!["chats", "--all", "--grep", "bobby"]),
-            ("chats-limit", ALL, vec!["chats", "--kind", "group", "--limit", "1"]),
-            ("contacts", ALL, vec!["contacts"]),
-            ("contacts-grep", ALL, vec!["contacts", "--grep", "карл"]),
-            ("contacts-grep-phone", ALL, vec!["contacts", "--grep", "(029) 123 45 67"]),
-            ("contacts-grep-client", ALL, vec!["contacts", "--grep", "BOB"]),
-            ("contacts-grep-digits", ALL, vec!["contacts", "--grep", "05"]),
-            ("messages", ALL, vec!["messages", "Alice", "--reactions"]),
-            ("messages-group", ALL, vec!["messages", "Family", "--reactions"]),
-            ("messages-last", ALL, vec!["messages", "30", "--last", "2"]),
-            (
-                "messages-time",
-                ALL,
-                vec!["messages", "70", "--since", "2025-12-06 06:07", "--until", "2025-12-06 06:09"],
-            ),
-            ("messages-files", ALL, vec!["messages", "70", "--files"]),
-            ("search", ALL, vec!["search", "ПРИВЕТ"]),
-            ("search-info", ALL, vec!["search", "example", "--limit", "5"]),
-            ("search-meta", ALL, vec!["search", "fileinfo", "--meta", "--chat", "Alice"]),
-            ("search-from", ALL, vec!["search", "--from", "alice", "--type", "photo,file"]),
-            ("search-from-me", ALL, vec!["search", "--from", "me", "--limit", "3"]),
-            ("search-kind", ALL, vec!["search", "e", "--kind", "group"]),
-            ("search-type", ALL, vec!["search", "--type", "unknown", "--type", "type99", "--chat", "Alice"]),
-            ("search-deleted", ALL, vec!["search", "--deleted"]),
-            ("search-fields", ALL, vec!["search", "o", "--chat", "Alice"]),
-            ("messages-deleted", ALL, vec!["messages", "Alice", "--deleted"]),
-            ("events", ALL, vec!["events", "--after", "0.0.0", "--reactions"]),
-            ("events-chat", ALL, vec!["events", "--after", "5.0.0", "--chat", "Family", "--limit", "2", "--reactions"]),
-            ("events-end", ALL, vec!["events"]),
-            ("sql", ALL, vec!["sql", "select ChatID, Name, Flags from ChatInfo order by ChatID"]),
-            ("errors", &["text"], vec!["messages", "fam"]),
-            ("errors-none", &["text"], vec!["messages", "nobody"]),
-            ("errors-attachments", &["text"], vec!["attachments", "10"]),
-            ("errors-watch", &["text"], vec!["watch"]),
-            ("errors-sql", &["text"], vec!["sql", "delete from Events"]),
-            ("errors-time", &["text"], vec!["messages", "10", "--since", "06.12.2025"]),
-            ("errors-cursor", &["text"], vec!["events", "--after", "1.2"]),
-            ("errors-search-none", &["text"], vec!["search"]),
-            ("errors-type", &["text"], vec!["search", "--type", "reaction"]),
-            ("errors-from", &["text"], vec!["search", "--from", "e"]),
-            ("errors-from-none", &["text"], vec!["search", "--from", "nobody"]),
-        ];
+        let cases = [listing_cases(), search_cases(), error_cases()].concat();
         let plain = db.to_str().unwrap().to_string();
         run_cases(&mut g, d.path(), &["--plain", &plain], &cases);
         g.finish();
     }
+}
+
+/// The listing commands on a plain copy.
+fn listing_cases() -> Vec<Case<'static>> {
+    vec![
+        ("info", ALL, vec!["info"]),
+        ("chats", ALL, vec!["chats"]),
+        ("chats-all", ALL, vec!["chats", "--all"]),
+        ("chats-grep", ALL, vec!["chats", "--all", "--kind", "direct", "--grep", "+375 00 000-00-03"]),
+        ("chats-grep-phone", ALL, vec!["chats", "--all", "--grep", "8 029 123-45-67"]),
+        ("chats-grep-name", ALL, vec!["chats", "--all", "--grep", "петр"]),
+        ("chats-grep-member", ALL, vec!["chats", "--all", "--grep", "bobby"]),
+        ("chats-limit", ALL, vec!["chats", "--kind", "group", "--limit", "1"]),
+        ("contacts", ALL, vec!["contacts"]),
+        ("contacts-grep", ALL, vec!["contacts", "--grep", "карл"]),
+        ("contacts-grep-phone", ALL, vec!["contacts", "--grep", "(029) 123 45 67"]),
+        ("contacts-grep-client", ALL, vec!["contacts", "--grep", "BOB"]),
+        ("contacts-grep-digits", ALL, vec!["contacts", "--grep", "05"]),
+        ("messages", ALL, vec!["messages", "Alice", "--reactions"]),
+        ("messages-group", ALL, vec!["messages", "Family", "--reactions"]),
+        ("messages-last", ALL, vec!["messages", "30", "--last", "2"]),
+        ("messages-time", ALL, vec!["messages", "70", "--since", "2025-12-06 06:07", "--until", "2025-12-06 06:09"]),
+        ("messages-files", ALL, vec!["messages", "70", "--files"]),
+        ("events", ALL, vec!["events", "--after", "0.0.0", "--reactions"]),
+        ("events-chat", ALL, vec!["events", "--after", "5.0.0", "--chat", "Family", "--limit", "2", "--reactions"]),
+        ("events-end", ALL, vec!["events"]),
+        ("sql", ALL, vec!["sql", "select ChatID, Name, Flags from ChatInfo order by ChatID"]),
+    ]
+}
+
+/// `search` with its filters, patterns and outputs.
+fn search_cases() -> Vec<Case<'static>> {
+    vec![
+        ("search", ALL, vec!["search", "ПРИВЕТ"]),
+        ("search-info", ALL, vec!["search", "example", "--limit", "5"]),
+        ("search-meta", ALL, vec!["search", "fileinfo", "--meta", "--chat", "Alice"]),
+        ("search-from", ALL, vec!["search", "--from", "alice", "--type", "photo,file"]),
+        ("search-from-me", ALL, vec!["search", "--from", "me", "--limit", "3"]),
+        ("search-kind", ALL, vec!["search", "e", "--kind", "group"]),
+        ("search-type", ALL, vec!["search", "--type", "unknown", "--type", "type99", "--chat", "Alice"]),
+        ("search-deleted", ALL, vec!["search", "--deleted"]),
+        ("search-fields", ALL, vec!["search", "o", "--chat", "Alice"]),
+        ("messages-deleted", ALL, vec!["messages", "Alice", "--deleted"]),
+        ("search-word", ALL, vec!["search", "SECOND LINE", "--word"]),
+        ("search-word-part", &["text"], vec!["search", "hell", "--word"]),
+        ("search-regex", ALL, vec!["search", "--regex", r"^h.l+o|\bpre"]),
+        ("search-regex-word", &["text"], vec!["search", "--regex", "--word", "here|yo!?"]),
+        ("search-forms", ALL, vec!["search", "lines", "--forms"]),
+        ("search-forms-ru", &["text"], vec!["search", "приветы", "--forms"]),
+        ("search-fuzzy", ALL, vec!["search", "helo", "--fuzzy"]),
+    ]
+}
+
+/// Errors in text.
+fn error_cases() -> Vec<Case<'static>> {
+    vec![
+        ("errors", &["text"], vec!["messages", "fam"]),
+        ("errors-none", &["text"], vec!["messages", "nobody"]),
+        ("errors-attachments", &["text"], vec!["attachments", "10"]),
+        ("errors-watch", &["text"], vec!["watch"]),
+        ("errors-sql", &["text"], vec!["sql", "delete from Events"]),
+        ("errors-time", &["text"], vec!["messages", "10", "--since", "06.12.2025"]),
+        ("errors-cursor", &["text"], vec!["events", "--after", "1.2"]),
+        ("errors-search-none", &["text"], vec!["search"]),
+        ("errors-type", &["text"], vec!["search", "--type", "reaction"]),
+        ("errors-from", &["text"], vec!["search", "--from", "e"]),
+        ("errors-from-none", &["text"], vec!["search", "--from", "nobody"]),
+        ("errors-regex", &["text"], vec!["search", "--regex", "a(b"]),
+        ("errors-regex-empty", &["text"], vec!["search", "--regex", "x*"]),
+        ("errors-pattern", &["text"], vec!["search", "x", "--regex", "--forms"]),
+        ("errors-pattern-text", &["text"], vec!["search", "--fuzzy", "--chat", "Alice"]),
+    ]
 }
 
 /// The help of the program and of each command: the names, options and texts of clap.

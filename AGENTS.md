@@ -51,7 +51,9 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   phone), pins and invitations; not in the quoted text of replies. Without
   TEXT a filter is needed. `--meta` searches the whole JSON metadata (keys and
   technical values too). Records add `hit`, `block`, `match` (where it
-  matched); more matches than `--limit` are counted on stderr.
+  matched); more matches than `--limit` are counted on stderr. `--word`,
+  `--regex` (the `regex` crate: linear time), `--forms` (Snowball stems,
+  `rust-stemmers`), `--fuzzy` (Levenshtein) read TEXT otherwise.
 * `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files
   of a chat are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
@@ -252,7 +254,8 @@ Layers in detail:
   its `json()`; fields stored by Viber stay JSON values), `message.rs` (the
   query and its filters: chats, time, author, types, deleted; a row as a
   `Message`), `search.rs` (`Matcher`: what a search looks for, in which field
-  of a message it matched), `files.rs` (`Attachments`: files of
+  of a message it matched), `stem.rs` (words, Snowball stems, Levenshtein),
+  `files.rs` (`Attachments`: files of
   messages by given folders or by the files of a copy), `follow.rs` (`Cursor`:
   last EventID, 29.x last ReactionID, position in the deletion journal - all
   AUTOINCREMENT; what came after it; event records), `time.rs`.

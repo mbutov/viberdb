@@ -69,14 +69,14 @@ records, FR-017).
 **Independent Test**: the table of US3 ("кот", "котик", "который", the contracts) and of US6 (forms of
 10 nouns and verbs) as unit tests; golden cases.
 
-- [ ] T015 [US3] `Cargo.toml`: `regex` (R4); `Matcher::Words` (R7) and `Matcher::Regex` (ё folding,
+- [x] T015 [US3] `Cargo.toml`: `regex` (R4); `Matcher::Words` (R7) and `Matcher::Regex` (ё folding,
   case, `--word` boundaries, the empty-text check, the error with the place)
-- [ ] T016 [US6] `Cargo.toml`: `rust-stemmers` (R5); `src/history/stem.rs`: words, stems by script,
+- [x] T016 [US6] `Cargo.toml`: `rust-stemmers` (R5); `src/history/stem.rs`: words, stems by script,
   Levenshtein (R6); `Matcher::Forms`, `Matcher::Fuzzy`
-- [ ] T017 [US3] [US6] `src/cmd/search.rs`: the options and their conflicts; unit tests of the tables;
+- [x] T017 [US3] [US6] `src/cmd/search.rs`: the options and their conflicts; unit tests of the tables;
   golden `search-word`, `search-regex`, `search-forms`, `search-fuzzy`, `errors-regex`,
   `errors-regex-empty`
-- [ ] T018 [US3] [US6] docs: the syntax of the regular expressions, forms, typos; `changes.md`
+- [x] T018 [US3] [US6] docs: the syntax of the regular expressions, forms, typos; `changes.md`
 
 ## Phase 5: User Story 4 and User Story 5 - Context, summary, order (P2, P3)
 
