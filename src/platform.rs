@@ -4,7 +4,7 @@
 #[cfg(windows)]
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::paths::home;
@@ -82,6 +82,57 @@ pub fn machine_id() -> String {
     }
 }
 
+/// The platform as a name: the part of release file names, else `<os>-<arch>`.
+pub fn name() -> String {
+    TARGET.map_or_else(|| format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH), str::to_string)
+}
+
+/// The name of this machine ("" when unknown), for the manifest of a backup copy.
+pub fn hostname() -> String {
+    #[cfg(unix)]
+    {
+        let mut buf = [0 as libc::c_char; 256];
+        // SAFETY: gethostname writes at most buf.len() bytes into buf; the last byte stays 0, so the
+        // result is NUL-terminated even when the name was cut.
+        if unsafe { libc::gethostname(buf.as_mut_ptr(), buf.len() - 1) } == 0 {
+            // SAFETY: a NUL-terminated string inside buf (see above)
+            let name = unsafe { std::ffi::CStr::from_ptr(buf.as_ptr()) };
+            return name.to_string_lossy().into_owned();
+        }
+        String::new()
+    }
+    #[cfg(windows)]
+    {
+        env::var("COMPUTERNAME").unwrap_or_default()
+    }
+}
+
+/// Bytes this user may still write on the file system of `dir`; None when it cannot be told.
+#[cfg(unix)]
+#[allow(clippy::unnecessary_cast)] // the field types differ between Linux and macOS
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    // SAFETY: statvfs fills the zeroed struct for a NUL-terminated path; nothing is kept after the call
+    let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+    if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
+        return None;
+    }
+    Some((st.f_bavail as u64).saturating_mul(st.f_frsize as u64))
+}
+
+/// Bytes this user may still write on the file system of `dir`; None when it cannot be told.
+#[cfg(windows)]
+pub fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(Some(0)).collect();
+    let mut free = 0u64;
+    // SAFETY: a NUL-terminated wide path and one out pointer; the other two may be null
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(free)
+}
+
 /// IOPlatformUUID from `ioreg -rd1 -c IOPlatformExpertDevice`, as printed (upper case, dashes).
 pub fn ioreg_uuid(text: &str) -> Option<String> {
     let line = text.lines().find(|l| l.contains("\"IOPlatformUUID\""))?;
@@ -129,5 +180,13 @@ mod tests {
         let text = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    5A3C1F0E-1b2C-4d5e-8F90-0123456789ab\r\n\r\n";
         assert_eq!(machine_guid(text).as_deref(), Some("5a3c1f0e1b2c4d5e8f900123456789ab"));
         assert_eq!(machine_guid("ERROR: not found"), None);
+    }
+
+    #[test]
+    fn free_space_and_names() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(free_space(d.path()).is_some_and(|n| n > 0));
+        assert!(!name().is_empty());
+        let _ = hostname();
     }
 }

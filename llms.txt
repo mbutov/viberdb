@@ -68,6 +68,9 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   ask with it from time to time. `--wait S` (up to 120) waits for the first event when there is none.
 - `decrypt [-o FILE] [--force]` - sync the decrypted copy and print its path, or write it into FILE
   (a plain SQLite file for other tools).
+- `backup DIR [--no-files] [--force]` - make or update the backup copy of the history in DIR (for cron;
+  DIR must exist); `backup --check [--repair] DIR` checks it. `--backup DIR` before any reading command
+  reads the copy instead of the profile.
 - `docs [--full]` - this text (or the whole documentation) from the binary, without network.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
 

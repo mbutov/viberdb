@@ -13,14 +13,14 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Пустые модули `src/backup.rs`, `src/manifest.rs`, `src/history.rs`, `src/migrate.rs`, подключить в `src/main.rs`; возможность `Win32_Storage_FileSystem` у `windows-sys` в `Cargo.toml`
+- [x] T001 Пустые модули `src/backup.rs`, `src/manifest.rs`, `src/history.rs`, `src/migrate.rs`, подключить в `src/main.rs`; возможность `Win32_Storage_FileSystem` у `windows-sys` в `Cargo.toml`
 
 ## Phase 2: Foundational (блокирует все истории)
 
-- [ ] T002 [P] Опись в `src/manifest.rs` (data-model.md `Manifest`, `Manifest.accounts`, `Manifest.files`): чтение, запись через временный файл и переименование (0600, `fsync`), README.txt (английский и русский, переписывается только при изменении текста); тесты: туда и обратно, токен больше 2^53 без потерь, повреждённая опись - ошибка
-- [ ] T003 [P] Имя машины и свободное место в `src/platform.rs` (`gethostname`, `statvfs`; Windows - `COMPUTERNAME`, `GetDiskFreeSpaceExW`); тест: место во временном каталоге больше 0
-- [ ] T004 [P] Отпечаток кэша в `src/cache.rs` (research R3): SHA-256 nonce страниц под блокировкой аккаунта и отпечаток файла; тест: одинаковый у кэша и его копии, другой после записи Viber
-- [ ] T005 Каталог копии в `src/backup.rs` (data-model.md `BackupDir`): проверки `DIR` (нет, внутри профиля, чужой непустой без `--force`), права 0700/0600, блокировка `.viberdb-backup.lock` (`try_lock`, занято - код 1); тесты на каждый отказ
+- [x] T002 [P] Опись в `src/manifest.rs` (data-model.md `Manifest`, `Manifest.accounts`, `Manifest.files`): чтение, запись через временный файл и переименование (0600, `fsync`), README.txt (английский и русский, переписывается только при изменении текста); тесты: туда и обратно, токен больше 2^53 без потерь, повреждённая опись - ошибка
+- [x] T003 [P] Имя машины и свободное место в `src/platform.rs` (`gethostname`, `statvfs`; Windows - `COMPUTERNAME`, `GetDiskFreeSpaceExW`); тест: место во временном каталоге больше 0
+- [x] T004 [P] Отпечаток кэша в `src/cache.rs` (research R3): SHA-256 nonce страниц под блокировкой аккаунта и отпечаток файла; тест: одинаковый у кэша и его копии, другой после записи Viber
+- [x] T005 Каталог копии в `src/backup.rs` (data-model.md `BackupDir`): проверки `DIR` (нет, внутри профиля, чужой непустой без `--force`), права 0700/0600, блокировка `.viberdb-backup.lock` (`try_lock`, занято - код 1); тесты на каждый отказ
 
 **Checkpoint**: опись, каталог и отпечаток готовы.
 
@@ -31,10 +31,10 @@
 **Independent Test**: `tests/backup.rs`: синтетический профиль, `backup DIR`, затем без профиля и
 с другим идентификатором машины `--backup DIR chats|messages|search` дают то же, что профиль.
 
-- [ ] T006 [US1] История аккаунта в `src/history.rs` (research R2): копия кэша (`cache::copy_to`) во временный файл в `DIR/<телефон>/`, удаление триггеров, таблицы viberdb (data-model.md `History`), счётчик сообщений; тест: история открывается без ключа, `integrity_check` ok
-- [ ] T007 [US1] Команда `backup DIR` в `src/backup.rs` и `src/main.rs` (contracts/cli.md): сверка кэшей всех аккаунтов до записи, план, проверка места, поколение `history-<N+1>.db`, опись (фиксация), удаление прежнего поколения, сводка в `--format` (data-model.md `Summary`), `--account`, `--no-files`; без изменений профиля ничего не пишется (R3)
-- [ ] T008 [US1] Глобальный `--backup DIR` в `src/main.rs` (research R11): выбор аккаунта, исключения FR-004 (`decrypt`, `watch`, `events`, `backup`; `--backup` с `--plain`), `info` по описи (FR-031)
-- [ ] T009 [P] [US1] Тесты `tests/backup.rs`: первая копия (код 0, сводка, права), чтение без профиля (SC-001), повторный запуск без изменений ничего не пишет (SC-002), новое сообщение - новое поколение, `DIR` нет / внутри профиля / чужой без `--force` / с `--force`, второй запуск во время первого, ключ не подошёл - копия не меняется, исключения `--backup`
+- [x] T006 [US1] История аккаунта в `src/history.rs` (research R2): копия кэша (`cache::copy_to`) во временный файл в `DIR/<телефон>/`, удаление триггеров, таблицы viberdb (data-model.md `History`), счётчик сообщений; тест: история открывается без ключа, `integrity_check` ok
+- [x] T007 [US1] Команда `backup DIR` в `src/backup.rs` и `src/main.rs` (contracts/cli.md): сверка кэшей всех аккаунтов до записи, план, проверка места, поколение `history-<N+1>.db`, опись (фиксация), удаление прежнего поколения, сводка в `--format` (data-model.md `Summary`), `--account`, `--no-files`; без изменений профиля ничего не пишется (R3)
+- [x] T008 [US1] Глобальный `--backup DIR` в `src/main.rs` (research R11): выбор аккаунта, исключения FR-004 (`decrypt`, `watch`, `events`, `backup`; `--backup` с `--plain`), `info` по описи (FR-031)
+- [x] T009 [P] [US1] Тесты `tests/backup.rs`: первая копия (код 0, сводка, права), чтение без профиля (SC-001), повторный запуск без изменений ничего не пишет (SC-002), новое сообщение - новое поколение, `DIR` нет / внутри профиля / чужой без `--force` / с `--force`, второй запуск во время первого, ключ не подошёл - копия не меняется, исключения `--backup`
 
 **Checkpoint**: MVP - копия истории из cron и её чтение.
 
