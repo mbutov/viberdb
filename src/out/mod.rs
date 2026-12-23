@@ -1,10 +1,15 @@
-//! Output of rows as text, tsv or JSON Lines.
+//! Output of records as text, tsv or JSON Lines.
+
+mod sink;
+
+pub use sink::{Record, Row, Sink};
 
 use std::io::{self, BufWriter, Write};
 
 use clap::ValueEnum;
 use serde_json::{Map, Value};
 
+use crate::base::error::Result;
 use crate::base::json::plain;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -39,30 +44,24 @@ pub fn tsv_row(fields: &[String]) -> String {
     cells.join("\t") + "\n"
 }
 
-/// Writes rows as text, tsv or json lines to stdout.
+/// Writes records as text, tsv or json lines, notes to another writer (stdout and stderr of the CLI).
 pub struct Out {
-    pub fmt: Format,
+    fmt: Format,
     w: BufWriter<Box<dyn Write>>,
+    err: Box<dyn Write>,
+    /// whether the reader of `w` has gone
+    gone: fn() -> bool,
     header: bool,
     /// TSV: these columns, whatever the keys of a row (records of different kinds in one table)
     columns: Option<Vec<String>>,
 }
 
 impl Out {
-    pub fn new(fmt: Format) -> Out {
-        Out::to(fmt, Box::new(io::stdout()))
+    pub fn new(fmt: Format, w: Box<dyn Write>, err: Box<dyn Write>, gone: fn() -> bool) -> Out {
+        Out { fmt, w: BufWriter::new(w), err, gone, header: false, columns: None }
     }
 
-    pub fn to(fmt: Format, w: Box<dyn Write>) -> Out {
-        Out { fmt, w: BufWriter::new(w), header: false, columns: None }
-    }
-
-    /// TSV rows with these columns: a key a row lacks is an empty cell, one not listed is left out.
-    pub fn columns(&mut self, cols: &[&str]) {
-        self.columns = Some(cols.iter().map(std::string::ToString::to_string).collect());
-    }
-
-    pub fn row(&mut self, d: &Map<String, Value>, text: &str) -> io::Result<()> {
+    fn row(&mut self, d: &Map<String, Value>, text: &str) -> io::Result<()> {
         match self.fmt {
             Format::Json => writeln!(self.w, "{}", json_line(&Value::Object(d.clone()))),
             Format::Tsv => {
@@ -80,13 +79,94 @@ impl Out {
             Format::Text => writeln!(self.w, "{text}"),
         }
     }
+}
 
-    pub fn line(&mut self, text: &str) -> io::Result<()> {
-        writeln!(self.w, "{text}")
+impl Sink for Out {
+    fn record(&mut self, r: &dyn Record) -> Result<()> {
+        Ok(self.row(&r.json(), &r.text())?)
     }
 
-    pub fn flush(&mut self) -> io::Result<()> {
-        self.w.flush()
+    fn object(&mut self, r: &dyn Record) -> Result<()> {
+        let text = match self.fmt {
+            Format::Json => json_pretty(&Value::Object(r.json())),
+            Format::Tsv => json_line(&Value::Object(r.json())),
+            Format::Text => r.text(),
+        };
+        self.line(&text)
+    }
+
+    fn trailer(&mut self, r: &dyn Record) -> Result<()> {
+        match self.fmt {
+            Format::Tsv => {
+                self.flush()?;
+                self.note(&r.text());
+                Ok(())
+            }
+            Format::Json => self.line(&json_line(&Value::Object(r.json()))),
+            Format::Text => self.line(&r.text()),
+        }
+    }
+
+    fn columns(&mut self, cols: &[&str]) {
+        self.columns = Some(cols.iter().map(std::string::ToString::to_string).collect());
+    }
+
+    fn header(&mut self, text: &str) -> Result<()> {
+        if self.fmt == Format::Text { self.line(text) } else { Ok(()) }
+    }
+
+    fn heading(&mut self, text: &str) {
+        if self.fmt == Format::Text {
+            self.note(text);
+        }
+    }
+
+    fn line(&mut self, text: &str) -> Result<()> {
+        Ok(writeln!(self.w, "{text}")?)
+    }
+
+    /// Written after what is on its way to stdout; a closed or broken stderr is ignored.
+    fn note(&mut self, msg: &str) {
+        let _ = self.w.flush();
+        let _ = writeln!(self.err, "{msg}");
+    }
+
+    fn closed(&self) -> bool {
+        (self.gone)()
+    }
+
+    fn flush(&mut self) -> Result<()> {
+        Ok(self.w.flush()?)
+    }
+}
+
+/// An Out into memory, for the tests: the output and the notes.
+#[cfg(test)]
+pub fn captured(fmt: Format) -> (Out, Captured, Captured) {
+    let (w, err) = (Captured::default(), Captured::default());
+    (Out::new(fmt, Box::new(w.clone()), Box::new(err.clone()), || false), w, err)
+}
+
+/// A Write that keeps what was written.
+#[cfg(test)]
+#[derive(Clone, Default)]
+pub struct Captured(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
+
+#[cfg(test)]
+impl Captured {
+    pub fn text(&self) -> String {
+        String::from_utf8(self.0.borrow().clone()).unwrap()
+    }
+}
+
+#[cfg(test)]
+impl Write for Captured {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        self.0.borrow_mut().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -111,27 +191,12 @@ mod tests {
 
     #[test]
     fn tsv_with_fixed_columns() {
-        let shared = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        struct Sink(std::rc::Rc<std::cell::RefCell<Vec<u8>>>);
-        impl Write for Sink {
-            fn write(&mut self, b: &[u8]) -> io::Result<usize> {
-                self.0.borrow_mut().extend_from_slice(b);
-                Ok(b.len())
-            }
-            fn flush(&mut self) -> io::Result<()> {
-                Ok(())
-            }
-        }
-        let mut out = Out::to(Format::Tsv, Box::new(Sink(shared.clone())));
+        let (mut out, w, _) = captured(Format::Tsv);
         out.columns(&["event", "text", "deleted_for"]);
-        let row = |v: Value| v.as_object().unwrap().clone();
-        out.row(&row(json!({"event": "message", "text": "hi", "extra": 1})), "").unwrap();
-        out.row(&row(json!({"event": "deleted", "deleted_for": "me"})), "").unwrap();
+        let row = |v: Value| Row { json: v.as_object().unwrap().clone(), text: String::new() };
+        out.record(&row(json!({"event": "message", "text": "hi", "extra": 1}))).unwrap();
+        out.record(&row(json!({"event": "deleted", "deleted_for": "me"}))).unwrap();
         out.flush().unwrap();
-        drop(out);
-        assert_eq!(
-            String::from_utf8(shared.borrow().clone()).unwrap(),
-            "event\ttext\tdeleted_for\nmessage\thi\t\ndeleted\t\tme\n"
-        );
+        assert_eq!(w.text(), "event\ttext\tdeleted_for\nmessage\thi\t\ndeleted\t\tme\n");
     }
 }

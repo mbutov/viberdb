@@ -49,7 +49,7 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
 * `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
   reading pragmas; writes, ATTACH, VACUUM (INTO), setting pragmas and
-  extensions are refused (exit code 1), see `read_only_sql` in `main.rs`.
+  extensions are refused (exit code 1), see `read_only_sql` in `src/cmd/sql.rs`.
 * `watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME]
   [--interval S]` - follow a running Viber, one event record per line
   (`event`: message, edited, reaction, deleted; `cursor`) until stopped;
@@ -127,8 +127,16 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 Rust, one crate, `src/` in layers (directories); the target structure and the steps
 are in `specs/015-code-structure`:
 
-* `main.rs` - clap commands, text/tsv/json output of each command (moves to
-  `cmd/` and `cli/`).
+* `main.rs` - only `cli::main()`.
+* `cli/` - argv (clap), the global options, stdout and stderr, exit codes,
+  broken pipe; the only layer that prints.
+* `cmd/` - one file per command: `Params` (clap `Args`) and
+  `run(ctx, &params, sink)`; a command never prints or exits, its records
+  and notes go to the `Sink` (`out/sink.rs`). `Command::accepts` is the one
+  table of which sources (`--plain`, `--backup`) a command takes.
+  `source.rs` - the global options of the source and the opened history;
+  `render.rs` - the text of messages and events; `follow.rs` - event
+  records of `watch` and `events` (below).
 * `base/` - uses no other layer:
   * `error.rs` - `Error`, `Result`, `fail`, `note!`; `paths.rs` - `~`,
     absolute paths, private files and directories, the cache directory.
@@ -180,7 +188,8 @@ are in `specs/015-code-structure`:
       process), `Session` (the key found once, for `watch` and `events
       --wait`), the checks of `decrypt -o`.
   * The backup copy, `store/backup/` (spec `specs/002-backup`, research.md
-    there); its functions return records and stderr lines, `main.rs` prints:
+    there); its functions return records and stderr lines, `cmd/backup.rs`
+    gives them to the sink:
     * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
       accounts first, a plan (histories whose profile changed by the
       fingerprint of the cache pages, files not yet in the copy), the free
@@ -201,7 +210,7 @@ are in `specs/015-code-structure`:
   `Attachments`; `Cursor` (last EventID, 29.x last ReactionID, position in
   the deletion journal - all AUTOINCREMENT), `after()` for following the
   history.
-* `watch.rs` - `watch` and `events`: event records from the cache and the
+* `cmd/follow.rs` - `watch` and `events`: event records from the cache and the
   deletion journal merged by time; cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the
   size and mtime of viber.db and its WAL every `--interval` seconds, syncs
@@ -209,7 +218,9 @@ are in `specs/015-code-structure`:
   closes them; several watchers share one sync. How Viber records edits and
   deletions:
   `docs/en/schema.md`.
-* `out/` - output formats: JSON Lines, TSV quoted like a CSV writer, text.
+* `out/` - `Record` (`json()` and `text()` of a record), `Sink` (where a
+  command puts records and notes) and `Out`, the sink of the CLI: JSON Lines,
+  TSV quoted like a CSV writer, text.
 * `setup/` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS;
   `bundle.rs` (with `build.rs`) - the files the binary carries: the
   documentation (`llms.txt`, `llms-full.txt` from `docs/en`); `install`
