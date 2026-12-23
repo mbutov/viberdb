@@ -1,0 +1,210 @@
+//! `viberdb mcp`: the reading commands as tools of a Model Context Protocol server on stdin and stdout (spec
+//! 011). An entry of the program beside `cli`: stdout carries only the messages of the protocol, a call is the
+//! same `Command::run` the command line makes, with a sink that collects a page of records.
+//!
+//! The main thread reads stdin and answers everything but `tools/call`; each call runs in a thread of its own
+//! and can be cancelled; the end of stdin cancels the calls, waits for them and ends the server.
+
+mod protocol;
+mod sink;
+mod tools;
+
+use std::collections::HashMap;
+use std::io::{self, BufRead, IsTerminal, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{self, JoinHandle};
+
+use serde_json::{Map, Value, json};
+
+use crate::base::error::Result;
+use crate::cmd::{At, Ctx, SourceSpec, Status};
+use protocol::{Request, complete, error, response, tool_error};
+use sink::Page;
+
+/// The clap arguments of `viberdb mcp`: none of its own, the global options set the source.
+#[derive(clap::Args)]
+pub struct Params {}
+
+/// Where the answers go: one whole line at a time.
+type Out = Arc<Mutex<Box<dyn Write + Send>>>;
+
+/// What the calls share.
+struct Server {
+    source: SourceSpec,
+    /// `--refresh` at the start: the first call that opens a history rebuilds the cache, once
+    refresh: AtomicBool,
+    out: Out,
+    /// the cancel flags of the calls in flight, by the JSON of their id
+    calls: Mutex<HashMap<String, Arc<AtomicBool>>>,
+}
+
+/// Serves until stdin ends.
+pub fn serve(source: SourceSpec) -> Result<()> {
+    if io::stdin().is_terminal() {
+        let _ = writeln!(io::stderr(), "viberdb mcp: an MCP server; it waits for a client on stdin (Ctrl+D ends it)");
+    }
+    let out: Out = Arc::new(Mutex::new(Box::new(io::stdout())));
+    run(source, io::stdin().lock(), out)
+}
+
+/// The loop over the lines of `input`.
+fn run(mut source: SourceSpec, input: impl BufRead, out: Out) -> Result<()> {
+    let refresh = AtomicBool::new(std::mem::take(&mut source.refresh));
+    let server = Arc::new(Server { source, refresh, out, calls: Mutex::new(HashMap::new()) });
+    let mut threads: Vec<JoinHandle<()>> = Vec::new();
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        match protocol::parse(&line) {
+            Ok(r) => {
+                if let Some(t) = server.handle(r) {
+                    threads.push(t);
+                }
+            }
+            Err(e) => server.send(&e),
+        }
+        threads.retain(|t| !t.is_finished());
+    }
+    for flag in lock(&server.calls).values() {
+        flag.store(true, Ordering::Relaxed);
+    }
+    for t in threads {
+        let _ = t.join();
+    }
+    Ok(())
+}
+
+/// A lock that a panicked thread did not leave unusable.
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+impl Server {
+    fn send(&self, msg: &Value) {
+        let mut out = lock(&self.out);
+        let _ = writeln!(out, "{msg}");
+        let _ = out.flush();
+    }
+
+    /// Answers a message; a call gets a thread of its own, returned to be waited for at the end.
+    fn handle(self: &Arc<Self>, r: Request) -> Option<JoinHandle<()>> {
+        let Some(id) = r.id.clone() else {
+            self.notification(&r);
+            return None;
+        };
+        let modern = match protocol::modern(&r) {
+            Ok(m) => m,
+            Err(e) => {
+                self.send(&e);
+                return None;
+            }
+        };
+        let result = match r.method.as_str() {
+            "initialize" => protocol::initialize(&r.params),
+            "server/discover" => protocol::discover(),
+            "ping" => complete(json!({}), modern),
+            "tools/list" => protocol::tools_list(&tools::list(), modern),
+            "tools/call" => return Some(self.start_call(id, r.params, modern)),
+            m => {
+                self.send(&error(&id, protocol::METHOD_NOT_FOUND, &format!("no method {m}"), None));
+                return None;
+            }
+        };
+        self.send(&response(&id, &result));
+        None
+    }
+
+    /// `notifications/cancelled` stops a call; other notifications need nothing.
+    fn notification(&self, r: &Request) {
+        if r.method == "notifications/cancelled"
+            && let Some(id) = r.params.get("requestId")
+            && let Some(flag) = lock(&self.calls).get(&id.to_string())
+        {
+            flag.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn start_call(self: &Arc<Self>, id: Value, params: Map<String, Value>, modern: bool) -> JoinHandle<()> {
+        let cancel = Arc::new(AtomicBool::new(false));
+        lock(&self.calls).insert(id.to_string(), cancel.clone());
+        let server = Arc::clone(self);
+        thread::spawn(move || {
+            let result = server.call(&params, &cancel, modern);
+            lock(&server.calls).remove(&id.to_string());
+            // a cancelled call gets no answer (the client no longer waits for it)
+            if !cancel.load(Ordering::Relaxed) {
+                server.send(&response(&id, &result));
+            }
+        })
+    }
+
+    /// The result of `tools/call`.
+    fn call(&self, params: &Map<String, Value>, cancel: &Arc<AtomicBool>, modern: bool) -> Value {
+        let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+        let args = match params.get("arguments") {
+            Some(Value::Object(m)) => m.clone(),
+            _ => Map::new(),
+        };
+        let (command, call) = match tools::parse(name, &args) {
+            Ok(c) => c,
+            Err(e) => return tool_error(&e.to_string(), modern),
+        };
+        let mut source = self.source.clone();
+        if call.account.is_some() {
+            source.account.clone_from(&call.account);
+        }
+        if command.accepts().source && self.refresh.swap(false, Ordering::Relaxed) {
+            source.refresh = true;
+        }
+        let checked = command.check(matches!(source.at, At::Plain(_)), matches!(source.at, At::Backup(_)));
+        let ctx = Ctx { source };
+        let mut page = Page::new(call.offset, call.page, cancel.clone());
+        let ran = checked.and_then(|()| command.run(&ctx, &mut page));
+        match ran {
+            Ok(Status::Ok) => result(name, &page, &call, false, modern),
+            Ok(Status::Failed) => result(name, &page, &call, true, modern),
+            Err(e) if e.is_stop() => result(name, &page, &call, false, modern),
+            Err(e) => tool_error(&e.to_string(), modern),
+        }
+    }
+}
+
+/// The continuation of a result (FR-004): the next offset, or for `events` the cursor to go on from.
+fn next(name: &str, page: &Page, call: &tools::Call) -> Value {
+    match (name, call.limit) {
+        ("events", Some(limit)) if page.records.len() >= limit => json!({"after": page.cursor}),
+        ("events", _) => Value::Null,
+        _ if page.more => json!({"offset": call.offset + page.records.len()}),
+        _ => Value::Null,
+    }
+}
+
+/// The result of a call (research R5): the notice first, outside the records; the records structured and as
+/// JSON Lines; the notes of the command.
+fn result(name: &str, page: &Page, call: &tools::Call, failed: bool, modern: bool) -> Value {
+    let mut s = Map::new();
+    let mut content = Vec::new();
+    if name == "docs" {
+        // the documentation, not the history: no notice
+        s.insert("text".into(), page.lines.join("\n").into());
+        content.push(json!({"type": "text", "text": page.lines.join("\n")}));
+    } else {
+        content.push(json!({"type": "text", "text": protocol::NOTICE}));
+        s.insert("notice".into(), protocol::NOTICE.into());
+        let lines: Vec<String> = page.records.iter().map(Value::to_string).collect();
+        content.push(json!({"type": "text", "text": lines.join("\n")}));
+        s.insert("records".into(), Value::Array(page.records.clone()));
+    }
+    if !page.notes.is_empty() {
+        content.push(json!({"type": "text", "text": page.notes.join("\n")}));
+    }
+    s.insert("notes".into(), page.notes.clone().into());
+    if name == "events" {
+        s.insert("cursor".into(), page.cursor.clone().map_or(Value::Null, Value::from));
+    }
+    s.insert("next".into(), next(name, page, call));
+    complete(json!({"content": content, "structuredContent": s, "isError": failed}), modern)
+}

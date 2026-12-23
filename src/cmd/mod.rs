@@ -69,48 +69,73 @@ pub enum Command {
     Uninstall(install::UninstallParams),
 }
 
-/// Which sources a command takes (002 FR-003/FR-004, 013 FR-024): None - taken, Some - why not.
+/// Which sources a command takes (002 FR-003/FR-004, 013 FR-024) and whether it is a tool of the MCP
+/// server (011 FR-002): None - taken, Some - why not.
 pub struct Accepts {
     /// whether the command reads a history at all (the global options of the source apply)
     pub source: bool,
     pub plain: Option<&'static str>,
     pub backup: Option<&'static str>,
+    pub mcp: Option<&'static str>,
+}
+
+/// The one table of exceptions, by the name of a command (as `viberdb --help` lists it).
+pub fn accepts(name: &str) -> Accepts {
+    let all = Accepts { source: true, plain: None, backup: None, mcp: None };
+    let writes = Some("it writes or changes files; it is not a tool");
+    match name {
+        "info" | "chats" | "contacts" | "messages" | "search" | "sql" => all,
+        "attachments" => Accepts {
+            plain: Some("attachments need a profile: the files are found next to it (not with --plain)"),
+            ..all
+        },
+        "decrypt" => Accepts {
+            backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"),
+            mcp: writes,
+            ..all
+        },
+        "events" => {
+            Accepts { backup: Some("events works with a Viber profile, not with a backup copy (--backup)"), ..all }
+        }
+        "watch" => Accepts {
+            source: true,
+            plain: Some("watch follows a Viber profile; a plain copy does not change (events --after reads it)"),
+            backup: Some("watch works with a Viber profile, not with a backup copy (--backup)"),
+            mcp: Some("watch runs until stopped; the tool events waits for new events (wait)"),
+        },
+        "backup" => {
+            let no = Some("backup copies a Viber profile; it does not take --backup or --plain");
+            Accepts { source: true, plain: no, backup: no, mcp: writes }
+        }
+        "docs" => Accepts { source: false, plain: None, backup: None, mcp: None },
+        _ => Accepts { source: false, plain: None, backup: None, mcp: writes },
+    }
 }
 
 impl Command {
-    /// The one table of exceptions.
-    pub fn accepts(&self) -> Accepts {
-        let all = Accepts { source: true, plain: None, backup: None };
+    /// The name of the command, as `viberdb --help` lists it.
+    pub fn name(&self) -> &'static str {
         match self {
-            Command::Info
-            | Command::Chats(_)
-            | Command::Contacts(_)
-            | Command::Messages(_)
-            | Command::Search(_)
-            | Command::Sql(_) => all,
-            Command::Attachments(_) => Accepts {
-                plain: Some("attachments need a profile: the files are found next to it (not with --plain)"),
-                ..all
-            },
-            Command::Decrypt(_) => {
-                Accepts { backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"), ..all }
-            }
-            Command::Events(_) => {
-                Accepts { backup: Some("events works with a Viber profile, not with a backup copy (--backup)"), ..all }
-            }
-            Command::Watch(_) => Accepts {
-                source: true,
-                plain: Some("watch follows a Viber profile; a plain copy does not change (events --after reads it)"),
-                backup: Some("watch works with a Viber profile, not with a backup copy (--backup)"),
-            },
-            Command::Backup(_) => {
-                let no = Some("backup copies a Viber profile; it does not take --backup or --plain");
-                Accepts { source: true, plain: no, backup: no }
-            }
-            Command::Docs(_) | Command::Install(_) | Command::Upgrade(_) | Command::Uninstall(_) => {
-                Accepts { source: false, plain: None, backup: None }
-            }
+            Command::Info => "info",
+            Command::Decrypt(_) => "decrypt",
+            Command::Chats(_) => "chats",
+            Command::Contacts(_) => "contacts",
+            Command::Messages(_) => "messages",
+            Command::Search(_) => "search",
+            Command::Attachments(_) => "attachments",
+            Command::Sql(_) => "sql",
+            Command::Watch(_) => "watch",
+            Command::Events(_) => "events",
+            Command::Backup(_) => "backup",
+            Command::Docs(_) => "docs",
+            Command::Install(_) => "install",
+            Command::Upgrade(_) => "upgrade",
+            Command::Uninstall(_) => "uninstall",
         }
+    }
+
+    pub fn accepts(&self) -> Accepts {
+        accepts(self.name())
     }
 
     /// Refuses a source the command does not take (`plain`, `backup`: whether --plain and --backup are

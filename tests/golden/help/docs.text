@@ -3,8 +3,9 @@ print the documentation for agents (llms.txt) from the binary
 Usage: viberdb docs [OPTIONS]
 
 Options:
-      --full  the whole documentation (llms-full.txt)
-  -h, --help  Print help
+      --full             the whole documentation (llms-full.txt)
+      --section <TITLE>  only the section of the whole documentation whose heading contains TITLE (for example "Search")
+  -h, --help             Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

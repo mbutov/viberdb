@@ -10,6 +10,7 @@ use clap::{CommandFactory, Parser};
 
 use crate::base::platform;
 use crate::cmd::{Command, Ctx, Status};
+use crate::mcp;
 use crate::out::{Format, Out, Sink};
 use crate::setup;
 use source::Source;
@@ -30,7 +31,16 @@ struct Cli {
     #[arg(long, value_enum, default_value = "text", global = true)]
     format: Format,
     #[command(subcommand)]
-    cmd: Option<Command>,
+    cmd: Option<Sub>,
+}
+
+/// The commands, and the MCP server that serves them as tools.
+#[derive(clap::Subcommand)]
+enum Sub {
+    #[command(flatten)]
+    Cmd(Box<Command>),
+    /// serve the reading commands as tools of an MCP server on stdin and stdout, for agents
+    Mcp(mcp::Params),
 }
 
 #[expect(clippy::print_stdout, reason = "the entry of the program prints --version")]
@@ -48,10 +58,14 @@ pub fn main() -> ExitCode {
         println!("{}", env!("CARGO_PKG_VERSION"));
         return ExitCode::SUCCESS;
     }
-    let Some(cmd) = a.cmd else {
-        let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
-        let _ = e.print();
-        return ExitCode::from(1);
+    let cmd = match a.cmd {
+        Some(Sub::Cmd(cmd)) => *cmd,
+        Some(Sub::Mcp(_)) => return serve(a.src),
+        None => {
+            let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
+            let _ = e.print();
+            return ExitCode::from(1);
+        }
     };
     let mut out = Out::new(a.format, Box::new(io::stdout()), Box::new(io::stderr()), platform::stdout_closed);
     let checked = cmd.check(a.src.plain.is_some(), a.src.backup.is_some());
@@ -64,9 +78,25 @@ pub fn main() -> ExitCode {
         Ok(Status::Ok) => ExitCode::SUCCESS,
         Ok(Status::Failed) => ExitCode::from(1),
         // the reader (head, less) has gone: stop quietly
-        Err(e) if e.is_broken_pipe() => ExitCode::SUCCESS,
+        Err(e) if e.is_stop() => ExitCode::SUCCESS,
         Err(e) => {
             out.note(&format!("viberdb: {e}"));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `viberdb mcp`: the server until its client closes stdin.
+#[expect(clippy::print_stderr, reason = "the entry of the program prints the error of the server")]
+fn serve(src: Source) -> ExitCode {
+    if src.plain.is_some() && src.backup.is_some() {
+        eprintln!("viberdb: --backup and --plain cannot be used together");
+        return ExitCode::from(1);
+    }
+    match mcp::serve(src.spec()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("viberdb mcp: {e}");
             ExitCode::from(1)
         }
     }

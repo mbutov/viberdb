@@ -23,6 +23,7 @@ pub enum At {
 }
 
 /// The global options of the source.
+#[derive(Clone, Debug)]
 pub struct SourceSpec {
     pub at: At,
     pub profile: Option<String>,

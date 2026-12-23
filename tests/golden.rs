@@ -355,6 +355,7 @@ fn help_of_each_command() {
         "install",
         "upgrade",
         "uninstall",
+        "mcp",
     ] {
         g.check(&format!("{cmd}.text"), &output(&mut viberdb(d.path(), &[cmd, "--help"])));
     }

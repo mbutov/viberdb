@@ -5,6 +5,7 @@ mod base;
 mod cli;
 mod cmd;
 mod history;
+mod mcp;
 mod out;
 /// Synthetic SEE databases and WAL journals for the tests, shared with the tests in tests/.
 #[cfg(test)]
