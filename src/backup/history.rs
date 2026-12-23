@@ -12,7 +12,8 @@ use rusqlite::Connection;
 use crate::base::error::Result;
 use crate::base::sqlite;
 use crate::viber::codes::{COMMUNITY, DELETED_FOR_EVERYONE, PIN};
-use crate::viber::schema::{columns, family, version as schema_version, viber_version};
+use crate::viber::merge::{self as sql, Id, Table};
+use crate::viber::schema::{Generation, columns, family, version as schema_version, viber_version};
 
 /// Version of the rules that build a history; a history of other rules is built again.
 pub const FORMAT: i64 = 1;
@@ -45,39 +46,11 @@ pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
     Ok((schema_version(&con, "main"), viber_version(&con, "main")))
 }
 
-/// Every message of the history (Events, schema 83) as translated by viberdb from `schema`, unless it
-/// has an origin already.
+/// Every message of the history (schema 83) as translated by viberdb from `schema`, unless it has an
+/// origin already.
 fn mark_translated(con: &Connection, schema: Option<i64>) -> Result<()> {
-    con.execute(
-        "insert or ignore into ViberdbOrigin (EventID, Token, Schema, Profile) select EventID, Token, ?1, 1 from Events",
-        [schema],
-    )?;
+    con.execute(sql::MARK_TRANSLATED, [schema])?;
     Ok(())
-}
-
-/// The layout of the history tables: Viber 29.x keeps the message in Events (MessageType), 27.x in
-/// Messages joined by EventID (Events.Type 0 messages, 3 reactions).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Layout {
-    Merged,
-    Split,
-}
-
-fn layout(con: &Connection, schema: &str) -> Result<Layout> {
-    Ok(if columns(con, schema, "Events")?.iter().any(|c| c == "MessageType") { Layout::Merged } else { Layout::Split })
-}
-
-/// SQL: the messages of `schema` as (EventID, Token, ChatID, TimeStamp, Direction, code).
-fn messages_sql(layout: Layout, schema: &str) -> String {
-    match layout {
-        Layout::Merged => {
-            format!("select EventID, Token, ChatID, TimeStamp, Direction, MessageType from {schema}.Events")
-        }
-        Layout::Split => format!(
-            "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type from {schema}.Events e \
-             join {schema}.Messages m on m.EventID = e.EventID where e.Type = 0"
-        ),
-    }
 }
 
 /// A message as the history compares it.
@@ -104,8 +77,8 @@ enum Key {
     Place(i64, i64, i64),
 }
 
-fn load_messages(con: &Connection, layout: Layout, schema: &str) -> Result<Vec<Msg>> {
-    let mut st = con.prepare(&messages_sql(layout, schema))?;
+fn load_messages(con: &Connection, layout: Generation, db: &str) -> Result<Vec<Msg>> {
+    let mut st = con.prepare(&sql::messages(layout, db))?;
     let mut rows = st.query([])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
@@ -137,8 +110,8 @@ fn count(con: &Connection, sql: &str) -> Result<i64> {
     Ok(con.query_row(sql, [], |r| r.get(0))?)
 }
 
-fn has_table(con: &Connection, schema: &str, table: &str) -> Result<bool> {
-    Ok(!columns(con, schema, table)?.is_empty())
+fn has_table(con: &Connection, db: &str, table: &str) -> Result<bool> {
+    Ok(!columns(con, db, table)?.is_empty())
 }
 
 /// The integers of the first column of a query.
@@ -175,11 +148,6 @@ struct Side {
     communities: HashSet<i64>,
 }
 
-/// `expr` if the table has the column, else null.
-fn column_or_null(cols: &[String], name: &str) -> String {
-    if cols.iter().any(|c| c == name) { format!("\"{name}\"") } else { "null".into() }
-}
-
 fn digits(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
@@ -195,15 +163,8 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
 /// The contacts of a side and their keys; returns the ContactID of the owner (the contact with the
 /// number of the account, else 1).
 fn load_contacts(con: &Connection, schema: &str, phone: &str, side: &mut Side) -> Result<i64> {
-    let cols = columns(con, schema, "Contact")?;
     let mut self_id = 1;
-    let sql = format!(
-        "select ContactID, {}, {}, {} from {schema}.Contact",
-        column_or_null(&cols, "MID"),
-        column_or_null(&cols, "EncryptedMID"),
-        column_or_null(&cols, "Number")
-    );
-    let mut st = con.prepare(&sql)?;
+    let mut st = con.prepare(&sql::contacts(con, schema)?)?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
@@ -228,7 +189,7 @@ fn load_contacts(con: &Connection, schema: &str, phone: &str, side: &mut Side) -
 /// ChatID -> its members.
 fn load_members(con: &Connection, schema: &str) -> Result<HashMap<i64, BTreeSet<i64>>> {
     let mut members: HashMap<i64, BTreeSet<i64>> = HashMap::new();
-    let mut st = con.prepare(&format!("select ChatID, ContactID from {schema}.ChatRelation"))?;
+    let mut st = con.prepare(&sql::members(schema))?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         if let (Some(chat), Some(contact)) =
@@ -242,14 +203,7 @@ fn load_members(con: &Connection, schema: &str) -> Result<HashMap<i64, BTreeSet<
 
 /// The chats of a side with their keys, and its communities; the members are loaded already.
 fn load_chats(con: &Connection, schema: &str, self_id: i64, side: &mut Side) -> Result<()> {
-    let cols = columns(con, schema, "ChatInfo")?;
-    let sql = format!(
-        "select ChatID, {}, {}, {} from {schema}.ChatInfo",
-        column_or_null(&cols, "Token"),
-        column_or_null(&cols, "Flags"),
-        column_or_null(&cols, "PGType")
-    );
-    let mut st = con.prepare(&sql)?;
+    let mut st = con.prepare(&sql::chats(con, schema)?)?;
     let mut rows = st.query([])?;
     while let Some(r) = rows.next()? {
         let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
@@ -379,23 +333,32 @@ fn temp_map<'a>(con: &Connection, name: &str, pairs: impl IntoIterator<Item = (&
     Ok(())
 }
 
-/// Columns of Contact that Viber keeps unique.
-const UNIQUE_CONTACT_KEYS: [&str; 3] = ["MID", "EncryptedMID", "Number"];
-
-/// Rows of a table to carry over: those of `old.<table>` whose `key` is in `temp.<pick>`, with `key` set
-/// to the new id and the columns of `remap` translated through their temporary maps; with `ignore` a row
-/// the profile has already stays as it is.
-struct Carry<'a> {
-    table: &'a str,
-    key: &'a str,
-    pick: &'a str,
-    remap: &'a [(&'a str, &'a str)],
-    ignore: bool,
+/// The temporary map of ids that picks the rows of a table carried over: the contacts and chats the
+/// profile does not have, the messages and reactions picked.
+fn picks(of: Id) -> &'static str {
+    match of {
+        Id::Contact => "vdb_kept_contacts",
+        Id::Chat => "vdb_kept_chats",
+        Id::Event => "vdb_events",
+        Id::Reaction => "vdb_reactions",
+    }
 }
 
-/// Copies the rows `c` names into `main.<table>`; only the columns both tables have.
-fn carry(con: &Connection, c: &Carry<'_>) -> Result<usize> {
-    let Carry { table, key, pick, remap, ignore } = *c;
+/// The temporary map of ids that translates a column referring to other rows.
+fn translates(of: Id) -> &'static str {
+    match of {
+        Id::Contact => "vdb_contacts",
+        Id::Chat => "vdb_chats",
+        Id::Event => "vdb_events",
+        Id::Reaction => "vdb_reactions",
+    }
+}
+
+/// Copies the rows of `old.<table>` whose key is in its pick map into `main.<table>`, with the key set to
+/// the new id and the columns referring to other rows translated through their maps; only the columns
+/// both tables have.
+fn carry(con: &Connection, t: &Table) -> Result<usize> {
+    let Table { name: table, key, of, refs, unique, ignore } = *t;
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
     if cols.is_empty() {
@@ -403,22 +366,26 @@ fn carry(con: &Connection, c: &Carry<'_>) -> Result<usize> {
     }
     let exprs: Vec<String> = cols
         .iter()
-        .map(|c| match remap.iter().find(|(col, _)| col == c) {
+        .map(|c| match refs.iter().find(|(col, _)| col == c) {
             _ if c == key => "p.new".to_string(),
-            // a unique key of a contact the profile gives to another one (an empty Number, say) is left out
-            _ if table == "Contact" && UNIQUE_CONTACT_KEYS.contains(&c.as_str()) => format!(
-                "case when o.\"{c}\" in (select \"{c}\" from main.Contact where \"{c}\" is not null) then null else o.\"{c}\" end"
+            // a unique key the profile gives to another row (an empty Number of a contact, say) is left out
+            _ if unique.contains(&c.as_str()) => format!(
+                "case when o.\"{c}\" in (select \"{c}\" from main.\"{table}\" where \"{c}\" is not null) then null else o.\"{c}\" end"
             ),
-            Some((_, map)) => format!("coalesce((select new from temp.{map} where old = o.\"{c}\"), o.\"{c}\")"),
+            Some(&(_, id)) => {
+                let map = translates(id);
+                format!("coalesce((select new from temp.{map} where old = o.\"{c}\"), o.\"{c}\")")
+            }
             None => format!("o.\"{c}\""),
         })
         .collect();
     let names: Vec<String> = cols.iter().map(|c| format!("\"{c}\"")).collect();
     let sql = format!(
-        "insert {}into main.\"{table}\" ({}) select {} from old.\"{table}\" o join temp.{pick} p on p.old = o.\"{key}\"",
+        "insert {}into main.\"{table}\" ({}) select {} from old.\"{table}\" o join temp.{} p on p.old = o.\"{key}\"",
         if ignore { "or ignore " } else { "" },
         names.join(", "),
-        exprs.join(", ")
+        exprs.join(", "),
+        picks(of)
     );
     Ok(con.execute(&sql, [])?)
 }
@@ -542,11 +509,11 @@ struct Picked {
 
 /// The messages carried over or replaced and the reactions of the messages carried over (FR-032: they
 /// stay with them; the others are the profile's).
-fn pick(con: &Connection, lay: Layout, fates: &[Fated], event_ids: &mut Ids) -> Result<Picked> {
+fn pick(con: &Connection, lay: Generation, fates: &[Fated], event_ids: &mut Ids) -> Result<Picked> {
     let carried: HashSet<i64> =
         fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_)) && f.token != 0).map(|f| f.token).collect();
     let mut picked = Picked::default();
-    if lay == Layout::Split {
+    if lay == Generation::V27 {
         picked.events = pick_likes(con, &carried, event_ids)?;
     } else {
         picked.reactions = pick_reactions(con, &carried)?;
@@ -568,10 +535,7 @@ fn pick(con: &Connection, lay: Layout, fates: &[Fated], event_ids: &mut Ids) -> 
 
 /// 27.x: the like events of the previous history on the messages carried over (`carried`: their tokens).
 fn pick_likes(con: &Connection, carried: &HashSet<i64>, event_ids: &mut Ids) -> Result<BTreeMap<i64, i64>> {
-    let mut st = con.prepare(
-        "select e.EventID, m.Body from old.Events e left join old.Messages m on m.EventID = e.EventID \
-         where e.Type = 3",
-    )?;
+    let mut st = con.prepare(sql::OLD_LIKES)?;
     let likes: Vec<(i64, String)> =
         st.query_map([], |r| Ok((r.get(0)?, sqlite::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
     let mut picked = BTreeMap::new();
@@ -586,11 +550,11 @@ fn pick_likes(con: &Connection, carried: &HashSet<i64>, event_ids: &mut Ids) -> 
 /// 29.x: the reactions of the previous history on the messages carried over (`carried`: their tokens).
 fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i64, i64>> {
     let mut picked = BTreeMap::new();
-    if !has_table(con, "old", "Reactions")? || !has_table(con, "main", "Reactions")? {
+    if !sql::has_reactions(con, "old")? || !sql::has_reactions(con, "main")? {
         return Ok(picked);
     }
-    let mut reaction_ids = Ids::new(ids(con, "select ReactionID from main.Reactions")?);
-    let mut st = con.prepare("select ReactionID, MessageToken from old.Reactions")?;
+    let mut reaction_ids = Ids::new(ids(con, sql::REACTION_IDS)?);
+    let mut st = con.prepare(sql::OLD_REACTIONS)?;
     let rows: Vec<(i64, i64)> = st
         .query_map([], |r| Ok((r.get(0)?, sqlite::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?
         .collect::<rusqlite::Result<_>>()?;
@@ -604,7 +568,7 @@ fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i
 
 /// The maps of ids as temporary tables (dropped by `drop_maps`), the rows the previous content replaces
 /// deleted, then the rows of every table carried over.
-fn copy_rows(con: &Connection, lay: Layout, map: &Mapping, picked: &Picked) -> Result<()> {
+fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked: &Picked) -> Result<()> {
     temp_map(con, "vdb_contacts", &map.contacts)?;
     temp_map(con, "vdb_chats", &map.chats)?;
     temp_map(con, "vdb_kept_contacts", &map.kept_contacts)?;
@@ -612,22 +576,12 @@ fn copy_rows(con: &Connection, lay: Layout, map: &Mapping, picked: &Picked) -> R
     temp_map(con, "vdb_events", &picked.events)?;
     temp_map(con, "vdb_reactions", &picked.reactions)?;
     for id in &picked.replaced {
-        con.execute("delete from main.Events where EventID = ?1", [id])?;
-        if lay == Layout::Split {
-            con.execute("delete from main.Messages where EventID = ?1", [id])?;
+        for delete in sql::delete_message(lay) {
+            con.execute(delete, [id])?;
         }
     }
-    let people: &[(&str, &str)] = &[("ContactID", "vdb_contacts")];
-    let both: &[(&str, &str)] = &[("ChatID", "vdb_chats"), ("ContactID", "vdb_contacts")];
-    let kept = |table, key, pick, remap| Carry { table, key, pick, remap, ignore: false };
-    carry(con, &kept("Contact", "ContactID", "vdb_kept_contacts", &[]))?;
-    carry(con, &kept("ChatInfo", "ChatID", "vdb_kept_chats", &[]))?;
-    carry(con, &kept("ChatRelation", "ChatID", "vdb_kept_chats", people))?;
-    carry(con, &kept("Events", "EventID", "vdb_events", both))?;
-    if lay == Layout::Split {
-        carry(con, &kept("Messages", "EventID", "vdb_events", &[]))?;
-    } else {
-        carry(con, &Carry { ignore: true, ..kept("Reactions", "ReactionID", "vdb_reactions", both) })?;
+    for t in sql::carried(lay) {
+        carry(con, &t)?;
     }
     Ok(())
 }
@@ -670,8 +624,8 @@ fn drop_maps(con: &Connection) -> Result<()> {
 /// Merges the previous history (attached as `old`) into the new one (main, the profile): research R4 - R6.
 /// Returns the messages of the profile the previous history did not have.
 fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
-    let lay = layout(con, "main")?;
-    if layout(con, "old")? != lay {
+    let lay = Generation::of(con, "main")?;
+    if Generation::of(con, "old")? != lay {
         return crate::base::error::fail(
             "the previous history has another layout of the tables; it is not carried over",
         );
@@ -685,7 +639,7 @@ fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
     let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
 
     let judge = Judge::new(con, &mine, &new, now_ms)?;
-    let mut event_ids = Ids::new(ids(con, "select EventID from main.Events")?);
+    let mut event_ids = Ids::new(ids(con, sql::EVENT_IDS)?);
     let fates: Vec<Fated> = theirs.iter().map(|m| judge.fate(m, map.chat(m.chat), &mut event_ids)).collect();
     let picked = pick(con, lay, &fates, &mut event_ids)?;
     copy_rows(con, lay, &map, &picked)?;
@@ -757,7 +711,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
     drop_triggers(&con)?;
     con.execute_batch(TABLES)?;
-    let mut new_messages = count_of(load_messages(&con, layout(&con, "main")?, "main")?.len());
+    let mut new_messages = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
     if let Some(old) = old {
         let profile = schema_version(&con, "main");
         let history = describe(old)?.0;
@@ -784,10 +738,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
             }
             if profile.and_then(family) == history.and_then(family) && profile < history {
                 // the same tables, an older schema: the history keeps the newer one
-                con.execute_batch(
-                    "insert into main.Versions select * from old.Versions
-                      where VersionNumber not in (select VersionNumber from main.Versions)",
-                )?;
+                con.execute_batch(sql::KEEP_VERSIONS)?;
             }
             Ok(n)
         });
@@ -806,7 +757,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
             let _ = std::fs::remove_file(&source);
         }
     }
-    let layout = layout(&con, "main")?;
+    let layout = Generation::of(&con, "main")?;
     Ok(Built {
         messages: count_of(load_messages(&con, layout, "main")?.len()),
         new_messages,
@@ -820,10 +771,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
 /// copy); one that cannot be made is left out.
 fn keep_indexes(con: &Connection) -> Result<()> {
     let sql: Vec<String> = {
-        let mut st = con.prepare(
-            "select sql from old.sqlite_master where type = 'index' and sql is not null \
-             and tbl_name in ('Events', 'Reactions')",
-        )?;
+        let mut st = con.prepare(sql::OLD_INDEXES)?;
         st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
     };
     for s in sql {

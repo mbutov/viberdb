@@ -142,10 +142,10 @@ out, setup, viber, base; cli - cmd, out, setup, base; main.rs - cli.
   spec 011) call the same `Command::run`; which sources a command takes is
   `Command::accepts`, nowhere else.
 * Viber's table and column names, codes and schema differences live only in
-  `src/viber/`; other code queries the normalized subqueries of `viber::sql`.
-  The exceptions are listed with a reason in `tests/architecture.rs`. A new
-  schema starts in `src/viber/schema.rs`, with its synthetic history in
-  `tests/support/history.rs` and golden outputs.
+  `src/viber/`, without exceptions; other code queries the normalized
+  subqueries of `viber::sql` (the backup copy: `viber::merge` and
+  `viber::readme`). A new schema starts in `src/viber/schema.rs`, with its
+  synthetic history in `tests/support/history.rs` and golden outputs.
 * The fields of a record are written once, in its `json()`; its text in one
   place (`text()` or `cmd/render.rs`). A changed or new field changes
   `docs/{en,ru}`, `llms.txt` and `changes.md`.
@@ -193,9 +193,10 @@ Layers in detail:
   event types, flags), `sql.rs` (the normalized subquery of messages and
   reactions with the same columns for every schema, the other queries over
   Viber's tables), `migrate.rs` (our own translation of a history from schema
-  69 to 83, no SQL of Viber in the repository). Other code does not name
-  Viber's tables; the exception is the merge of a backup history
-  (`store/backup/history.rs`).
+  69 to 83, no SQL of Viber in the repository), `merge.rs` (what the merge of
+  a backup history reads and which tables it carries over), `readme.rs` (the
+  lines of README.txt of a backup copy that name Viber's tables). Other code
+  does not name Viber's tables.
 * `store/` - where the bytes come from and where copies go:
   * `profile.rs` - profile directory, accounts in `config.db` (unencrypted,
     read by `profile_file.rs`: the bytes with the committed WAL applied,

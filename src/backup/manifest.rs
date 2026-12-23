@@ -12,6 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths;
 use crate::history::CopyFiles;
+use crate::viber::readme;
 
 /// The manifest file in DIR.
 pub const FILE: &str = "viberdb-backup.json";
@@ -333,11 +334,12 @@ pub fn save(dir: &Path, m: &Manifest) -> Result<u64> {
 /// Writes README.txt when its text differs; returns the bytes written.
 pub fn write_readme(dir: &Path) -> Result<u64> {
     let path = dir.join(README);
-    if fs::read_to_string(&path).is_ok_and(|t| t == DESCRIPTION) {
+    let text = description();
+    if fs::read_to_string(&path).is_ok_and(|t| t == text) {
         return Ok(0);
     }
-    write_private(dir, README, DESCRIPTION.as_bytes())?;
-    Ok(DESCRIPTION.len() as u64)
+    write_private(dir, README, text.as_bytes())?;
+    Ok(text.len() as u64)
 }
 
 /// `name` in `dir` replaced in one rename by a new file only its owner may read.
@@ -349,8 +351,11 @@ pub fn write_private(dir: &Path, name: &str, bytes: &[u8]) -> Result<()> {
     crate::store::cache::persist(tmp.into_temp_path(), &dir.join(name))
 }
 
-/// The description of the copy for people who find the directory (SC-007).
-const DESCRIPTION: &str = "\
+/// The description of the copy for people who find the directory (SC-007); its lines that name Viber's
+/// tables come from `viber::readme`.
+fn description() -> String {
+    format!(
+        "\
 viberdb backup of Viber Desktop history
 =======================================
 
@@ -363,7 +368,7 @@ The history is NOT encrypted: keep the directory private.
   The manifest names the current file (\"history\"); there is one unless a run was
   interrupted. Open it with any SQLite program (sqlite3, DB Browser for SQLite), no key
   or password is needed. Tables: see https://mbutov.github.io/viberdb/schema/
-  Messages deleted in Viber stay, marked in the table ViberdbDeleted.
+  {deleted}
 * <phone>/files/ - files and thumbnails of messages, named <date-time UTC>_<token>.
   The original names are in the manifest.
 * <phone>/avatars/ - pictures of contacts and chats.
@@ -378,8 +383,7 @@ With viberdb:
     viberdb backup --check DIR
 
 Without viberdb: sqlite3 <phone>/history-<N>.db, for example
-    select datetime(TimeStamp/1000, 'unixepoch', 'localtime'), Body from Events order by TimeStamp;
-(Viber 27.x keeps the text in the table Messages, joined by EventID.)
+{query}
 
 
 Резервная копия истории Viber Desktop (viberdb)
@@ -401,7 +405,11 @@ Without viberdb: sqlite3 <phone>/history-<N>.db, for example
 * <телефон>/previous/ - история до того, как Viber сменил схему базы.
 
 С viberdb - команды выше (viberdb --backup DIR ...). Без viberdb - sqlite3 и запрос выше.
-";
+",
+        deleted = readme::DELETED,
+        query = readme::QUERY
+    )
+}
 
 /// The files and thumbnails of messages of a copy by the key of their message (for `--backup`).
 pub fn message_files(dir: &Path, files: &[FileEntry]) -> HashMap<String, CopyFiles> {
@@ -489,5 +497,15 @@ mod tests {
         assert_eq!(write_readme(d.path()).unwrap(), 0);
         let names: Vec<_> = fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, ["README.txt"], "no temporary files stay");
+    }
+
+    #[test]
+    fn the_readme_is_the_same_text() {
+        use sha2::{Digest, Sha256};
+        // the README.txt of every copy made so far (3159 bytes): a change rewrites the file in every copy
+        let text = description();
+        assert_eq!(text.len(), 3159);
+        let sha = crate::base::hash::hex(&Sha256::digest(text.as_bytes()));
+        assert_eq!(sha, "ca9cea9f469d4084283c10e9dc29d7a27a4573346832d9027b4242326bbbe9d0");
     }
 }
