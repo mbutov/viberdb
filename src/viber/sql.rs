@@ -5,7 +5,7 @@
 
 use rusqlite::Connection;
 
-use super::codes::{CALL, DELETED, EVENT_MESSAGE, EVENT_REACTION, TypeSet};
+use super::codes::{CALL, DELETED_FOR_EVERYONE, EVENT_MESSAGE, EVENT_REACTION, TypeSet};
 use super::schema::{Generation, Layout, columns};
 use crate::base::error::Result;
 
@@ -97,7 +97,7 @@ pub fn type_condition(t: &TypeSet) -> String {
 /// Rows of `messages` deleted in Viber: of the codes of `deleted`, or, with `marks`, marked in the history
 /// of a backup copy (`ViberdbDeleted`, a table of viberdb).
 pub fn deleted_condition(marks: bool) -> String {
-    let codes = format!("e.mtype in ({}, {})", DELETED[0], DELETED[1]);
+    let codes = format!("e.mtype = {DELETED_FOR_EVERYONE}");
     if marks {
         format!("({codes} or (e.etype = {EVENT_MESSAGE} and e.EventID in (select EventID from ViberdbDeleted)))")
     } else {

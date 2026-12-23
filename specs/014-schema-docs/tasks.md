@@ -28,10 +28,10 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `AG
 **Independent Test**: golden outputs: message 7 of the synthetic history (code 66) is `service` and is
 not in `--deleted`; the unit test of `TypeSet`.
 
-- [ ] T002 [US2] `src/viber/codes.rs`: 66, 67, 69 -> `service`; `DELETED` only 72, no
+- [x] T002 [US2] `src/viber/codes.rs`: 66, 67, 69 -> `service`; `DELETED` only 72, no
   `DELETED_BY_ADMIN`; `src/viber/sql.rs` `deleted_condition`; unit tests
-- [ ] T003 [US2] golden outputs (`VIBERDB_BLESS=1`), the diff explained in the PR
-- [ ] T004 [US2] `docs/{en,ru}/schema.md`: 66 is "member added", `Body` of a voice message is an upload
+- [x] T003 [US2] golden outputs (`VIBERDB_BLESS=1`), the diff explained in the PR
+- [x] T004 [US2] `docs/{en,ru}/schema.md`: 66 is "member added", `Body` of a voice message is an upload
   id; `llms.txt`, `AGENTS.md`, `changes.md`
 
 ## Phase 3: User Story 1 and User Story 2 - The tables and the codes (P1, P2)

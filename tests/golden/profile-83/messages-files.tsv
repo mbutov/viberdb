@@ -5,7 +5,7 @@ time	ts	chat_id	chat	outgoing	sender	sender_phone	type	text	token	reply_to	reply
 2025-12-06 05:50:40	1765000240000	10	Alice	false	Alice	+375000000002	link	https://example.org/a	1004								false	false
 2025-12-06 05:51:40	1765000300000	10	Alice	false	Alice	+375000000002	photo	look	1005			photo.jpg	5	5ae0c1c8a5260bc7b6648f6fbd115c35	/elsewhere/photo.jpg	/elsewhere/thumb-5.jpg	false	false	<TMP>/ViberPC/ViberDownloads/photo.jpg
 2025-12-06 05:52:40	1765000360000	10	Alice	false	Alice	+375000000002	file		1006			report.pdf	7	734526549aa5456d071139d61e90b9c0	/elsewhere/report.pdf		false	false	<TMP>/ViberPC/ViberDownloads/renamed.pdf
-2025-12-06 05:53:40	1765000420000	10	Alice	false	Alice	+375000000002	deleted		1007								false	
+2025-12-06 05:53:40	1765000420000	10	Alice	false	Alice	+375000000002	service		1007								false	false
 2025-12-06 05:54:40	1765000480000	10	Alice	false	Alice	+375000000002	type99		1008								false	false
 2025-12-06 05:55:40	1765000540000	10	Alice	false	Alice	+375000000002	unknown	no type	1009								false	false
 2025-12-06 06:03:40	1765001020000	10	Alice	false	Alice	+375000000002	call		1017								false	false

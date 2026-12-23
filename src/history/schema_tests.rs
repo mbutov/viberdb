@@ -154,7 +154,7 @@ fn message_types_and_fields() {
     both(|data, layout| {
         let m = messages(data, 10, false);
         let kinds: Vec<&str> = m.iter().map(|m| field(m, "type")).collect();
-        assert_eq!(kinds, ["text", "text", "contact", "link", "deleted", "type99"], "{layout}");
+        assert_eq!(kinds, ["text", "text", "contact", "link", "service", "type99"], "{layout}");
         let texts: Vec<&str> = m.iter().map(|m| field(m, "text")).collect();
         assert_eq!(texts, ["hi", "hello", "Bob +375000000003", "https://example.org", "", ""], "{layout}");
         assert_eq!((field(&m[0], "sender"), field(&m[0], "sender_phone")), ("Alice", "+375000000002"), "{layout}");

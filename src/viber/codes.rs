@@ -7,10 +7,12 @@ pub const EVENT_REACTION: i64 = 3;
 
 /// A pin: Viber keeps pins when it cleans communities.
 pub const PIN: i64 = 15;
-/// A message deleted by a community admin.
-pub const DELETED_BY_ADMIN: i64 = 66;
 /// A message deleted for everyone: the row stays, Body and Info are cleared.
 pub const DELETED_FOR_EVERYONE: i64 = 72;
+/// Group service messages: a member added (66), several members added (67), a member removed by an
+/// admin (69), a member left (77); `Body` names the members by their MID. 66 is not a deleted message
+/// (spec 014 Edge Cases, 008 FR-009).
+pub const SERVICE: [i64; 4] = [66, 67, 69, 77];
 /// A call record (29.x).
 pub const CALL: i64 = 80;
 
@@ -26,9 +28,6 @@ pub const FORWARDED_CLIENT_FLAG: i64 = 4;
 pub const GROUP_FLAG: i64 = 4;
 /// ChatInfo.PGType of a community or channel.
 pub const COMMUNITY: i64 = 3;
-
-/// The codes of a message deleted in Viber (`deleted`).
-pub const DELETED: [i64; 2] = [DELETED_BY_ADMIN, DELETED_FOR_EVERYONE];
 
 /// The names of `message_type`, then `typeN` and `unknown`: what `search --type` takes.
 pub const TYPE_NAMES: [&str; 16] = [
@@ -94,9 +93,9 @@ pub fn message_type(code: i64) -> Option<&'static str> {
         10 => "contact",
         11 => "file",
         PIN => "pin",
-        DELETED_BY_ADMIN | DELETED_FOR_EVERYONE => "deleted",
-        77 => "service",
+        DELETED_FOR_EVERYONE => "deleted",
         CALL => "call",
+        _ if SERVICE.contains(&code) => "service",
         _ => return None,
     })
 }
@@ -109,7 +108,18 @@ mod tests {
     fn type_names_to_codes() {
         let mut t = TypeSet::default();
         assert!(t.add("voice") && t.add("deleted") && t.add("type99") && t.add("unknown"));
-        assert_eq!(t, TypeSet { codes: vec![6, 7, 66, 72, 99], unknown: true });
+        assert_eq!(t, TypeSet { codes: vec![6, 7, 72, 99], unknown: true });
         assert!(!t.add("reaction") && !t.add("bogus") && !t.add("type2"), "type2 is photo");
+    }
+
+    #[test]
+    fn group_service_messages_are_not_deleted_ones() {
+        for code in SERVICE {
+            assert_eq!(message_type(code), Some("service"), "{code}");
+        }
+        let mut t = TypeSet::default();
+        assert!(t.add("deleted"));
+        assert_eq!(t.codes, [DELETED_FOR_EVERYONE]);
+        assert_eq!(message_type(65), None, "65 is not known");
     }
 }

@@ -122,7 +122,8 @@ A `deleted` event has only `time`/`ts` (when the deletion was noticed),
 `chat_id`, `chat`, `token` and `deleted_for` (`everyone`, `me`).
 
 `type`: text, photo, video, sticker, location, voice, formatted, link,
-contact (text is name and phone), file, pin, deleted, service, call, reaction
+contact (text is name and phone), file, pin, deleted (72, for everyone), service
+(66, 67, 69, 77: members of a group added, removed, left), call, reaction
 (with `--reactions`; text names the token of the liked message),
 `typeN` for unknown codes, or `unknown` when the message has no type.
 Codes and table layout: `docs/en/schema.md`.
