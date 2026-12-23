@@ -1,4 +1,4 @@
-# Feature Specification: Слежение поверх кэша
+# Feature Specification: Watching over the cache
 
 **Feature Branch**: `013-watch-cache`
 
@@ -6,169 +6,169 @@
 
 **Status**: Draft
 
-**Input**: User description: "`watch` и `events` работают поверх кэша из 001, сверяемого по страницам, без отдельного образа в памяти: после изменения живых файлов кэш сверяется (пишутся только изменившиеся страницы), затем сообщаются новые сообщения, правки, реакции и удаления. Требования: задержка (событие за 5 с), запись на диск пропорционально изменившимся страницам, несколько наблюдателей сразу (одна сверка на изменение, без помех), простой процессора в ожидании, поведение при пачке сообщений (успокоение и ограничение частоты, настраиваемый интервал), удаления видны и `events`, если возможно, действительность курсора."
+**Input**: User description: "`watch` and `events` work over the cache from 001, synced page by page, without a separate image in memory: after the live files change, the cache is synced (only the changed pages are written), then new messages, edits, reactions and deletions are reported. Requirements: latency (an event within 5 s), disk writes in proportion to the changed pages, several watchers at once (one sync per change, no interference), idle CPU while waiting, behavior on a burst of messages (debounce and rate limit, a configurable interval), deletions visible in `events` too if possible, cursor validity."
 
 ## Clarifications
 
 ### Session 2026-12-22
 
-- Q: Хранить ли в кэше журнал удалений для `events`? -> A: да, без текста: время, чат, `token`, `deleted_for` и позиция в журнале (как в Key Entities и data-model 001; уточнено 2026-12-23; FR-014).
-- Q: Как записывается курсор? -> A: текстом `EVENT.REACTION.DELETION` - три целых числа через точку (согласовано 2026-12-22; FR-015); курсор другого вида - код 1 с объяснением (решение владельца 2026-12-22).
-- Q: Как `events` ждёт новых событий для инструмента MCP? -> A: параметром командной строки `events --wait SECONDS` (до 120 с); его использует инструмент `events` (011); постраничный вывод - только у инструментов MCP (согласовано 2026-12-22; FR-021).
-- Q: Что делать, когда журнал удалений полон? -> A: уходят самые старые записи; `events` с курсором старше самой старой хранимой записи предупреждает в stderr (согласовано 2026-12-22; FR-022).
-- Q: Как сообщать об изменении записи звонка? -> A: событием `edited` с `edit_of` = `token` звонка (009, User Story 4) (согласовано 2026-12-22; FR-012).
-- Q: Хранит ли viberdb курсоры наблюдателей? -> A: нет: курсор передаёт вызывающий - агент или сервер MCP в ответ на вызов агента (011 FR-016) (согласовано 2026-12-22; FR-023).
+- Q: Should the cache keep a deletion journal for `events`? -> A: yes, without text: time, chat, `token`, `deleted_for` and the position in the journal (as in Key Entities and data-model 001; clarified 2026-12-23; FR-014).
+- Q: How is the cursor written? -> A: as the text `EVENT.REACTION.DELETION` - three integers separated by dots (agreed 2026-12-22; FR-015); a cursor of another form gives exit code 1 with an explanation (owner decision 2026-12-22).
+- Q: How does `events` wait for new events for the MCP tool? -> A: with the command-line parameter `events --wait SECONDS` (up to 120 s); the `events` tool (011) uses it; paged output exists only in the MCP tools (agreed 2026-12-22; FR-021).
+- Q: What to do when the deletion journal is full? -> A: the oldest records go; `events` with a cursor older than the oldest kept record warns in stderr (agreed 2026-12-22; FR-022).
+- Q: How to report a change of a call record? -> A: with an `edited` event with `edit_of` = the call `token` (009, User Story 4) (agreed 2026-12-22; FR-012).
+- Q: Does viberdb keep the cursors of watchers? -> A: no: the caller passes the cursor - the agent, or the MCP server in reply to a call from the agent (011 FR-016) (agreed 2026-12-22; FR-023).
 
 ### Session 2026-12-23
 
-- Q: Давать ли событие `deleted` при чистке сообществ Viber? -> A: нет: пропажа старше самого старого оставшегося в сообществе события - не удаление (решение владельца 2026-12-23; FR-025, 002 FR-033).
+- Q: Should a `deleted` event be given when Viber cleans up communities? -> A: no: a message that disappears and is older than the oldest event left in the community is not a deletion (owner decision 2026-12-23; FR-025, 002 FR-033).
 
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - Новое в Viber по мере записи (Priority: P1)
+### User Story 1 - New things in Viber as they are written (Priority: P1)
 
-Владелец попросил агента следить за Viber. Агент запускает `watch` и получает новые сообщения, правки, реакции и удаления через несколько секунд после того, как их записал Viber, а машина владельца при этом не изнашивает диск и не нагружается в простое.
+The owner asked an agent to watch Viber. The agent starts `watch` and gets new messages, edits, reactions and deletions a few seconds after Viber writes them. At the same time the owner's machine does not wear out the disk and is not loaded while idle.
 
-**Why this priority**: Это основное назначение слежения; сейчас каждое изменение базы стоит новой расшифрованной копии, а с кэшем из 001 оно стоит только изменившихся страниц.
+**Why this priority**: This is the main purpose of watching. Now each database change costs a new decrypted copy; with the cache from 001 it costs only the changed pages.
 
-**Independent Test**: Запустить `viberdb watch --format json`, отправить на аккаунт сообщение с телефона, исправить его, поставить реакцию и удалить; замерить задержку каждого события и объём, записанный viberdb на диск.
+**Independent Test**: Start `viberdb watch --format json`, send a message to the account from a phone, edit it, add a reaction and delete it; measure the latency of each event and the amount viberdb wrote to disk.
 
 **Acceptance Scenarios**:
 
-1. **Given** работающие Viber и `watch`, **When** приходит новое сообщение, **Then** `watch` выводит событие `message` не позже 5 с после записи его Viber.
-2. **Given** работающий `watch`, **When** отправитель исправляет сообщение, **Then** `watch` выводит событие `edited` с новым текстом и `edit_of`.
-3. **Given** `watch --reactions`, **When** кто-то ставит реакцию, **Then** `watch` выводит событие `reaction`.
-4. **Given** работающий `watch`, **When** сообщение удаляют для всех или только у себя, **Then** `watch` выводит событие `deleted` с `deleted_for` = `everyone` или `me`.
-5. **Given** работающий `watch` и Viber без новых записей в течение часа, **When** час прошёл, **Then** viberdb за этот час ничего не записал на диск и ничего не вывел.
+1. **Given** Viber and `watch` are running, **When** a new message arrives, **Then** `watch` prints a `message` event no later than 5 s after Viber writes it.
+2. **Given** `watch` is running, **When** the sender edits a message, **Then** `watch` prints an `edited` event with the new text and `edit_of`.
+3. **Given** `watch --reactions`, **When** someone adds a reaction, **Then** `watch` prints a `reaction` event.
+4. **Given** `watch` is running, **When** a message is deleted for everyone or only for me, **Then** `watch` prints a `deleted` event with `deleted_for` = `everyone` or `me`.
+5. **Given** `watch` is running and Viber writes nothing new for an hour, **When** the hour has passed, **Then** viberdb wrote nothing to disk and printed nothing during this hour.
 
 ---
 
-### User Story 2 - Несколько наблюдателей сразу (Priority: P2)
+### User Story 2 - Several watchers at once (Priority: P2)
 
-Несколько агентов или сессий следят за одним аккаунтом одновременно (`watch`, периодический `events`, сервер MCP из 011). Каждое изменение базы сверяется с кэшем один раз, и каждый наблюдатель получает свои события независимо от других.
+Several agents or sessions watch one account at the same time (`watch`, periodic `events`, the MCP server from 011). Each database change is synced into the cache once, and each watcher gets its own events independently of the others.
 
-**Why this priority**: У владельца одновременно работают несколько сессий; без общей сверки каждая из них расшифровывала бы и писала одни и те же страницы.
+**Why this priority**: The owner runs several sessions at the same time. Without a shared sync each of them would decrypt and write the same pages.
 
-**Independent Test**: Запустить три `watch` (два с разными `--chat`) и `events` раз в 10 с; отправить 20 сообщений; сравнить события каждого наблюдателя с ожидаемыми и подсчитать сверки кэша.
+**Independent Test**: Start three `watch` (two with different `--chat`) and `events` every 10 s; send 20 messages; compare the events of each watcher with the expected ones and count the cache syncs.
 
 **Acceptance Scenarios**:
 
-1. **Given** три `watch` одного аккаунта, **When** приходит одно сообщение, **Then** кэш сверяется один раз, и каждый `watch` выводит событие ровно один раз.
-2. **Given** два `watch`, **When** один из них завершают во время сверки, **Then** другой продолжает работу без ошибок, а следующая сверка доводит кэш до живой базы.
-3. **Given** работающий `watch`, **When** другой процесс выполняет `messages` или `events`, **Then** он получает согласованный результат и не ждёт дольше одной сверки.
+1. **Given** three `watch` of one account, **When** one message arrives, **Then** the cache is synced once, and each `watch` prints the event exactly once.
+2. **Given** two `watch`, **When** one of them is stopped during a sync, **Then** the other goes on without errors, and the next sync brings the cache up to the live database.
+3. **Given** `watch` is running, **When** another process runs `messages` or `events`, **Then** it gets a consistent result and waits no longer than one sync.
 
 ---
 
-### User Story 3 - Пачка сообщений (Priority: P2)
+### User Story 3 - A burst of messages (Priority: P2)
 
-Viber после долгого отключения от сети получает сотни сообщений за несколько секунд или минут и пишет в базу непрерывно. `watch` выдаёт все события по порядку, без пропусков и повторов, и не сверяет кэш на каждую запись Viber.
+After a long time offline, Viber gets hundreds of messages within a few seconds or minutes and writes to the database without a break. `watch` prints all events in order, without gaps or repeats, and does not sync the cache on every Viber write.
 
-**Why this priority**: Такая пачка бывает при каждом включении машины после выходных; на ней видны и задержка, и износ диска, и нагрузка.
+**Why this priority**: Such a burst happens each time the machine is turned on after a weekend. It shows the latency, the disk wear and the load.
 
-**Independent Test**: Подменить живую базу синтетическим источником, который дописывает 1000 сообщений за 60 с; проверить, что `watch` вывел все 1000 по порядку и число сверок не превысило 60 / интервал + 1.
+**Independent Test**: Replace the live database with a synthetic source that appends 1000 messages in 60 s; check that `watch` printed all 1000 in order and the number of syncs did not exceed 60 / interval + 1.
 
 **Acceptance Scenarios**:
 
-1. **Given** работающий `watch`, **When** Viber пишет непрерывно, **Then** кэш сверяется не чаще раза в интервал, а события выходят не реже раза в интервал плюс 3 с.
-2. **Given** пачка закончилась, **When** проходит интервал, **Then** выведены все события пачки по порядку курсора, без повторов.
-3. **Given** `watch --interval 10`, **When** Viber пишет непрерывно, **Then** кэш сверяется не чаще раза в 10 с.
+1. **Given** `watch` is running, **When** Viber writes without a break, **Then** the cache is synced no more often than once per interval, and events come out no less often than once per interval plus 3 s.
+2. **Given** the burst is over, **When** an interval passes, **Then** all events of the burst have been printed in cursor order, without repeats.
+3. **Given** `watch --interval 10`, **When** Viber writes without a break, **Then** the cache is synced no more often than once in 10 s.
 
 ---
 
-### User Story 4 - Удаления по курсору (Priority: P3)
+### User Story 4 - Deletions by cursor (Priority: P3)
 
-Агент, который заглядывает в историю время от времени через `events --after`, узнаёт и об удалённых сообщениях, а не только о новых, правках и реакциях.
+An agent that looks into the history from time to time with `events --after` learns about deleted messages too, not only about new messages, edits and reactions.
 
-**Why this priority**: Сейчас удаления видит только работающий `watch`; агенту, который не держит процесс, они нужны реже, чем новые сообщения.
+**Why this priority**: Now only a running `watch` sees deletions. An agent that does not keep a process running needs them less often than new messages.
 
-**Independent Test**: Взять курсор `events`, удалить сообщение у себя и другое - для всех, вызвать `events --after` с курсором.
+**Independent Test**: Take an `events` cursor, delete one message for me and another one for everyone, call `events --after` with the cursor.
 
 **Acceptance Scenarios**:
 
-1. **Given** курсор прошлого `events`, **When** после него удалили сообщение для всех, **Then** `events --after` выводит событие `deleted` с `deleted_for` = `everyone`.
-2. **Given** курсор прошлого `events`, **When** после него удалили сообщение у себя, **Then** `events --after` выводит событие `deleted` с `deleted_for` = `me`.
-3. **Given** событие `deleted`, **When** агент его читает, **Then** в нём только время, чат, `token` и `deleted_for`, без текста удалённого сообщения.
+1. **Given** the cursor of a past `events`, **When** a message was deleted for everyone after it, **Then** `events --after` prints a `deleted` event with `deleted_for` = `everyone`.
+2. **Given** the cursor of a past `events`, **When** a message was deleted for me after it, **Then** `events --after` prints a `deleted` event with `deleted_for` = `me`.
+3. **Given** a `deleted` event, **When** the agent reads it, **Then** it has only the time, the chat, `token` and `deleted_for`, without the text of the deleted message.
 
 ---
 
 ### Edge Cases
 
-- Viber переносит журнал WAL в базу (checkpoint) без новых данных: событий нет, страницы кэша не переписываются.
-- Viber перезаписывает журнал WAL с начала, не меняя его размер: изменение замечается.
-- Viber перестраивает базу (VACUUM, обновление схемы): меняется много страниц, сверка переписывает их все, события и удаления определяются правильно.
-- Во время пачки 5 попыток согласованного чтения не удались (001): `watch` не выводит событий из несогласованного состояния, пробует снова через интервал и предупреждает в stderr один раз, если отставание больше 30 с.
-- Сообщение пришло и было удалено у себя между двумя сверками: о нём ничего не сообщается; пришло и было удалено для всех: сообщается `message` с типом `deleted`.
-- Владелец очистил чат или удалил его: по событию `deleted` на каждое сообщение; `events --limit` выдаёт их частями.
-- Кэш пересоздан с нуля (`--refresh`, повреждение, переустановка Viber): удаления между последней сверкой и пересозданием узнать нельзя; `watch` и `events` предупреждают об этом один раз.
-- Курсор впереди истории (база восстановлена из старой копии, курсор другого аккаунта): предупреждение в stderr, события с текущего конца истории, новый курсор - текущий конец.
-- Курсор старше хранимых удалений: удаления до начала хранения не выводятся, предупреждение в stderr.
-- `uninstall` во время работы `watch`: `watch` завершается с сообщением и не создаёт кэш заново.
-- Файлы аккаунта временно пропали (Viber пересоздаёт журнал или перезапускается): `watch` ждёт их появления и не завершается.
-- Первая сверка при запуске `watch` создаёт кэш с нуля (большая база): `watch` сообщает в stderr, что создаёт кэш, и начинает выводить события после этого.
-- `watch --chat`: события других чатов не выводятся, но курсор их проходит.
-- Читатель `watch` закрыл свой конец вывода (агент завершился): `watch` завершается.
+- Viber moves the WAL journal into the database (checkpoint) without new data: there are no events, the cache pages are not rewritten.
+- Viber rewrites the WAL journal from the start without changing its size: the change is noticed.
+- Viber rebuilds the database (VACUUM, schema upgrade): many pages change, the sync rewrites all of them, events and deletions are found correctly.
+- During a burst, 5 attempts at a consistent read failed (001): `watch` prints no events from an inconsistent state, tries again after the interval and warns in stderr once if the lag is more than 30 s.
+- A message arrived and was deleted for me between two syncs: nothing is reported about it; it arrived and was deleted for everyone: a `message` with the type `deleted` is reported.
+- The owner cleared a chat or deleted it: one `deleted` event per message; `events --limit` gives them in parts.
+- The cache was created anew (`--refresh`, damage, Viber reinstall): deletions between the last sync and the rebuild cannot be found; `watch` and `events` warn about this once.
+- The cursor is ahead of the history (the database was restored from an old copy, the cursor of another account): a warning in stderr, events from the current end of the history, the new cursor is the current end.
+- The cursor is older than the kept deletions: deletions before the start of keeping are not printed, a warning in stderr.
+- `uninstall` while `watch` is running: `watch` stops with a message and does not create the cache again.
+- The account files disappeared for a while (Viber recreates the journal or restarts): `watch` waits for them to appear and does not stop.
+- The first sync at the start of `watch` creates the cache from scratch (a large database): `watch` says in stderr that it creates the cache, and starts printing events after that.
+- `watch --chat`: events of other chats are not printed, but the cursor passes them.
+- The reader of `watch` closed its end of the output (the agent stopped): `watch` stops.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: `watch` и `events` MUST брать данные только из кэша аккаунта (001); `watch` MUST NOT держать собственную копию базы или её образ в памяти, и занимаемая им память MUST NOT зависеть от размера базы и расти со временем.
-- **FR-002**: `watch` MUST замечать изменение файлов базы или журнала WAL не позже чем через интервал, сверять кэш с живой базой (001, FR-013) и затем выводить события после своего курсора.
-- **FR-003**: Интервал MUST задаваться параметром `--interval` (от 0,2 до 60 с, по умолчанию 2 с).
-- **FR-004**: Пока Viber пишет непрерывно, кэш MUST сверяться не чаще раза в интервал, а каждое событие MUST выводиться не позже интервала плюс 3 с после записи его Viber.
-- **FR-005**: `watch` MUST NOT выводить события из несогласованного состояния; если согласованное чтение не удалось, `watch` MUST повторять его через интервал и предупреждать в stderr один раз за период отставания дольше 30 с.
-- **FR-006**: Сверка MUST записывать на диск только изменившиеся страницы и не больше 64 КБ служебных данных; служебные данные кэша (в том числе время последней сверки) MUST записываться, только если сверка изменила страницы кэша или журнал удалений. Без изменения живых файлов, а также если живые файлы изменились без изменения страниц (например, checkpoint Viber), viberdb MUST NOT писать на диск ничего, в том числе не обновлять время изменения файлов кэша.
-- **FR-007**: Если несколько процессов viberdb (`watch`, `events`, другие команды, сервер MCP) заметили одно и то же изменение, кэш MUST сверяться один раз; остальные MUST дождаться конца этой сверки и читать её результат.
-- **FR-008**: Читатель кэша во время сверки другим процессом MUST видеть согласованное состояние: до сверки или после неё; процесс, завершённый посреди сверки, MUST NOT мешать другим процессам и следующей сверке.
-- **FR-009**: Между сверками `watch` MUST NOT мешать другим процессам сверять и читать кэш.
-- **FR-010**: В ожидании `watch` MUST только проверять состояние файлов не чаще раза в интервал и тратить в среднем меньше 0,1% одного ядра.
-- **FR-011**: Каждый наблюдатель MUST получать каждое событие ровно один раз, по порядку курсора, без пропусков между сверками.
-- **FR-012**: События MUST быть таких видов и с такими полями: `message`, `edited` (с `edit_of`, 005 FR-021), `reaction` (с `--reactions`), `deleted` (`deleted_for`: `everyone` или `me`; время, чат, `token`, без текста). Изменение записи звонка после её появления (исход, длительность; 009) MUST сообщаться событием `edited` с `edit_of` = `token` звонка.
-- **FR-013**: viberdb MUST замечать удаление любого сообщения отслеживаемых чатов, независимо от его давности, при каждой сверке кэша, кем бы она ни была выполнена.
-- **FR-014**: `events --after` MUST выводить удаления, замеченные после курсора. Для этого кэш хранит журнал удалений: время, когда удаление замечено, чат, `token` удалённого сообщения, `deleted_for` (`everyone` или `me`) и позицию записи в журнале (третья часть курсора, FR-015), без текста.
-- **FR-015**: Курсор MUST записываться текстом `EVENT.REACTION.DELETION`: три неотрицательных целых через точку - последний `EventID`, последний `ReactionID` (0, если у схемы нет таблицы реакций) и позиция в журнале удалений. Курсор другого вида MUST давать код 1 с объяснением.
-- **FR-016**: Неверный по форме курсор MUST давать код выхода 1 с сообщением; курсор впереди истории MUST давать предупреждение и события с текущего конца истории.
-- **FR-017**: `watch` MUST завершаться по Ctrl+C, при закрытии stdout и после `uninstall` и MUST NOT оставлять процессов; `watch` и `events` MUST NOT запускать фоновых процессов.
-- **FR-018**: Если кэш пересоздан с нуля, `watch` и `events` MUST один раз предупредить, что удаления за время до пересоздания могли быть пропущены.
-- **FR-019**: `watch` MUST принимать `--since`, `--chat`, `--reactions`, а `events` - `--chat`, `--reactions`, `--limit`; их смысл описан в документации команд.
-- **FR-020**: Документация (`docs/en`, `docs/ru`, `llms.txt`) MUST описывать задержку, интервал, совместную работу наблюдателей, удаления в `events`, вид курсора и `events --wait`.
-- **FR-021**: `events --wait SECONDS` (от 0 до 120, по умолчанию 0) MUST, если после курсора ничего нет, ждать нового события до `SECONDS` секунд и выводить его сразу, как только оно сверено в кэше; ожидание подчиняется тем же требованиям, что `watch` (интервал, FR-010); если за срок ничего не пришло, выводится только курсор. С `--plain` `events --wait` MUST возвращаться сразу, не дожидаясь (копия не меняется): выводятся события после курсора, если они есть, иначе только курсор. Этот параметр использует инструмент MCP `events` (011, FR-014); постраничного вывода у команды нет - он только у инструментов MCP (011, FR-004).
-- **FR-022**: Журнал удалений MUST хранить не больше 100 000 записей и не старше 30 дней; при превышении MUST удаляться самые старые записи. `events` с курсором, позиция удалений которого старше самой старой хранимой записи, MUST выводить хранимые удаления и предупреждать в stderr, что более ранние удаления пропущены.
-- **FR-023**: viberdb MUST NOT хранить курсоры наблюдателей: курсор `events` передаёт вызывающий (агент или сервер MCP по вызову агента, 011 FR-016), `watch` держит свой курсор в памяти.
-- **FR-024**: `watch` и `events` с `--backup` и `--plain` MUST следовать исключениям 002 FR-004: с `--backup` оба завершаются с кодом 1 и объяснением; с `--plain` `watch` завершается с кодом 1, `events --after` работает по копии без удалений, а `events --wait` возвращается сразу (FR-021).
-- **FR-025**: Пропажа сообщения сообщества, которое старше самого старого события, оставшегося в этом сообществе (не считая закреплённых), MUST NOT давать события `deleted` и записи в журнале удалений: это чистка Viber (002, FR-033).
+- **FR-001**: `watch` and `events` MUST take data only from the account cache (001); `watch` MUST NOT keep its own copy of the database or its image in memory, and its memory MUST NOT depend on the size of the database and grow over time.
+- **FR-002**: `watch` MUST notice a change of the database files or the WAL journal no later than after the interval, sync the cache with the live database (001, FR-013) and then print the events after its cursor.
+- **FR-003**: The interval MUST be set with the `--interval` parameter (from 0.2 to 60 s, 2 s by default).
+- **FR-004**: While Viber writes without a break, the cache MUST be synced no more often than once per interval, and each event MUST be printed no later than the interval plus 3 s after Viber writes it.
+- **FR-005**: `watch` MUST NOT print events from an inconsistent state; if a consistent read failed, `watch` MUST repeat it after the interval and warn in stderr once per lag period longer than 30 s.
+- **FR-006**: A sync MUST write to disk only the changed pages and no more than 64 KB of service data; the service data of the cache (including the time of the last sync) MUST be written only if the sync changed the cache pages or the deletion journal. Without a change of the live files, and also if the live files changed without a change of pages (for example, a Viber checkpoint), viberdb MUST NOT write anything to disk, including not updating the modification time of the cache files.
+- **FR-007**: If several viberdb processes (`watch`, `events`, other commands, the MCP server) noticed the same change, the cache MUST be synced once; the others MUST wait for the end of this sync and read its result.
+- **FR-008**: A cache reader during a sync by another process MUST see a consistent state: before the sync or after it; a process stopped in the middle of a sync MUST NOT interfere with other processes and with the next sync.
+- **FR-009**: Between syncs `watch` MUST NOT interfere with other processes that sync and read the cache.
+- **FR-010**: While waiting, `watch` MUST only check the state of the files no more often than once per interval and use on average less than 0.1% of one core.
+- **FR-011**: Each watcher MUST get each event exactly once, in cursor order, without gaps between syncs.
+- **FR-012**: Events MUST be of these kinds and with these fields: `message`, `edited` (with `edit_of`, 005 FR-021), `reaction` (with `--reactions`), `deleted` (`deleted_for`: `everyone` or `me`; time, chat, `token`, no text). A change of a call record after it appears (outcome, duration; 009) MUST be reported with an `edited` event with `edit_of` = the call `token`.
+- **FR-013**: viberdb MUST notice the deletion of any message of the watched chats, no matter how old it is, at every cache sync, whoever runs it.
+- **FR-014**: `events --after` MUST print the deletions noticed after the cursor. For this the cache keeps a deletion journal: the time when the deletion was noticed, the chat, the `token` of the deleted message, `deleted_for` (`everyone` or `me`) and the position of the record in the journal (the third part of the cursor, FR-015), without text.
+- **FR-015**: The cursor MUST be written as the text `EVENT.REACTION.DELETION`: three non-negative integers separated by dots - the last `EventID`, the last `ReactionID` (0 if the schema has no reactions table) and the position in the deletion journal. A cursor of another form MUST give exit code 1 with an explanation.
+- **FR-016**: A cursor of a wrong form MUST give exit code 1 with a message; a cursor ahead of the history MUST give a warning and events from the current end of the history.
+- **FR-017**: `watch` MUST stop on Ctrl+C, when stdout is closed and after `uninstall`, and MUST NOT leave processes behind; `watch` and `events` MUST NOT start background processes.
+- **FR-018**: If the cache was created anew, `watch` and `events` MUST warn once that deletions from the time before the rebuild could be missed.
+- **FR-019**: `watch` MUST accept `--since`, `--chat`, `--reactions`, and `events` - `--chat`, `--reactions`, `--limit`; their meaning is described in the command documentation.
+- **FR-020**: The documentation (`docs/en`, `docs/ru`, `llms.txt`) MUST describe the latency, the interval, how watchers work together, deletions in `events`, the cursor form and `events --wait`.
+- **FR-021**: `events --wait SECONDS` (from 0 to 120, 0 by default) MUST, if there is nothing after the cursor, wait for a new event up to `SECONDS` seconds and print it as soon as it is synced into the cache; the waiting follows the same requirements as `watch` (interval, FR-010); if nothing arrived in time, only the cursor is printed. With `--plain`, `events --wait` MUST return at once, without waiting (the copy does not change): the events after the cursor are printed if there are any, otherwise only the cursor. The MCP tool `events` uses this parameter (011, FR-014); the command has no paged output - it exists only in the MCP tools (011, FR-004).
+- **FR-022**: The deletion journal MUST keep no more than 100 000 records and none older than 30 days; when this is exceeded, the oldest records MUST be removed. `events` with a cursor whose deletion position is older than the oldest kept record MUST print the kept deletions and warn in stderr that earlier deletions are missed.
+- **FR-023**: viberdb MUST NOT keep the cursors of watchers: the caller passes the `events` cursor (the agent, or the MCP server on a call from the agent, 011 FR-016), `watch` keeps its cursor in memory.
+- **FR-024**: `watch` and `events` with `--backup` and `--plain` MUST follow the exceptions of 002 FR-004: with `--backup` both stop with exit code 1 and an explanation; with `--plain` `watch` stops with exit code 1, `events --after` works on the copy without deletions, and `events --wait` returns at once (FR-021).
+- **FR-025**: The disappearance of a community message that is older than the oldest event left in this community (not counting pinned ones) MUST NOT give a `deleted` event or a record in the deletion journal: this is a Viber cleanup (002, FR-033).
 
 ### Key Entities
 
-- **Наблюдатель**: процесс `watch`, вызов `events` или сервер MCP, который выводит события после своего курсора; курсор у каждого свой, кэш общий.
-- **Курсор**: позиция в истории аккаунта, текст `EVENT.REACTION.DELETION`: последний `EventID`, последний `ReactionID` и позиция в журнале удалений; хранит его вызывающий, а не viberdb.
-- **Событие**: запись сообщения с полями `event` и `cursor` впереди; виды `message`, `edited`, `reaction`, `deleted`.
-- **Сверка**: приведение кэша к согласованному состоянию живой базы (001); одна на изменение, общая для всех наблюдателей.
-- **Журнал удалений**: замеченные при сверках удаления аккаунта (время, чат, `token`, кому удалено, позиция), без текста; хранится в кэше.
-- **Интервал**: наименьший промежуток между двумя проверками файлов и между двумя сверками одного наблюдателя.
+- **Watcher**: a `watch` process, an `events` call or the MCP server that prints the events after its cursor; each has its own cursor, the cache is shared.
+- **Cursor**: a position in the account history, the text `EVENT.REACTION.DELETION`: the last `EventID`, the last `ReactionID` and the position in the deletion journal; the caller keeps it, not viberdb.
+- **Event**: a message record with the fields `event` and `cursor` in front; kinds `message`, `edited`, `reaction`, `deleted`.
+- **Sync**: bringing the cache to a consistent state of the live database (001); one per change, shared by all watchers.
+- **Deletion journal**: the account deletions noticed during syncs (time, chat, `token`, for whom deleted, position), without text; kept in the cache.
+- **Interval**: the smallest gap between two file checks and between two syncs of one watcher.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
-- **SC-001**: При интервале по умолчанию 95% событий выводятся не позже 5 с после записи их Viber, все - не позже 10 с, в том числе во время пачки.
-- **SC-002**: Объём, записанный viberdb на диск за сверку, не больше суммарного размера изменившихся страниц плюс 64 КБ; за час переписки (не меньше 100 сообщений) при пяти наблюдателях запись на диск та же, что при одном.
-- **SC-003**: За час без изменений живых файлов `watch` записывает на диск 0 байт и тратит в среднем меньше 0,1% одного ядра.
-- **SC-004**: Пять наблюдателей одного аккаунта: на каждое изменение базы кэш сверяется ровно один раз, а каждый наблюдатель выводит каждое событие ровно один раз.
-- **SC-005**: Память `watch` на базе 100 МБ не больше 50 МБ и не растёт за 24 часа работы.
-- **SC-006**: Пачка из 1000 сообщений за 60 с: выведены все 1000 событий по порядку, без повторов; сверок не больше 60 / интервал + 1.
-- **SC-007**: Удаления для всех и у себя выводятся `watch` за 5 с и `events --after` при первом вызове после удаления.
-- **SC-008**: В 100 опытах с завершением наблюдателя посреди сверки кэш остаётся согласованным, а остальные наблюдатели продолжают работу без ошибок.
+- **SC-001**: With the default interval, 95% of events are printed no later than 5 s after Viber writes them, all of them no later than 10 s, including during a burst.
+- **SC-002**: The amount viberdb writes to disk per sync is no more than the total size of the changed pages plus 64 KB; for an hour of chatting (at least 100 messages) with five watchers the disk writes are the same as with one.
+- **SC-003**: For an hour without changes of the live files, `watch` writes 0 bytes to disk and uses on average less than 0.1% of one core.
+- **SC-004**: Five watchers of one account: for each database change the cache is synced exactly once, and each watcher prints each event exactly once.
+- **SC-005**: The memory of `watch` on a 100 MB database is no more than 50 MB and does not grow over 24 hours of work.
+- **SC-006**: A burst of 1000 messages in 60 s: all 1000 events are printed in order, without repeats; no more than 60 / interval + 1 syncs.
+- **SC-007**: Deletions for everyone and for me are printed by `watch` within 5 s and by `events --after` on the first call after the deletion.
+- **SC-008**: In 100 trials where a watcher is stopped in the middle of a sync, the cache stays consistent, and the other watchers go on without errors.
 
 ## Assumptions
 
-- Функция опирается на 001: кэш аккаунта, сверка по страницам, 5 попыток согласованного чтения; `watch` не делает новой расшифрованной копии на каждое изменение и не держит в памяти последние сообщения для сравнения (FR-001).
-- Способ замечать изменение файлов (опрос состояния или уведомления системы) выбирается в плане; требования к нему - FR-002, FR-010, SC-003.
-- Успокоение при пачке встроено в интервал, отдельного параметра нет (принцип X).
-- Журнал удалений хранит записи 30 дней и не больше 100 000 записей (FR-022); не содержит текста; удаляется `uninstall` вместе с кэшем; пишется только при замеченном удалении.
-- Текст удалённого сообщения после сверки исчезает и из кэша: viberdb не хранит удалённое.
-- Курсор не привязан к аккаунту: агент передаёт его с тем же `--account`.
-- С `--plain` `watch` завершается с кодом 1 и объяснением, что расшифрованная копия не меняется и её читает `events --after`; `events --after` работает по копии без удалений.
-- Сервер MCP (011) получает события тем же способом (`events --wait`) и подчиняется тем же требованиям к сверке; курсор он не хранит, его передаёт агент.
-- Viber 29.x при каждом запуске чистит сообщества (найдено в бинарнике 29.7 и видно на данных лаптопа 2026-12-23): в каждом сообществе остаются только последние 100 событий (кроме закреплений и ещё не отправленных), более старые удаляются, затем удаляются контакты не из адресной книги, у которых не осталось событий. Такие пропажи удалением не считаются (FR-025, 002 FR-033).
-- Из реализации 001 (2026-12-23): сверка пишет страницы кэша через свой дескриптор файла, а закрытие любого дескриптора файла снимает все блокировки POSIX процесса на этот файл. Поэтому процесс не сверяет кэш, пока у него открыто соединение SQLite с кэшем: сначала сверка, потом соединение; `watch` и сервер MCP закрывают соединение перед следующей сверкой и открывают кэш заново после неё (после пересборки это другой файл).
+- The feature relies on 001: the account cache, page-by-page sync, 5 attempts at a consistent read; `watch` does not make a new decrypted copy on each change and does not keep the last messages in memory for comparison (FR-001).
+- The way to notice file changes (polling the state or system notifications) is chosen in the plan; its requirements are FR-002, FR-010, SC-003.
+- The debounce for a burst is built into the interval, there is no separate parameter (principle X).
+- The deletion journal keeps records for 30 days and no more than 100 000 records (FR-022); it has no text; `uninstall` removes it together with the cache; it is written only when a deletion is noticed.
+- The text of a deleted message disappears from the cache too after the sync: viberdb does not keep what was deleted.
+- The cursor is not tied to an account: the agent passes it with the same `--account`.
+- With `--plain`, `watch` stops with exit code 1 and an explanation that the decrypted copy does not change and `events --after` reads it; `events --after` works on the copy without deletions.
+- The MCP server (011) gets events the same way (`events --wait`) and follows the same sync requirements; it does not keep the cursor, the agent passes it.
+- Viber 29.x cleans up communities at each start (found in the 29.7 binary and seen on the laptop data 2026-12-23): in each community only the last 100 events stay (except pins and messages not yet sent), older ones are deleted, then contacts not from the address book that have no events left are deleted. Such disappearances are not counted as deletions (FR-025, 002 FR-033).
+- From the implementation of 001 (2026-12-23): the sync writes the cache pages through its own file descriptor, and closing any file descriptor releases all POSIX locks of the process on this file. So a process does not sync the cache while it has an open SQLite connection to the cache: first the sync, then the connection; `watch` and the MCP server close the connection before the next sync and open the cache again after it (after a rebuild it is another file).

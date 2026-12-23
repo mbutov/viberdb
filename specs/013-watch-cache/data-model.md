@@ -1,57 +1,57 @@
-# Data Model: Слежение поверх кэша
+# Data Model: Watching over the cache
 
-## Кэш аккаунта (Cache, из 001)
+## Account cache (Cache, from 001)
 
-- Без изменений формата: `<cache>/<телефон>.db`, `.db.json`, `.lock`.
-- Отчёт сверки (`SyncReport`, поле `sync_report` в `info`) получает `deleted` - сколько удалений
-  записала в журнал эта сверка.
-- Метаданные и страницы пишутся только при изменении страниц (001); журнал - только при замеченном
-  удалении или пересборке.
+- No format changes: `<cache>/<phone>.db`, `.db.json`, `.lock`.
+- The sync report (`SyncReport`, the `sync_report` field in `info`) gets `deleted` - how many
+  deletions this sync wrote to the journal.
+- The metadata and the pages are written only when pages change (001); the journal - only when a
+  deletion is noticed or on a rebuild.
 
-## Журнал удалений (Deletion journal)
+## Deletion journal (Deletion journal)
 
-- Файл: `<cache>/<телефон>.deleted.db` (0600), SQLite с обычным журналом отката; создаётся первой
-  записью, удаляется `uninstall` вместе с каталогом кэша.
-- Таблица `deleted`:
+- File: `<cache>/<phone>.deleted.db` (0600), SQLite with a normal rollback journal; created by the
+  first record, removed by `uninstall` together with the cache directory.
+- Table `deleted`:
 
-| Столбец | Тип | Смысл |
+| Column | Type | Meaning |
 | --- | --- | --- |
-| `pos` | INTEGER PRIMARY KEY AUTOINCREMENT | позиция, третья часть курсора; не повторяется |
-| `noticed` | INTEGER | когда сверка заметила удаление, мс с эпохи |
-| `kind` | TEXT | `everyone`, `me`, `call` (запись звонка изменилась) или `gap` (разрыв: удаления до него могли быть пропущены) |
-| `chat_id` | INTEGER | чат (у `gap` - NULL) |
-| `token` | INTEGER | `token` удалённого сообщения |
-| `event_id` | INTEGER | `EventID` сообщения (чтобы не сообщать о том, чего наблюдатель не видел; у `call` - чтобы взять запись звонка из кэша) |
+| `pos` | INTEGER PRIMARY KEY AUTOINCREMENT | position, the third part of the cursor; does not repeat |
+| `noticed` | INTEGER | when the sync noticed the deletion, ms since the epoch |
+| `kind` | TEXT | `everyone`, `me`, `call` (the call record changed) or `gap` (gap: deletions before it could be missed) |
+| `chat_id` | INTEGER | chat (NULL for `gap`) |
+| `token` | INTEGER | `token` of the deleted message |
+| `event_id` | INTEGER | `EventID` of the message (so as not to report what the watcher did not see; for `call` - to take the call record from the cache) |
 
-- Текста нет. Пределы (FR-022): при каждой записи удаляются записи старше 30 дней и все, кроме
-  последних 100 000 по `pos`. Последняя выданная позиция - `sqlite_sequence` (не уменьшается после
-  удаления старых записей).
-- Состояния:
+- There is no text. Limits (FR-022): at each write, records older than 30 days and all but the last
+  100 000 by `pos` are removed. The last given position is `sqlite_sequence` (it does not go down
+  after old records are removed).
+- States:
 
 ```text
-нет файла -> первая сборка кэша -> запись gap (pos 1)
-сверка заметила удаления или изменённые звонки -> записи everyone/me/call (+ обрезка по пределам)
-пересборка: старый кэш пригоден -> сравнение, записи everyone/me
-пересборка: старого кэша нет / прервана сверка / ошибка сравнения -> запись gap
-uninstall -> файла нет
+no file -> first cache build -> gap record (pos 1)
+the sync noticed deletions or changed calls -> everyone/me/call records (+ cutting to the limits)
+rebuild: old cache usable -> comparison, everyone/me records
+rebuild: no old cache / interrupted sync / comparison error -> gap record
+uninstall -> no file
 ```
 
-## Курсор (Cursor)
+## Cursor (Cursor)
 
-- `EVENT.REACTION.DELETION`: последний `EventID`, последний `ReactionID` (0 без таблицы
-  `Reactions`), последняя позиция журнала удалений.
-- Текущий конец: `max(EventID)`, `max(ReactionID)`, `sqlite_sequence` журнала (0 без журнала).
-- Хранит вызывающий; `watch` - в памяти.
+- `EVENT.REACTION.DELETION`: the last `EventID`, the last `ReactionID` (0 without the `Reactions`
+  table), the last position of the deletion journal.
+- Current end: `max(EventID)`, `max(ReactionID)`, `sqlite_sequence` of the journal (0 without a journal).
+- The caller keeps it; `watch` - in memory.
 
-## Событие (Event record)
+## Event (Event record)
 
-- Запись сообщения с `event` и `cursor` впереди: `message`, `edited` (`edit_of`), `reaction`.
-- `deleted`: `event`, `cursor`, `time`, `ts` (когда замечено), `chat_id`, `chat`, `type` =
+- A message record with `event` and `cursor` in front: `message`, `edited` (`edit_of`), `reaction`.
+- `deleted`: `event`, `cursor`, `time`, `ts` (when noticed), `chat_id`, `chat`, `type` =
   `deleted`, `token`, `deleted_for` (`everyone`, `me`).
-- Строка курсора `events`: `{"event": "cursor", "cursor": "E.R.D"}` (в TSV - в stderr).
+- The `events` cursor line: `{"event": "cursor", "cursor": "E.R.D"}` (in TSV - in stderr).
 
-## Кандидаты сверки (внутреннее, не хранится)
+## Sync candidates (internal, not stored)
 
-- Номера строк листовых страниц таблиц со старых версий изменившихся, отрезанных и освобождённых
-  страниц; строки сообщений "до" по ним (`EventID`, код, чат, `token`, время, признак правки);
-  живут только во время одной сверки.
+- Row numbers of table leaf pages from the old versions of changed, cut off and freed pages; the
+  "before" message rows by them (`EventID`, code, chat, `token`, time, edit flag); they live only
+  during one sync.
