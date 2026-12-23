@@ -748,7 +748,8 @@ fn watch_stops_when_the_cache_is_removed() {
     assert!(!v.cache().join("viberdb").exists(), "not built again");
 }
 
-#[cfg(unix)]
+/// Linux reports a closed pipe to poll(2) with POLLERR; other systems are not checked in CI.
+#[cfg(target_os = "linux")]
 #[test]
 fn watch_stops_when_its_reader_goes() {
     let v = Viber::new(true);
