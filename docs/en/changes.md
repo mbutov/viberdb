@@ -92,7 +92,7 @@ Other changes:
 * `viberdb mcp` is an MCP server on stdin and stdout for agents (spec 011): the reading commands are
   its tools with the same parameters and records (64-bit ids as strings), pages with `next`, `events`
   with `wait` and cancellation, the rules of the history at connection and a notice in every result;
-  both the revision 2026-07-28 and the earlier ones with `initialize`. `docs --section TITLE` gives
+  only the revision 2026-07-28 (`server/discover`, no `initialize`). `docs --section TITLE` gives
   one section of the documentation.
 
 ## 0.6.0 (2026-12-22)

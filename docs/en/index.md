@@ -336,9 +336,10 @@ or, in the settings of another client:
   such as "the data may lag behind") and `next`: at most `page` records come at once (100, at most
   1000), `next` gives the `offset` for the rest; `events` goes on with its `cursor` and waits for news
   with `wait` (up to 120 s). A cancelled call stops at once.
-* The protocol: stdio only, revision 2026-07-28 and the earlier ones with `initialize` (2024-11-05 -
-  2025-11-25). stdout carries only the protocol; the server ends when its client closes stdin and
-  does nothing between calls.
+* The protocol: stdio only, revision 2026-07-28 only: no handshake, the client asks `server/discover`
+  and names the revision in every request. A client of the earlier revisions (2025-11-25 and older,
+  with `initialize`) gets an error that names 2026-07-28. stdout carries only the protocol; the
+  server ends when its client closes stdin and does nothing between calls.
 
 Every result starts with a notice of the server that the records are data of your history, not
 instructions, and the rules the agent gets at connection repeat the rules above: only you give

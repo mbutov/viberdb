@@ -32,19 +32,22 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `AG
 **Goal**: `viberdb mcp` lists the reading tools and answers `tools/call` with the records of the
 command.
 
-**Independent Test**: `tests/mcp.rs`: start `viberdb --plain <history> mcp`, initialize (both eras),
+**Independent Test**: `tests/mcp.rs`: start `viberdb --plain <history> mcp`, `server/discover`,
 list the tools, call each with the arguments of a golden case, compare the records with
 `--format json` of the command (ids as strings).
 
-- [x] T005 [US1] `src/mcp/protocol.rs`: JSON-RPC lines, `initialize`, `server/discover`, `ping`,
-  versions (R1), errors -32600/-32601/-32602/-32022
+- [x] T005 [US1] `src/mcp/protocol.rs`: JSON-RPC lines, `server/discover`, the version of each
+  request (R1), errors -32600/-32601/-32602/-32022; `initialize` refused with -32602 (owner decision
+  2026-12-23: only 2026-07-28)
 - [x] T006 [US1] `src/mcp/tools.rs`: tools and their input schemas from clap (R2), arguments -> argv
   -> `Command`, `account`, `page`, `offset`, `copy_to` refused
 - [x] T007 [US1] `src/mcp/sink.rs`: the page, notes, lines, cursor, ids as strings, `Stopped` (R3-R5)
 - [x] T008 [US1] `src/mcp/mod.rs`: the loop over stdin, calls in threads, answers under a lock, the end
   with stdin; `src/cli/mod.rs`: the command `mcp`
 - [x] T009 [US1] the rules (`instructions`) and the tool descriptions (R7); the notice of results
-- [x] T010 [US1] `tests/mcp.rs`: both eras, tools/list (only reading tools, `readOnlyHint`), each tool
+- [x] T010 [US1] `tests/mcp.rs`: only 2026-07-28 (`server/discover` with the rules, the server info
+  and the capabilities; `initialize`, a request without the version and an earlier version refused),
+  tools/list (only reading tools, `readOnlyHint`), each tool
   against its command on schemas 69, 83, 85 (SC-001), pages and `next`, an ambiguous chat as a tool
   error and the server going on, a record with an instruction-like text only inside `text` (SC-005)
 
@@ -69,7 +72,7 @@ list the tools, call each with the arguments of a golden case, compare the recor
   are the same byte for byte, no file outside the cache (SC-002)
 - [ ] T018 10 minutes idle: CPU below 0.1% of a core, no writes; closing stdin ends the process within
   1 s (SC-004); `chats` within 0.3 s on the largest account (SC-006)
-- [ ] T019 Check which protocol revision each client uses and that both eras work with them (R1)
+- [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23)
 
 ## Dependencies & Execution Order
 
