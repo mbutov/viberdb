@@ -201,8 +201,9 @@ enum ChatKey {
 
 /// Contacts and chats of one side (main: the profile, old: the previous history).
 struct Side {
-    /// ContactID -> identity: MID, else the digits of Number
-    contacts: BTreeMap<i64, Option<String>>,
+    /// ContactID -> the keys that name a person (Viber keeps each unique): MID, EncryptedMID, the digits
+    /// of Number, in this order; empty for a contact without any
+    contacts: BTreeMap<i64, Vec<String>>,
     by_identity: HashMap<String, i64>,
     chats: BTreeMap<i64, ChatKey>,
     members: HashMap<i64, BTreeSet<i64>>,
@@ -230,29 +231,29 @@ fn load_side(con: &Connection, schema: &str, phone: &str) -> Result<Side> {
     let mut self_id = 1;
     {
         let sql = format!(
-            "select ContactID, {}, {} from {schema}.Contact",
+            "select ContactID, {}, {}, {} from {schema}.Contact",
             column_or_null(&cols, "MID"),
+            column_or_null(&cols, "EncryptedMID"),
             column_or_null(&cols, "Number")
         );
         let mut st = con.prepare(&sql)?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
             let Some(id) = db::json(r.get_ref(0)?).as_i64() else { continue };
-            let (mid, number) = (db::text(r.get_ref(1)?), digits(&db::text(r.get_ref(2)?)));
-            let identity = if !mid.is_empty() {
-                Some(format!("m:{mid}"))
-            } else if !number.is_empty() {
-                Some(format!("n:{number}"))
-            } else {
-                None
-            };
+            let (mid, encrypted, number) =
+                (db::text(r.get_ref(1)?), db::text(r.get_ref(2)?), digits(&db::text(r.get_ref(3)?)));
+            let keys: Vec<String> = [("m", mid), ("e", encrypted), ("n", number.clone())]
+                .into_iter()
+                .filter(|(_, v)| !v.is_empty())
+                .map(|(k, v)| format!("{k}:{v}"))
+                .collect();
             if !number.is_empty() && number == digits(phone) {
                 self_id = id;
             }
-            if let Some(i) = &identity {
-                side.by_identity.entry(i.clone()).or_insert(id);
+            for k in &keys {
+                side.by_identity.entry(k.clone()).or_insert(id);
             }
-            side.contacts.insert(id, identity);
+            side.contacts.insert(id, keys);
         }
     }
     {
@@ -339,10 +340,11 @@ fn map_sides(old: &Side, new: &Side) -> Mapping {
         kept_chats: BTreeMap::new(),
     };
     let mut contact_ids = Ids::new(new.contacts.keys().copied().collect());
-    for (&id, identity) in &old.contacts {
-        let found = match identity {
-            Some(i) => new.by_identity.get(i).copied(),
-            None => (new.contacts.get(&id) == Some(&None)).then_some(id),
+    for (&id, keys) in &old.contacts {
+        // the same person by any of the keys (each is unique in Viber), else the same id without keys
+        let found = match keys.is_empty() {
+            false => keys.iter().find_map(|k| new.by_identity.get(k).copied()),
+            true => new.contacts.get(&id).is_some_and(Vec::is_empty).then_some(id),
         };
         let to = found.unwrap_or_else(|| {
             let to = contact_ids.take(id);
@@ -389,6 +391,9 @@ fn temp_map<'a>(con: &Connection, name: &str, pairs: impl IntoIterator<Item = (&
     Ok(())
 }
 
+/// Columns of Contact that Viber keeps unique.
+const UNIQUE_CONTACT_KEYS: [&str; 3] = ["MID", "EncryptedMID", "Number"];
+
 /// Copies the rows of `old.<table>` whose `key` is in `temp.<pick>` into `main.<table>` with `key` set to
 /// the new id and the columns of `remap` translated through their temporary maps; only the columns both
 /// tables have.
@@ -402,6 +407,10 @@ fn carry(con: &Connection, table: &str, key: &str, pick: &str, remap: &[(&str, &
         .iter()
         .map(|c| match remap.iter().find(|(col, _)| col == c) {
             _ if c == key => "p.new".to_string(),
+            // a unique key of a contact the profile gives to another one (an empty Number, say) is left out
+            _ if table == "Contact" && UNIQUE_CONTACT_KEYS.contains(&c.as_str()) => format!(
+                "case when o.\"{c}\" in (select \"{c}\" from main.Contact where \"{c}\" is not null) then null else o.\"{c}\" end"
+            ),
             Some((_, map)) => format!("coalesce((select new from temp.{map} where old = o.\"{c}\"), o.\"{c}\")"),
             None => format!("o.\"{c}\""),
         })

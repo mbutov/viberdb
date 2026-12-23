@@ -694,7 +694,8 @@ fn a_schema_newer_than_viberdb_knows_is_kept_aside() {
 /// A copy made with Viber 27.x: the tables with the foreign keys Viber declares (it runs without them),
 /// a photo with its transfer, a like, a call.
 const COPY_69_FK: &str = "
-    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT UNIQUE, MID TEXT UNIQUE,
+                         EncryptedMID TEXT UNIQUE);
     create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
     create table ChatRelation(ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
                               PGRole INTEGER);
@@ -712,8 +713,11 @@ const COPY_69_FK: &str = "
     create table Settings(Title TEXT, Value TEXT);
     insert into Versions values ('69.0.0.0', 1);
     insert into Settings values ('ViberVersion', '27.3.0.2');
-    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me'), (2, 'Alice', '', '+375000000002', 'mid-alice'),
-                               (3, 'Bob', '', '+375000000003', 'mid-bob');
+    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me', null),
+                               (2, 'Alice', '', '+375000000002', 'mid-alice', 'enc-alice'),
+                               (3, 'Bob', '', '+375000000003', 'mid-bob', null),
+                               (4, 'Dave', '', '+375000000005', null, 'enc-dave'),
+                               (6, 'Eve', '', '', 'mid-eve', null);
     insert into ChatInfo values (10, '', null, 0, 255), (20, 'Family', 7001, 4, 255);
     insert into ChatRelation values (10, 1, 1), (10, 2, 1), (20, 1, 2), (20, 2, 1), (20, 3, 1);
     insert into Events values (1, 1765000000000, 0, 0, 10, 2, 1000), (2, 1765000060000, 0, 0, 10, 2, 1001),
@@ -728,9 +732,10 @@ const COPY_69_FK: &str = "
     insert into EventsMetaData values (2, 'x');";
 
 /// The same account after Viber 29.7 (schema 83), numbered anew: Alice 7, Bob 5, Carol 8 joined the family
-/// and Bob left it, the direct chat is 15 and the family 25; "hi" was deleted, a message came.
+/// and Bob left it, Dave (9) now known by his MID too, Eve gone and Fay with the empty number Eve had, the direct chat is 15 and the family 25; "hi" was deleted, a message came.
 const PROFILE_83_ANEW: &str = "
-    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
+    create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT UNIQUE, MID TEXT UNIQUE,
+                         EncryptedMID TEXT UNIQUE);
     create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
     create table ChatRelation(ChatID INTEGER REFERENCES ChatInfo (ChatID), ContactID INTEGER REFERENCES Contact (ContactID),
                               PGRole INTEGER);
@@ -748,8 +753,12 @@ const PROFILE_83_ANEW: &str = "
     create table Settings(Title TEXT, Value TEXT);
     insert into Versions values ('69.0.0.0', 1), ('83.0.0.0', 2);
     insert into Settings values ('ViberVersion', '29.7.0.15');
-    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me'), (5, 'Bob', '', '+375000000003', 'mid-bob'),
-                               (7, 'Alice', '', '+375000000002', 'mid-alice'), (8, 'Carol', '', '+375000000004', 'mid-carol');
+    insert into Contact values (1, 'Me', '', '+375000000001', 'mid-me', null),
+                               (5, 'Bob', '', '+375000000003', 'mid-bob', null),
+                               (7, 'Alice', '', '+375000000002', 'mid-alice', 'enc-alice'),
+                               (8, 'Carol', '', '+375000000004', 'mid-carol', null),
+                               (9, 'Dave', '', null, 'mid-dave', 'enc-dave'),
+                               (10, 'Fay', '', '', 'mid-fay', null);
     insert into ChatInfo values (15, '', null, 0, 255), (25, 'Family', 7001, 4, 255);
     insert into ChatRelation values (15, 1, 1), (15, 7, 1), (25, 1, 2), (25, 7, 1), (25, 8, 1);
     insert into Events values (1, 1765000180000, 0, 25, 5, 1003, 1, 2, 'family news', null, '', ''),
@@ -793,6 +802,14 @@ fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
         .collect();
     assert_eq!((ok.as_str(), broken, kept), ("ok", 0, (1, 1)));
     assert_eq!(members, [(25, 8, "joined".into()), (25, 5, "left".into())]);
+    let people: Vec<(i64, String, Option<String>)> = con
+        .prepare("select ContactID, Name, Number from Contact where Name in ('Dave', 'Eve') order by ContactID")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .map(|x| x.unwrap())
+        .collect();
+    assert_eq!(people, [(6, "Eve".into(), None), (9, "Dave".into(), None)], "Dave by his encrypted MID; Eve kept");
     drop(con);
     let chats: Vec<(i64, String)> = v
         .on_copy(&["--format", "json", "chats", "--all"])
