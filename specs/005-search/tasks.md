@@ -27,17 +27,17 @@ Viber name and by group members, and say what matched.
 
 **Independent Test**: golden cases on the synthetic history; unit tests of phones (SC-001).
 
-- [ ] T002 [P] [US2] `src/history/fold.rs`: `fold` (R1); unit tests: case beyond ASCII, "ё", the
+- [x] T002 [P] [US2] `src/history/fold.rs`: `fold` (R1); unit tests: case beyond ASCII, "ё", the
   isolation marks
-- [ ] T003 [P] [US2] `src/history/phone.rs`: digits, phone-like queries, comparison by the tail (R2);
+- [x] T003 [P] [US2] `src/history/phone.rs`: digits, phone-like queries, comparison by the tail (R2);
   unit test with the numbers of SC-001 (6 countries x 6 forms) and short queries
-- [ ] T004 [US2] `src/history/contacts.rs`: `Contact` with `book_name`, `client_name`, `in_book`;
+- [x] T004 [US2] `src/history/contacts.rs`: `Contact` with `book_name`, `client_name`, `in_book`;
   `grep` with `match` (`name`, `client_name`, `phone`); `src/cmd/contacts.rs` gives `match`
-- [ ] T005 [US2] `src/history/chats.rs`: `others` of a chat; `grep` with `match` (`name`, `phone`,
+- [x] T005 [US2] `src/history/chats.rs`: `others` of a chat; `grep` with `match` (`name`, `phone`,
   `member`); CHAT resolved with `fold` and the phones of R2; `src/cmd/chats.rs`
-- [ ] T006 [US2] `tests/support/history.rs`: a contact with "ё" in the name, a group member found only
+- [x] T006 [US2] `tests/support/history.rs`: a contact with "ё" in the name, a group member found only
   by name; golden cases `chats-grep-*`, `contacts-grep-*` (phone forms, `петр`, member, 2 digits)
-- [ ] T007 [US2] docs: `--grep` in `docs/{en,ru}/index.md`, `llms.txt`, `AGENTS.md`, `changes.md`
+- [x] T007 [US2] docs: `--grep` in `docs/{en,ru}/index.md`, `llms.txt`, `AGENTS.md`, `changes.md`
 
 ## Phase 3: User Story 1 - Messages by author, type and kind of chat (P1); FR-023
 

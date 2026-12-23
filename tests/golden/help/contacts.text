@@ -3,7 +3,7 @@ list contacts
 Usage: viberdb contacts [OPTIONS]
 
 Options:
-      --grep <TEXT>  
+      --grep <TEXT>  the name, the name in Viber or the phone (in any form) contains TEXT
   -h, --help         Print help
 
 where the data is:

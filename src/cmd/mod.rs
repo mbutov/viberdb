@@ -165,28 +165,3 @@ fn chat_ids(data: &Data, chats: &[String]) -> Result<Option<Vec<i64>>> {
     }
     chats.iter().map(|c| data.resolve_chat(c).map(|c| c.id)).collect::<Result<Vec<_>>>().map(Some)
 }
-
-/// `--grep`: a part of the name (any case) or of a phone; a phone typed with spaces, dashes, brackets or
-/// a plus is compared by its digits, so "+375 29 123-45-67" finds 375291234567.
-fn grep_hit<'a>(grep: &str, name: &str, phones: impl IntoIterator<Item = &'a str>) -> bool {
-    if name.to_lowercase().contains(&grep.to_lowercase()) {
-        return true;
-    }
-    let digits = |s: &str| s.chars().filter(char::is_ascii_digit).collect::<String>();
-    let phone_like =
-        grep.chars().any(|c| c.is_ascii_digit()) && grep.chars().all(|c| c.is_ascii_digit() || " +-().".contains(c));
-    let want = digits(grep);
-    phones.into_iter().any(|p| p.contains(grep) || (phone_like && digits(p).contains(&want)))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn grep_finds_phones_by_digits() {
-        let hit = |g: &str| grep_hit(g, "Alice", ["375291234567"]);
-        assert!(hit("+375 29 123-45-67") && hit("(29) 123 45 67") && hit("1234567") && hit("ali"));
-        assert!(!hit("+375 29 765") && !hit("bob"));
-    }
-}

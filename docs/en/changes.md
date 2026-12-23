@@ -65,6 +65,12 @@ Other changes:
   counter (24-27) is decrypted too. `--machine-id` and `<profile>/machine-id` are tried as given and,
   when they have `{`, `}`, `-` or `/`, also without them, so a MachineGuid of Windows with the dashes
   opens the database (#110).
+* `chats --grep` and `contacts --grep` ignore case beyond ASCII, "ё" against "е" and the marks around
+  names, and find a phone in any form: from 7 digits on the last 9 digits decide (`80291234567` and
+  `(029) 123 45 67` find `+375291234567`), fewer digits are a part of the number. `contacts --grep`
+  also searches the name a person gave in Viber, `chats --grep` the names and phones of group members;
+  each row then has `match` (`name`, `client_name`, `phone`; `name`, `phone`, `member`), in the text
+  in brackets (spec 005). A chat given by name or phone is found the same way.
 
 ## 0.6.0 (2026-12-22)
 

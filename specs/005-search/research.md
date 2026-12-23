@@ -22,6 +22,9 @@ Decisions of the agent of 2026-12-23 are marked (A) and recorded in the Clarific
   digits are compared (A): for 9 digits and more that is the last 9 (operator code and subscriber
   number; the country code and the national prefix `8`, `80`, `0` fall away), for 7-8 digits a local
   number without the operator code.
+- A national prefix (`8`, `80`, `0`) at the start of a query is also tried without it (A): national
+  numbers of 8 digits (Lithuania, `8 612 34567` for `+370 612 34567`) have no 9 digits to compare, and
+  with the prefix the 9th digit from the end would be the prefix against the country code.
 - Fewer than 7 digits: the digits of the query are looked for as a part of the digits of the number,
   and the query as plain text in the name.
 - SC-001 check: numbers of Belarus (`+375 29 123-45-67`, `80291234567`, `(029) 123 45 67`), Russia

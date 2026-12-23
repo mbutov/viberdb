@@ -53,19 +53,20 @@ pub const PHOTO_HASH: &str = "WuDByKUmC8e2ZI9vvRFcNQ==";
 pub const REPORT_HASH: &str = "c0UmVJqlRW0HETnWHpC5wA==";
 
 /// Contacts: id, Name, ClientName, Number. 3 has only a client name, 4 only a phone, 5 a name with the
-/// Unicode isolation marks Viber puts around some names.
+/// Unicode isolation marks Viber puts around some names, 6 a name with "ё" and a phone of a real shape.
 const CONTACTS: &str = "(1, 'Me', '', '+375000000001'), (2, 'Alice', '', '+375000000002'),
     (3, '', 'Bobby', '+375000000003'), (4, '', '', '+375000000004'),
-    (5, char(8296) || 'Карл' || char(8297), '', '+375000000005')";
+    (5, char(8296) || 'Карл' || char(8297), '', '+375000000005'),
+    (6, char(8296) || 'Пётр' || char(8297), 'Petya', '+375291234567')";
 
 /// Chats: id, Name, Flags (bit 4: group). 10 Alice, 20 a group, 30 the contact without a name, 40 a group
 /// without messages, 50 Bobby without messages, 60 a group without a name where one other member is left,
-/// 70 Карл.
+/// 70 Карл, 80 Пётр without messages.
 const CHATS: &str = "(10, '', 0), (20, 'Family', 4), (30, '', 0), (40, 'Family trip', 4), (50, '', 0),
-    (60, '', 4), (70, '', 0)";
+    (60, '', 4), (70, '', 0), (80, '', 0)";
 
 const MEMBERS: &str = "(10, 1), (10, 2), (20, 1), (20, 2), (20, 3), (30, 1), (30, 4), (40, 1), (40, 2), (50, 1),
-    (50, 3), (60, 1), (60, 3), (70, 1), (70, 5)";
+    (50, 3), (60, 1), (60, 3), (70, 1), (70, 5), (80, 1), (80, 6)";
 
 /// A message: EventID, minute after T0, direction (1 outgoing), chat, author, token, type code (None:
 /// no type), Body, Info, PayloadPath, ThumbnailPath.

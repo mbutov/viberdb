@@ -53,8 +53,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
 - `info` - profile, accounts, key scheme, cache and its sync (`sync`: fresh, current, stale), schema
   and Viber version, counts, time of the last event.
-- `chats [--grep T] [--kind group|direct] [--all] [--limit N]` - chat ids, names, counts, newest first.
-- `contacts [--grep T]` - contact ids, phones, names.
+- `chats [--grep T] [--kind group|direct] [--all] [--limit N]` - chat ids, names, counts, newest first;
+  `--grep` matches the chat name, the phone of the other person, names and phones of group members.
+- `contacts [--grep T]` - contact ids, phones, names; `--grep` matches the name, the name in Viber and
+  the phone. Names ignore case and "ё"/"е"; a phone matches in any form (`80291234567`,
+  `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]` - one chat in time order.
 - `search TEXT [--chat CHAT] [--since T] [--until T] [--limit N] [--meta]` - case-insensitive search,
   newest first, in message text, file names, link previews, shared contacts and pins.
