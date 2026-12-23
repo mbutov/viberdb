@@ -61,10 +61,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `sql QUERY` - one reading statement on the decrypted copy (tables: the database page); anything that
   writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...) is refused.
 - `watch [--chat CHAT]... [--reactions] [--since CURSOR|10m|TIME] [--interval S]` - follow a running
-  Viber: one event per line as it is recorded, until stopped.
-- `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N]` - what was recorded after a
-  cursor; the last line is the new cursor (`{"event":"cursor","cursor":"..."}`). Without `--after`
-  only the current cursor: take it first, then ask with it from time to time.
+  Viber: one event per line as it is recorded, until stopped (`--interval` 0.2-60 s, default 2).
+- `events [--after CURSOR] [--chat CHAT]... [--reactions] [--limit N] [--wait S]` - what was recorded
+  after a cursor, deletions included; the last line is the new cursor
+  (`{"event":"cursor","cursor":"..."}`). Without `--after` only the current cursor: take it first, then
+  ask with it from time to time. `--wait S` (up to 120) waits for the first event when there is none.
 - `decrypt [-o FILE] [--force]` - sync the decrypted copy and print its path, or write it into FILE
   (a plain SQLite file for other tools).
 - `docs [--full]` - this text (or the whole documentation) from the binary, without network.
@@ -86,8 +87,12 @@ service, call, reaction (with `--reactions`), `typeN` for unknown codes.
 
 Events of `watch` and `events` are message records with `event` and `cursor` in front. `event`:
 `message` (new, incoming or outgoing), `edited` (the new text; `edit_of` is the token of the edited
-message), `reaction`, `deleted` (`deleted_for`: `everyone` or `me`; only the time, chat and token
-are left). New events appear 1-5 s after Viber records them.
+message; also a call record that changed), `reaction`, `deleted` (`deleted_for`: `everyone` or `me`;
+only the time it was noticed, the chat and the token, never the text). New events appear 1-5 s after
+Viber records them. A cursor is `EVENT.REACTION.DELETION` (three numbers); keep it yourself and pass it
+back, viberdb stores none. Deletions come from a journal in the cache (30 days, 100 000 records); a
+warning on stderr says when some may be missed (the copy was built anew, the cursor is older than the
+journal or ahead of the history). Several followers share one sync per change of the database.
 
 ## Docs
 

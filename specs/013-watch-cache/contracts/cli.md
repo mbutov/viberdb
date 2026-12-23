@@ -1,7 +1,14 @@
 # Contract: командная строка
 
 Изменения интерфейса `watch` и `events`. Остальные команды не меняются, кроме поля `deleted` в
-`info.sync_report`.
+`info.sync_report` (число удалений, записанных сверкой этого запуска).
+
+## События
+
+- `message`, `edited`, `reaction` - как раньше; `edited` также у записи звонка, которую Viber изменил
+  после звонка (29.x, код 80): текущая запись звонка с `edit_of` = её `token` (FR-012).
+- `deleted`: `event`, `cursor`, `time`, `ts` (когда замечено), `chat_id`, `chat`, `type` = `deleted`,
+  `token`, `deleted_for` (`everyone` или `me`); текста нет.
 
 ## Курсор
 
@@ -27,10 +34,10 @@ viberdb watch [--chat CHAT]... [--reactions] [--since CURSOR|AGE|TIME] [--interv
 - События: `message`, `edited`, `reaction` (с `--reactions`), `deleted`; по одной строке.
 - stderr: `viberdb: building the cache of the account (once)` перед первой сборкой кэша;
   `viberdb: watching from cursor <курсор>; Ctrl+C stops`; предупреждения курсора и разрыва;
-  `viberdb: <причина>; events lag behind since <время> (cache of <время>)` - один раз за отставание
-  дольше 30 с, затем `viberdb: caught up`; `viberdb: <ошибка> (trying again)` - один раз на серию.
+  `viberdb: <причина>; events lag behind (cache of <время>)` - один раз за отставание дольше 30 с,
+  затем `viberdb: caught up`; `viberdb: <ошибка> (trying again)` - один раз на серию ошибок.
 - Завершение: Ctrl+C; закрытый stdout - код 0; каталог кэша удалён - код 1
-  `viberdb: the cache <путь> was removed (uninstall?); watch stops`.
+  `viberdb: the cache <путь> was removed (uninstall?); stopping` (так же `events --wait`).
 - `--plain` - код 1: `viberdb: watch follows a Viber profile; a plain copy does not change (events --after reads it)`.
 
 ## `events`
