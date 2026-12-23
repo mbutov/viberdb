@@ -278,7 +278,7 @@ struct Opened {
     path: PathBuf,
     decrypted: Option<Decrypted>,
     /// --backup: the directory and the account of the copy
-    backup: Option<(PathBuf, manifest::Manifest, manifest::AccountEntry)>,
+    backup: Option<(PathBuf, manifest::AccountEntry)>,
 }
 
 impl Source {
@@ -315,7 +315,7 @@ impl Source {
                 account: None,
                 path,
                 decrypted: None,
-                backup: Some((dir, m, entry)),
+                backup: Some((dir, entry)),
             });
         }
         if let Some(plain) = &self.plain {
@@ -495,7 +495,7 @@ fn info_counts(s: &Source) -> Result<Map<String, Value>> {
     if let Some(acc) = &o.account {
         m.insert("account".into(), Value::from(acc.id.clone()));
     }
-    if let Some((_, _, entry)) = &o.backup {
+    if let Some((_, entry)) = &o.backup {
         m.insert("account".into(), Value::from(entry.id.clone()));
     }
     m.insert("decrypted".into(), Value::from(show(&o.path)));
@@ -657,7 +657,7 @@ fn cmd_messages(
     let att = match (&o.profile, &o.account, &o.backup) {
         _ if !files => None,
         (Some(p), Some(acc), _) => Some(Attachments::new(p, acc)),
-        (_, _, Some((dir, _, entry))) => Some(Attachments::in_backup(dir, &entry.files)),
+        (_, _, Some((dir, entry))) => Some(Attachments::in_backup(dir, &entry.files)),
         _ => None,
     };
     if files && att.is_none() {
@@ -954,7 +954,7 @@ fn cmd_attachments(
     let o = a.src.open()?;
     let att = match (&o.profile, &o.account, &o.backup) {
         (Some(prof), Some(acc), _) => Attachments::new(prof, acc),
-        (_, _, Some((dir, _, entry))) => Attachments::in_backup(dir, &entry.files),
+        (_, _, Some((dir, entry))) => Attachments::in_backup(dir, &entry.files),
         _ => return fail("attachments need a profile: the files are found next to it (not with --plain)"),
     };
     let chat = o.data.resolve_chat(chat)?;

@@ -1098,6 +1098,35 @@ mod tests {
     }
 
     #[test]
+    fn the_same_profile_again_gives_the_same_history() {
+        both(|split, name| {
+            let one = run(split, None, &first());
+            // a new installation: ids taken, chats and contacts lost, a message deleted for everyone
+            let fresh = Hist {
+                contacts: vec![(1, "Me", "+375000000001", "mid-me"), (2, "Dan", "+375000000009", "mid-dan")],
+                chats: vec![(10, "", 0, 0, 255)],
+                members: vec![(10, 1), (10, 2)],
+                messages: vec![(1, 2, 0, 10, 2, 900, 1, "other"), (3, 3, 0, 10, 2, 901, DELETED_FOR_EVERYONE, "")],
+                reactions: vec![],
+            };
+            let two = run(split, Some(&one.history), &fresh);
+            let three = run(split, Some(&two.history), &fresh);
+            assert_eq!((two.built.new_messages, three.built.new_messages), (2, 0), "{name}");
+            assert_eq!(Built { new_messages: 0, ..two.built.clone() }, three.built, "{name}");
+            let rows = |p: &Path| {
+                crate::sample::dump(p)
+                    .into_iter()
+                    .filter(|r| !r.starts_with("Versions") && !r.starts_with("sqlite_"))
+                    .collect::<Vec<_>>()
+            };
+            assert_eq!(rows(&two.history), rows(&three.history), "{name}");
+            let data = Data::open(&three.history, Some("375000000001")).unwrap();
+            assert_eq!(data.resolve_chat("Family").unwrap().messages, 1, "{name}");
+            assert_eq!(records(&three.history, 10, false).len(), 2, "{name}: Dan's chat is not Alice's");
+        });
+    }
+
+    #[test]
     fn ids_taken_in_the_profile_become_negative_and_stay() {
         let mut ids = Ids::new([1, 2, 3].into_iter().collect());
         assert_eq!((ids.take(7), ids.take(2), ids.take(3), ids.take(-1)), (7, -1, -2, -3));
