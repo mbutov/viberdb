@@ -101,7 +101,8 @@ Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
 
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
 `--machine-id ID|FILE`, `--user NAME`, `--key HEX`, `--downloads DIR`, `--plain FILE` (an already
-decrypted copy), `--refresh` (build the decrypted copy anew instead of syncing it).
+decrypted copy), `--backup DIR` (a [backup copy](#backup-copy)), `--refresh` (build the decrypted copy
+anew instead of syncing it).
 Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors, a wrong option included.
 
 ### Message records
@@ -111,6 +112,10 @@ messages), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `f
 `file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (the text was changed; it is the
 new one), and `local_path` with `--files`.
 `token` and `reply_to` are 64-bit integers above 2^53: parse them without losing precision.
+From a backup copy (`--backup`), a message deleted in Viber after it got into the copy also has
+`deleted_in_viber` (local time it was noticed) and `deleted_for` (`everyone`, or `me`: gone from the
+profile - deleted for oneself, the chat cleared or the history not restored); other records have no such
+fields.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact (the text is the name
 and the phone), file, pin, deleted, service, call, reaction (with `--reactions`), `typeN` for unknown
@@ -160,6 +165,50 @@ was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; n
 A file is found by the stored path, then by its name in the download folders, then by its md5 among
 the downloads (only files of the same size are read), then as a thumbnail. Status `missing` means
 Viber never downloaded it on this machine: opening the message in Viber downloads it.
+
+## Backup copy
+
+`viberdb backup DIR` keeps one backup copy of the history in `DIR` and brings it up to the profile on
+every run. The copy is readable without the old machine, Viber, the profile or the key: the history of
+each account is an ordinary SQLite file. Messages deleted in Viber stay in the copy, marked; files of
+messages, thumbnails and avatars are copied once each.
+
+```bash
+mkdir -p /backup/viber
+viberdb backup /backup/viber                     # from cron, e.g. every hour
+viberdb --backup /backup/viber chats             # read the copy like the profile
+viberdb --backup /backup/viber search "invoice"
+viberdb --backup /backup/viber attachments 23 --copy-to ./files
+viberdb backup --check /backup/viber             # is the copy whole? --repair mends it
+```
+
+* `DIR` must exist (a disk that is not mounted fails with code 1 instead of filling the system disk);
+  it is never inside the Viber profile. A non-empty directory that is not a backup yet needs
+  `--force`; other files in it are left alone.
+* A run prints a record per account: `account`, `path`, `state`, `messages`, `new_messages`, `files`
+  (copied by this run), `missing_files` (never downloaded on this machine), `deleted`, `bytes`; exit
+  code 0, nothing on stderr. A second run at the same time fails with code 1 and changes nothing.
+  When the profile did not change, nothing is written.
+* What is in `DIR`: `viberdb-backup.json` (the manifest: accounts, machine, Viber and schema versions,
+  every file with its size and MD5), `README.txt`, and per account `<phone>/history-<N>.db` (the
+  history; the manifest names the current one), `files/`, `avatars/`, `previous/` (the history before
+  Viber changed the schema of its database). The copy is not encrypted: the files are private to the
+  user (0700 / 0600 on Linux and macOS); encrypting the disk or the upload is up to you.
+* An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
+  or `backup --check --repair`.
+* Messages deleted in Viber stay with their text and file and the mark in the table `ViberdbDeleted`;
+  `--backup` shows it as `deleted_in_viber` and `deleted_for`. A message older than the oldest one of
+  the profile is not a deletion (a profile restored in part after reinstalling), nor is a post the
+  cleanup of a community removed. Reactions are those of the profile. Changes of the members of chats
+  are written to `ViberdbMembers`. See [the viberdb tables](schema.md#viberdb-tables-in-a-backup-copy).
+* When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
+  translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in
+  `unsupported/` and the run fails with code 1: upgrade viberdb.
+* `--no-files` copies only the history; `--account PHONE` only one account; an account the owner
+  left stays in the copy as it was.
+* Without viberdb: `sqlite3 DIR/<phone>/history-<N>.db`; `README.txt` in the copy explains it.
+* Each run copies the whole history file when the profile changed (about the size of the database);
+  keep a series of copies by date with snapshots, restic, borg or similar over `DIR`.
 
 ## Working with an agent
 
@@ -220,6 +269,9 @@ macOS, the user's ACL on Windows): one copy per account, `<phone>.db`, with `<ph
 `<phone>.lock`. Before a command viberdb compares the pages of the copy with those of `viber.db` and its
 WAL and rewrites only the pages that changed; when nothing changed, nothing is written. The key is never
 printed or stored. `viberdb uninstall` removes the cache.
+
+A backup copy (`backup DIR`) holds the history unencrypted as well, private to the user;
+`uninstall` does not touch it.
 
 viberdb talks to the network only to download its own releases (`upgrade`).
 

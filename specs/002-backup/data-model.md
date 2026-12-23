@@ -38,7 +38,7 @@
 | `key_scheme` | `machine-id`, `username`, `explicit` (сам ключ и идентификатор машины не пишутся) |
 | `messages`, `deleted` | сообщений в истории, из них с пометкой "удалено в Viber" |
 | `schema_changes[]` | переводы схемы: `time`, `from`, `to`, `previous` (путь), `size`, `md5` |
-| `unsupported[]` | сохранённые истории неизвестной схемы: `time`, `schema`, `path`, `size`, `md5` |
+| `unsupported[]` | сохранённые истории неизвестной схемы: `time`, `schema`, `path`, `size`, `md5`, `fingerprint` |
 | `files[]` | файлы копии (ниже), в порядке добавления |
 
 Файл (`files[]`):
