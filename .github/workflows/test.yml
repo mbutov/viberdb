@@ -18,6 +18,8 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      # the npm way (spec 019): the launcher and the package of this platform, installed and run by npx
+      - run: node npm/check.mjs target/debug/viberdb
 
   # the oldest Rust of Cargo.toml (rust-version)
   msrv:
@@ -37,3 +39,4 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - run: node npm/check.mjs target/debug/viberdb${{ runner.os == 'Windows' && '.exe' || '' }}

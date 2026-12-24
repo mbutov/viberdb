@@ -380,6 +380,15 @@ Releases:
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`). There are no `helper-N` releases any more
   (`helper-4` was the last).
+  The job `npm` then publishes `@viberdb/<os>-<cpu>` (made by
+  `npm/platform.mjs` from the release binaries) and the launcher
+  `npm/viberdb` by trusted publishing (OIDC, no token; the connections on
+  npmjs.com name `release.yml`). A new version is set in `Cargo.toml` and in
+  `npm/viberdb/package.json` (its `version` and `optionalDependencies`);
+  `tests/release.rs` fails when they differ. `npm/check.mjs` installs the
+  packed packages and runs `npx viberdb --version` in CI on every platform.
+  The launcher sets `VIBERDB_NPM=1`: `setup::from_npm` makes `upgrade`
+  defer to npm.
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR;
   the oldest Rust (`rust-version`) builds too.
 * Actions are pinned to commit SHAs with the version in a comment;

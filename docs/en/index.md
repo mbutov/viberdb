@@ -55,6 +55,17 @@ viberdb uninstall        # removes the command and the cache with the decrypted 
 
 After using it without installation, remove the cache too: `./viberdb uninstall && rm viberdb`.
 
+With Node.js 18 or newer, npm brings the binary itself (the package [`viberdb`](https://www.npmjs.com/package/viberdb)
+runs the binary of its platform, which comes as an optional dependency; nothing runs at install time):
+
+```bash
+npx viberdb info                 # once, without installing
+npm install -g viberdb           # as the command viberdb; update: npm update -g viberdb
+```
+
+A viberdb from npm is updated by npm: `viberdb upgrade` says so and changes nothing, and the line about a
+new version names `npx viberdb@latest` and `npm update -g viberdb`.
+
 ### New versions
 
 Once in 7 days a command starts a check for a new release in the background: it asks GitHub where

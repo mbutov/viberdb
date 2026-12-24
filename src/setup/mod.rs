@@ -211,7 +211,22 @@ pub struct Upgraded {
 }
 
 /// Replaces the binary `exe` with the release `version` (default: the newest), checked by sha256.
+/// Whether this viberdb runs from an npm package (the launcher sets `VIBERDB_NPM`, the binary lies in
+/// `node_modules`): npm, not viberdb, replaces it (spec 019 FR-007).
+pub fn from_npm(exe: &Path) -> bool {
+    std::env::var_os(NPM_VAR).is_some_and(|v| v == "1") || exe.components().any(|c| c.as_os_str() == "node_modules")
+}
+
+/// What the npm launcher sets.
+pub const NPM_VAR: &str = "VIBERDB_NPM";
+
+/// How a viberdb from npm is updated.
+pub const NPM_UPDATE: &str = "npx viberdb@latest, or npm update -g viberdb";
+
 pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgraded> {
+    if from_npm(exe) {
+        return fail(format!("this viberdb comes from an npm package: update it with npm ({NPM_UPDATE})"));
+    }
     let Some(asset) = asset_name() else {
         return fail(format!(
             "no release binary for this machine; build it: cargo install --force --git https://github.com/{REPO}"
@@ -328,6 +343,16 @@ mod tests {
         assert!(cache.exists());
         assert_eq!(uninstall(&bin, &cache, false).unwrap(), std::slice::from_ref(&cache));
         assert!(!cache.exists());
+    }
+
+    #[test]
+    fn a_binary_from_npm_is_known_by_its_path() {
+        let p = std::path::Path::new("/home/me/.npm/_npx/1/node_modules/@viberdb/linux-x64/bin/viberdb");
+        assert!(from_npm(p));
+        assert_eq!(
+            from_npm(std::path::Path::new("/home/me/.local/bin/viberdb")),
+            std::env::var_os(NPM_VAR).is_some_and(|v| v == "1")
+        );
     }
 
     #[test]

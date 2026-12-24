@@ -23,6 +23,8 @@
   эту документацию (`viberdb docs`, `viberdb docs --full`; по-русски - `viberdb docs --lang ru`,
   `viberdb docs --full --lang ru`). Расшифрованную копию каждого аккаунта он держит в своём кэше
   (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`, Windows `%LOCALAPPDATA%\viberdb`).
+- С Node.js 18+: `npx -y viberdb <команда>` (пакет npm приносит бинарник платформы); его обновляет
+  npm (`npx viberdb@latest`, `npm update -g viberdb`), а не `viberdb upgrade`.
 - Другие архитектуры: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Правила
@@ -44,7 +46,8 @@
   viberdb долго читал копию) значит, что ответ взят из прежней копии. Чтобы получить новые данные,
   повторите команду.
 - Если stderr или `info` (`update.newer`) сообщает о новой версии viberdb, скажите об этом
-  пользователю один раз и предложите `viberdb upgrade`; без его согласия не обновляйте.
+  пользователю один раз и предложите обновление, которое она называет (`viberdb upgrade` или npm для
+  viberdb из npm); без его согласия не обновляйте.
 - Если viberdb падает или работает неправильно (аварийное завершение, неверная или пропавшая запись,
   ошибка, которую не объясняют `info` и `--refresh`, документация не совпадает с поведением), сообщите
   об этом задачей на <https://github.com/mbutov/viberdb/issues>: скажите пользователю, что нашли, и

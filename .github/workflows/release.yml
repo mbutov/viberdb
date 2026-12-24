@@ -1,5 +1,6 @@
 # One tag X.Y.Z releases everything: viberdb for every platform (static x86_64 Linux, Apple Silicon macOS,
-# x86_64 Windows), SHA256SUMS and build provenance attestations. viberdb decrypts the database of Viber
+# x86_64 Windows), SHA256SUMS and build provenance attestations, and the npm packages (`viberdb`, the
+# launcher, and `@viberdb/<os>-<cpu>` with the binaries; trusted publishing, no token). viberdb decrypts the database of Viber
 # itself, so nothing else is built or downloaded. viberdb is run as downloaded or installed with
 # `viberdb install`; `viberdb upgrade` finds the file of its platform.
 # Run: set the version in Cargo.toml, push a tag with the same version, no prefix (0.4.0).
@@ -10,7 +11,7 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
   # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
   pull_request:
-    paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs']
+    paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs', 'npm/**']
 
 permissions:
   contents: read
@@ -141,3 +142,45 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "viberdb $GITHUB_REF_NAME" \
             --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows, built from $GITHUB_SHA by the release workflow. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"
+
+  # trusted publishing (OIDC) of the npm packages: the platform packages first, then the launcher that
+  # names them; npm 11.5.1+ finds the OIDC token itself and adds the provenance
+  npm:
+    needs: [release]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Versions match the tag
+        run: |
+          v=$GITHUB_REF_NAME
+          node -e '
+            const p = require("./npm/viberdb/package.json"), v = process.argv[1];
+            const bad = [p.version, ...Object.values(p.optionalDependencies)].filter((x) => x !== v);
+            if (bad.length) { console.error(`npm/viberdb/package.json has ${bad} , the tag is ${v}`); process.exit(1); }
+          ' "$v"
+
+      - name: Publish
+        run: |
+          npm install -g npm@latest
+          v=$GITHUB_REF_NAME
+          node npm/platform.mjs linux-x64 dist/viberdb-linux-x86_64 "$v" out/linux-x64
+          node npm/platform.mjs darwin-arm64 dist/viberdb-macos-arm64 "$v" out/darwin-arm64
+          node npm/platform.mjs win32-x64 dist/viberdb-windows-x86_64.exe "$v" out/win32-x64
+          for d in out/linux-x64 out/darwin-arm64 out/win32-x64 npm/viberdb; do
+            (cd "$d" && npm publish --access public)
+          done

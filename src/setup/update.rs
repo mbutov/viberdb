@@ -83,7 +83,11 @@ fn time_passed(cfg: &Config, mark: &Mark, now: i64) -> bool {
 /// The line for stderr when a newer release is out and the check is on.
 pub fn notice(cfg: &Config, mark: &Mark) -> Option<String> {
     let latest = mark.newer().filter(|_| enabled(cfg))?;
-    Some(format!("viberdb: version {latest} is out (this is {VERSION}); update: viberdb upgrade"))
+    let how = match std::env::current_exe() {
+        Ok(exe) if crate::setup::from_npm(&exe) => crate::setup::NPM_UPDATE,
+        _ => "viberdb upgrade",
+    };
+    Some(format!("viberdb: version {latest} is out (this is {VERSION}); update: {how}"))
 }
 
 /// The check itself (`viberdb __check-update`): at most one at a time (a lock next to the mark); records the

@@ -14,13 +14,13 @@
 
 - Q: How do the plugin and the extensions start `viberdb mcp` without an installed viberdb (bormotograf gets itself with `uvx`)? -> A: An npm wrapper package: `npx viberdb mcp` and `npx viberdb <command>` fetch the binary themselves.
 - Q: The names of the platform packages? -> A: Under the scope of an npm organization `viberdb`: `@viberdb/linux-x64`, `@viberdb/darwin-arm64`, `@viberdb/win32-x64` (public, `publishConfig.access`); the scope keeps the names for new platforms and lets a token be limited to it. The launcher stays the unscoped `viberdb` (`npx viberdb`).
-- Q: The first publication? -> A: A token `NPM_TOKEN` in the secrets of the repository; `release.yml` publishes the first release with it. After that the owner sets up trusted publishing (OIDC from `release.yml`) for each package on npmjs.com and deletes the token.
+- Q: The first publication? -> A (revised the same day): no token at all. npm publishes only from an account with two-factor authentication, and a token that bypasses it is what npm advises against; so the owner published placeholders `0.0.0` of the four packages by hand, and trusted publishing (OIDC from `release.yml`, direct `npm publish` allowed: the owner chose it over staged publishing) is set up for each of them on npmjs.com. A connection that no CI publish validated within 2 days expires and is created again.
 
-### What the owner does on npmjs.com
+### What the owner did on npmjs.com (2026-12-24)
 
-1. Creates the organization `viberdb` (free for public packages).
-2. Creates a granular token with write access and a short expiry: the scope `@viberdb` and the package `viberdb` do not exist yet, so the first token needs write access to all packages of the account; puts it into the secrets of the repository as `NPM_TOKEN`.
-3. After the first release: trusted publisher `mbutov/viberdb`, workflow `release.yml`, for `viberdb` and each `@viberdb/*` package; deletes the token and the secret.
+1. Created the organization `viberdb`, turned on two-factor authentication.
+2. Published `viberdb`, `@viberdb/linux-x64`, `@viberdb/darwin-arm64`, `@viberdb/win32-x64` as `0.0.0` placeholders.
+3. Trusted publisher of each: GitHub Actions, `mbutov/viberdb`, `release.yml`, `npm publish` allowed (pending until the first publish from CI).
 
 ## User Scenarios & Testing *(mandatory)*
 
