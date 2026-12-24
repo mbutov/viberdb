@@ -6,7 +6,7 @@
 //! in the middle leaves the previous copy (FR-003, FR-004). The first Ctrl+C or SIGTERM asks to stop: the
 //! update in progress ends, the changes not yet in the copy are written, then the process exits.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -14,9 +14,12 @@ use super::backup::{Params, print, update};
 use super::{Ctx, Status};
 use crate::base::error::{Result, fail};
 use crate::base::interrupt;
+use crate::base::paths::{self, abspath};
 use crate::out::Sink;
 use crate::store::live::State;
 
+/// The least seconds between two updates unless `--every` or the config says otherwise.
+const DEFAULT_EVERY: u64 = 60;
 /// The pause between two looks at the live files (shorter when `--every` is).
 const LOOK: Duration = Duration::from_secs(2);
 /// How often the loop looks whether it was asked to stop or its reader went away.
@@ -70,9 +73,27 @@ impl Pace {
     }
 }
 
-pub fn run(ctx: &Ctx, p: &Params, dir: &Path, sink: &mut dyn Sink) -> Result<Status> {
-    let every = every(p.every)?;
+/// The copy and the pace: DIR and `--every`, else `[backup]` of config.toml (spec 018 FR-006).
+fn settings(p: &Params) -> Result<(PathBuf, Duration)> {
+    let (config, warning) = crate::base::config::load();
+    let dir = match (&p.dir, &config.backup_dir) {
+        (Some(d), _) => paths::expand_user(d),
+        (None, Some(d)) => d.clone(),
+        (None, None) => {
+            let why = warning.unwrap_or_else(|| format!("{} has no [backup] dir", config.path.display()));
+            return fail(format!("backup --follow needs DIR ({why})"));
+        }
+    };
+    Ok((abspath(dir), every(p.every.or(config.backup_every).unwrap_or(DEFAULT_EVERY))?))
+}
+
+pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    let (dir, every) = settings(p)?;
+    let dir = dir.as_path();
     let look = LOOK.min(every);
+    if p.log.is_some() {
+        crate::base::platform::detach_console();
+    }
     interrupt::gentle_stop();
     sink.note(&format!(
         "viberdb: keeping the backup in {} up to date (at most every {} s); Ctrl+C stops",

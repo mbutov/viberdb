@@ -50,5 +50,6 @@
     "checked": null,
     "latest": null,
     "newer": false
-  }
+  },
+  "service": null
 }

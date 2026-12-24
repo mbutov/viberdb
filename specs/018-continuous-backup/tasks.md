@@ -15,9 +15,9 @@
 
 ## Phase 2: the service (US2, FR-005-FR-008)
 
-- [ ] T006 `config.toml` `[backup]` (`dir`, `every`); `backup --follow` without `DIR`
-- [ ] T007 `install --service backup DIR [--dry-run]`: systemd user unit, LaunchAgent, task at logon;
+- [x] T006 `config.toml` `[backup]` (`dir`, `every`); `backup --follow` without `DIR`
+- [x] T007 `install --service backup DIR [--dry-run]`: systemd user unit, LaunchAgent, task at logon;
   `uninstall` stops and removes it; `--log FILE` for Windows
-- [ ] T008 `info`: `service`
-- [ ] T009 Tests of the service definitions; docs en/ru, `llms.txt`, `llms.ru.txt`, `changes.md`
+- [x] T008 `info`: `service`
+- [x] T009 Tests of the service definitions; docs en/ru, `llms.txt`, `llms.ru.txt`, `changes.md`
 - [ ] T010 Live: Linux, macOS, Windows (no console window)

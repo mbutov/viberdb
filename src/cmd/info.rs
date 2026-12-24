@@ -59,9 +59,28 @@ pub fn run(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Status> {
         }
     }
     info.insert("update".into(), update());
+    info.insert("service".into(), service());
     let failed = info.contains_key("error");
     sink.object(&Info(info))?;
     Ok(if failed { Status::Failed } else { Status::Ok })
+}
+
+/// The service of `install --service backup` (spec 018): its definition, the copy and the pace from the
+/// config, whether it runs; null without one.
+fn service() -> Value {
+    use crate::setup::service::{Os, file, running};
+    let os = Os::this();
+    let f = file(os);
+    if !f.exists() {
+        return Value::Null;
+    }
+    let (cfg, _) = crate::base::config::load();
+    serde_json::json!({
+        "file": show(&f),
+        "dir": cfg.backup_dir.as_deref().map(show),
+        "every": cfg.backup_every.unwrap_or(60),
+        "running": running(os),
+    })
 }
 
 /// The check for a new release (spec 017 FR-003, FR-008): on or off, its period, the config, the newest

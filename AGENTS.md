@@ -231,6 +231,9 @@ Layers in detail:
   update (the run of `backup DIR`) at most once per `--every`, a gentle stop
   (`base/interrupt.rs`: the first signal only asks, the pending change is
   written).
+  `install.rs` with `--service backup DIR` writes `[backup]` of config.toml
+  (`base/config.rs`: `set_table`) and registers `setup/service.rs` (the
+  definitions of the three platforms, made anywhere, so tests check all).
 * `base/` - uses no other layer:
   * `error.rs` - `Error`, `Result`, `fail`; `paths.rs` - `~`,
     absolute paths, private files and directories.

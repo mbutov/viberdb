@@ -69,7 +69,7 @@ viberdb: version 0.9.0 is out (this is 0.8.0); update: viberdb upgrade
 `info` shows the check in `update`: whether it is on, the period, the config file, the newest release
 seen. The period is set in `config.toml` (`~/.config/viberdb/` or `$XDG_CONFIG_HOME/viberdb/` on Linux,
 `~/Library/Application Support/viberdb/` on macOS, `%APPDATA%\viberdb\` on Windows; `VIBERDB_CONFIG`
-names another file); viberdb does not create the file:
+names another file); only `install --service` writes it (the table `[backup]`):
 
 ```toml
 [update]
@@ -334,6 +334,18 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   records of updates that wrote something go to stdout, problems to stderr once (an absent profile or
   a disk that went away: it tries again). The first Ctrl+C or SIGTERM writes the changes not yet in
   the copy and stops; a second one stops at once (the copy stays as it was before the update).
+  Without `DIR` it takes `dir` and `every` of the table `[backup]` of `config.toml`; `--log FILE`
+  appends both outputs to a file, each line with the time.
+* `viberdb install --service backup DIR [--every SECONDS]` runs `backup --follow` as a user service
+  that starts when the user logs in, without admin rights: a systemd user unit on Linux
+  (`~/.config/systemd/user/viberdb-backup.service`, log: `journalctl --user -u viberdb-backup`), a
+  LaunchAgent on macOS (`~/Library/LaunchAgents/io.github.mbutov.viberdb.backup.plist`, log:
+  `~/Library/Logs/viberdb-backup.log`), a task at logon on Windows (`viberdb-backup` in the Task
+  Scheduler, log: `viberdb-backup.log` in the cache directory). It installs the binary (as
+  `install`), writes `dir` and `every` into `[backup]` of `config.toml`, writes the definition and
+  starts it; `--dry-run` prints them and changes nothing. `info` shows `service` (the file, the
+  directory, the pace, whether it runs). `viberdb uninstall --service` stops and removes it and the
+  table; `viberdb uninstall` removes it too. The service backs up the default profile of the user.
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
 * Messages deleted in Viber stay with their text and file and the mark in the table `ViberdbDeleted`;

@@ -227,6 +227,23 @@ pub fn stdout_closed() -> bool {
     false
 }
 
+/// Windows: lets go of a console window that only this process uses (a task at logon runs viberdb in a
+/// new console; `backup --follow --log` needs none). Elsewhere, or in a console of a terminal, nothing.
+#[allow(unsafe_code, reason = "calls into the Windows console API")]
+pub fn detach_console() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::{FreeConsole, GetConsoleProcessList};
+        let mut ids = [0u32; 2];
+        // SAFETY: the buffer holds 2 ids and its length is passed; FreeConsole takes no arguments
+        unsafe {
+            if GetConsoleProcessList(ids.as_mut_ptr(), 2) == 1 {
+                FreeConsole();
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

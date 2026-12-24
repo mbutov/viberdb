@@ -115,7 +115,7 @@ mod tests {
     const DAY: i64 = 86_400;
 
     fn cfg(days: u32) -> Config {
-        Config { path: PathBuf::new(), check_days: days }
+        Config { check_days: days, ..crate::base::config::Config::defaults(PathBuf::new()) }
     }
 
     #[test]

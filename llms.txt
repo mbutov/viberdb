@@ -109,6 +109,8 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `--add SOURCE` merges another backup copy, a profile copy or a plain file (with `--account`) into it.
   `backup DIR --follow [--every SECONDS]` keeps the copy up to date until stopped (Ctrl+C, SIGTERM):
   after Viber writes, at most once per `--every` (default 60 s); start it only when the user asked.
+  `install --service backup DIR [--every S] [--dry-run]` registers it as a user service at logon
+  (`uninstall --service` removes it; `info` shows `service`); only when the user asked for it.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.

@@ -69,7 +69,7 @@ viberdb: version 0.9.0 is out (this is 0.8.0); update: viberdb upgrade
 `info` показывает проверку в поле `update`: включена ли она, период, файл настроек, последний
 найденный релиз. Период задаётся в `config.toml` (`~/.config/viberdb/` или `$XDG_CONFIG_HOME/viberdb/`
 на Linux, `~/Library/Application Support/viberdb/` на macOS, `%APPDATA%\viberdb\` на Windows;
-`VIBERDB_CONFIG` называет другой файл); сам viberdb этот файл не создаёт:
+`VIBERDB_CONFIG` называет другой файл); записывает его только `install --service` (таблицу `[backup]`):
 
 ```toml
 [update]
@@ -338,6 +338,19 @@ viberdb backup --check /backup/viber             # цела ли копия? --r
   stderr по одному разу (нет профиля, пропал диск: он пробует снова). Первый Ctrl+C или SIGTERM
   записывает то, чего ещё нет в копии, и останавливает; второй останавливает сразу (копия остаётся
   такой, как до обновления).
+  Без `DIR` он берёт `dir` и `every` из таблицы `[backup]` в `config.toml`; `--log FILE` дописывает
+  оба вывода в файл, каждую строку со временем.
+* `viberdb install --service backup DIR [--every SECONDS]` запускает `backup --follow` службой
+  пользователя, которая стартует при входе пользователя, без прав администратора: пользовательский
+  модуль systemd на Linux (`~/.config/systemd/user/viberdb-backup.service`, журнал: `journalctl
+  --user -u viberdb-backup`), LaunchAgent на macOS
+  (`~/Library/LaunchAgents/io.github.mbutov.viberdb.backup.plist`, журнал:
+  `~/Library/Logs/viberdb-backup.log`), задача при входе на Windows (`viberdb-backup` в Планировщике
+  заданий, журнал: `viberdb-backup.log` в каталоге кэша). Команда ставит программу (как `install`),
+  пишет `dir` и `every` в `[backup]` файла `config.toml`, пишет определение службы и запускает её;
+  `--dry-run` показывает всё это и ничего не меняет. `info` показывает `service` (файл, каталог,
+  период, работает ли). `viberdb uninstall --service` останавливает и удаляет службу и таблицу;
+  `viberdb uninstall` удаляет её тоже. Служба копирует профиль пользователя по умолчанию.
 * Прерванный запуск оставляет прежнюю копию целой; записанное им - лишнее, его уберёт следующий
   запуск или `backup --check --repair`.
 * Сообщения, удалённые в Viber, остаются с текстом и файлом и пометкой в таблице `ViberdbDeleted`;

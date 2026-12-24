@@ -5,6 +5,7 @@ Usage: viberdb uninstall [OPTIONS]
 Options:
       --dir <DIR>   directory of the command (default $XDG_BIN_HOME or ~/.local/bin)
       --keep-cache  keep ~/.cache/viberdb
+      --service     only stop and remove the service of `install --service` (and `[backup]` of config.toml)
   -h, --help        Print help
 
 where the data is:

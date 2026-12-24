@@ -18,6 +18,16 @@ pub struct Config {
     pub path: PathBuf,
     /// `[update] check_days`: 0 turns the check off
     pub check_days: u32,
+    /// `[backup] dir`: the copy `backup --follow` keeps without DIR (spec 018 FR-006)
+    pub backup_dir: Option<PathBuf>,
+    /// `[backup] every`: the least seconds between two updates of the copy
+    pub backup_every: Option<u64>,
+}
+
+impl Config {
+    pub fn defaults(path: PathBuf) -> Config {
+        Config { path, check_days: DEFAULT_CHECK_DAYS, backup_dir: None, backup_every: None }
+    }
 }
 
 /// The path of the config: `VIBERDB_CONFIG`, else `<config base>/viberdb/config.toml`.
@@ -35,16 +45,85 @@ pub fn load() -> (Config, Option<String>) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => {
             let warning = format!("viberdb: {}: {e}; the defaults apply", path.display());
-            return (Config { path, check_days: DEFAULT_CHECK_DAYS }, Some(warning));
+            return (Config::defaults(path), Some(warning));
         }
     };
     match parse(&text) {
         Ok(c) => (Config { path, ..c }, None),
         Err(e) => {
             let warning = format!("viberdb: {}: {e}; the defaults apply", path.display());
-            (Config { path, check_days: DEFAULT_CHECK_DAYS }, Some(warning))
+            (Config::defaults(path), Some(warning))
         }
     }
+}
+
+/// The text of the config with the table `table` replaced by `entries` (values written as TOML, see
+/// `quoted`), or removed when there are none; the other tables, keys and comments stay as they were.
+pub fn with_table(text: &str, table: &str, entries: &[(&str, String)]) -> String {
+    let mut out = String::new();
+    let mut inside = false;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.starts_with('[') {
+            let name = t.trim_start_matches('[').split(']').next().unwrap_or("").trim();
+            inside = name == table;
+        }
+        if !inside {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    if !entries.is_empty() {
+        if !out.is_empty() && !out.ends_with("\n\n") {
+            out.push('\n');
+        }
+        out.push_str(&format!("[{table}]\n"));
+        for (k, v) in entries {
+            out.push_str(&format!("{k} = {v}\n"));
+        }
+    }
+    out
+}
+
+/// A TOML basic string.
+pub fn quoted(v: &str) -> String {
+    let mut q = String::from('"');
+    for ch in v.chars() {
+        match ch {
+            '"' => q.push_str("\\\""),
+            '\\' => q.push_str("\\\\"),
+            '\n' => q.push_str("\\n"),
+            '\t' => q.push_str("\\t"),
+            c => q.push(c),
+        }
+    }
+    q.push('"');
+    q
+}
+
+/// Writes the table into the config file (created with its directory when missing), or removes it.
+pub fn set_table(table: &str, entries: &[(&str, String)]) -> crate::base::error::Result<PathBuf> {
+    use crate::base::error::IoContext;
+    let path = path();
+    let text = match fs::read_to_string(&path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(e).at(&path),
+    };
+    if let Err(e) = parse(&text) {
+        return crate::base::error::fail(format!("{}: {e}; fix it first", path.display()));
+    }
+    let new = with_table(&text, table, entries);
+    if new == text {
+        return Ok(path);
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).at(dir)?;
+    }
+    let tmp = path.with_extension("toml.part");
+    fs::write(&tmp, new).at(&tmp)?;
+    fs::rename(&tmp, &path).at(&path)?;
+    Ok(path)
 }
 
 /// A value of the config as far as viberdb reads it.
@@ -59,7 +138,7 @@ enum Value {
 
 /// The settings of a config text (the path is left empty).
 fn parse(text: &str) -> Result<Config, String> {
-    let mut c = Config { path: PathBuf::new(), check_days: DEFAULT_CHECK_DAYS };
+    let mut c = Config::defaults(PathBuf::new());
     let mut table = String::new();
     for (n, raw) in text.lines().enumerate() {
         let line = raw.trim();
@@ -79,11 +158,22 @@ fn parse(text: &str) -> Result<Config, String> {
             return Err(at("an empty key"));
         }
         let value = value_of(value.trim()).map_err(|e| at(&e))?;
-        if (table.as_str(), key) == ("update", "check_days") {
-            c.check_days = match value {
-                Value::Int(d) => u32::try_from(d).map_err(|_| at("check_days must be 0 or more days"))?,
-                _ => return Err(at("check_days must be a number of days")),
-            };
+        match (table.as_str(), key) {
+            ("update", "check_days") => {
+                c.check_days = match value {
+                    Value::Int(d) => u32::try_from(d).map_err(|_| at("check_days must be 0 or more days"))?,
+                    _ => return Err(at("check_days must be a number of days")),
+                };
+            }
+            ("backup", "dir") => match value {
+                Value::Str(d) if !d.is_empty() => c.backup_dir = Some(PathBuf::from(d)),
+                _ => return Err(at("dir must be the path of a directory in quotes")),
+            },
+            ("backup", "every") => match value {
+                Value::Int(n) if n > 0 => c.backup_every = u64::try_from(n).ok(),
+                _ => return Err(at("every must be a number of seconds")),
+            },
+            _ => {}
         }
     }
     Ok(c)
@@ -155,6 +245,32 @@ mod tests {
         ] {
             assert_eq!(parse(text).unwrap_err(), what, "{text}");
         }
+    }
+
+    #[test]
+    fn the_backup_table() {
+        let c = parse("[backup]\ndir = \"/backup/viber\"\nevery = 120\n").unwrap();
+        assert_eq!((c.backup_dir, c.backup_every), (Some(PathBuf::from("/backup/viber")), Some(120)));
+        assert_eq!(parse("[backup]\nevery = 0").unwrap_err(), "line 2: every must be a number of seconds");
+        assert_eq!(parse("[backup]\ndir = 1").unwrap_err(), "line 2: dir must be the path of a directory in quotes");
+    }
+
+    #[test]
+    fn a_table_is_written_and_removed_with_the_rest_kept() {
+        let text = "# mine\n[update]\ncheck_days = 3\n\n[backup]\ndir = \"/old\"\n# about backup\n[other]\nx = 1\n";
+        let dir = r#"C:\Users\me "copy""#;
+        let new = with_table(text, "backup", &[("dir", quoted(dir)), ("every", "60".to_string())]);
+        assert_eq!(
+            new,
+            "# mine\n[update]\ncheck_days = 3\n\n[other]\nx = 1\n\n[backup]\ndir = \"C:\\\\Users\\\\me \\\"copy\\\"\"\nevery = 60\n"
+        );
+        let c = parse(&new).unwrap();
+        assert_eq!(
+            (c.check_days, c.backup_dir.as_deref(), c.backup_every),
+            (3, Some(std::path::Path::new(dir)), Some(60))
+        );
+        assert_eq!(with_table(&new, "backup", &[]), "# mine\n[update]\ncheck_days = 3\n\n[other]\nx = 1\n\n");
+        assert_eq!(with_table("", "backup", &[("dir", quoted("/b"))]), "[backup]\ndir = \"/b\"\n");
     }
 
     #[test]
