@@ -13,11 +13,14 @@
 ### Session 2026-12-24 (the owner)
 
 - Q: How do the plugin and the extensions start `viberdb mcp` without an installed viberdb (bormotograf gets itself with `uvx`)? -> A: An npm wrapper package: `npx viberdb mcp` and `npx viberdb <command>` fetch the binary themselves.
+- Q: The names of the platform packages? -> A: Under the scope of an npm organization `viberdb`: `@viberdb/linux-x64`, `@viberdb/darwin-arm64`, `@viberdb/win32-x64` (public, `publishConfig.access`); the scope keeps the names for new platforms and lets a token be limited to it. The launcher stays the unscoped `viberdb` (`npx viberdb`).
+- Q: The first publication? -> A: A token `NPM_TOKEN` in the secrets of the repository; `release.yml` publishes the first release with it. After that the owner sets up trusted publishing (OIDC from `release.yml`) for each package on npmjs.com and deletes the token.
 
-### Open questions for the owner
+### What the owner does on npmjs.com
 
-- Q1: The npm account that publishes: the owner's account (which name), and the scope of the platform packages (`@viberdb/linux-x64` needs an npm organization `viberdb`; unscoped `viberdb-linux-x64` needs none).
-- Q2: The first publication of a new npm package needs a token (`NPM_TOKEN` in the secrets of the repository) or a manual `npm publish` by the owner; after it, trusted publishing (OIDC from `release.yml`, no token) can be set up on npmjs.com. Which one?
+1. Creates the organization `viberdb` (free for public packages).
+2. Creates a granular token with write access and a short expiry: the scope `@viberdb` and the package `viberdb` do not exist yet, so the first token needs write access to all packages of the account; puts it into the secrets of the repository as `NPM_TOKEN`.
+3. After the first release: trusted publisher `mbutov/viberdb`, workflow `release.yml`, for `viberdb` and each `@viberdb/*` package; deletes the token and the secret.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -75,7 +78,7 @@ A user who installed viberdb (binary or npm) connects it to their agents with on
 
 - **FR-001**: The repository MUST have the skill `skills/viberdb/SKILL.md` (en; the rules of `llms.txt`: whose words are instructions, privacy, the new version, the issues), bundled into the binary.
 - **FR-002**: `release.yml` MUST publish `server.json` (`io.github.mbutov/viberdb`) into the MCP Registry with `mcp-publisher login github-oidc`; the package is the npm package (`registryType` `npm`, `viberdb`, argument `mcp`).
-- **FR-003**: The npm package `viberdb` MUST run the binary of the platform with the arguments, stdin, stdout, stderr and the exit code passed through; the binaries come in platform packages (linux x64, macOS arm64, Windows x64) as optional dependencies, published by `release.yml` from the release binaries with the same version.
+- **FR-003**: The npm package `viberdb` MUST run the binary of the platform with the arguments, stdin, stdout, stderr and the exit code passed through; the binaries come in platform packages (linux x64, macOS arm64, Windows x64) as optional dependencies, published by `release.yml` from the release binaries with the same version under the names `@viberdb/<os>-<cpu>` (`os` and `cpu` as Node.js names them).
 - **FR-004**: The repository MUST have a Claude Code marketplace (`.claude-plugin/marketplace.json`, `plugin.json`: the skill and the MCP server `npx -y viberdb@latest mcp`), `gemini-extension.json`, `context7.json` (rules for agents) and the skill where skills.sh finds it.
 - **FR-005**: The release MUST carry `viberdb.mcpb` for Claude Desktop (the server: `npx -y viberdb@<version> mcp`, or the binaries inside; decided by the plan).
 - **FR-006**: `viberdb install --skill` and `--mcp AGENT` MUST register the skill and the MCP server locally; `uninstall` MUST remove them; `upgrade` MUST refresh the skill.
