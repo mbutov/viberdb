@@ -100,7 +100,7 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 - [x] T022 [US1] Avatars (FR-017): the chat picture and the members' avatars into `<id>/avatars/`,
   shown on the pages instead of the initials; from a backup copy with `--backup`
-- [ ] T023 [US1] `sticker_id` (FR-018): the sticker number in the record (27.x `Messages.StickerID`,
+- [x] T023 [US1] `sticker_id` (FR-018): the sticker number in the record (27.x `Messages.StickerID`,
   29.x `Events.Body`), read in `src/viber/sql.rs`
 
 ## Phase 7: Live checks (owner)
