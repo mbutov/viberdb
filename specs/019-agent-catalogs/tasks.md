@@ -23,6 +23,6 @@
 - [x] T011 `.claude-plugin/marketplace.json`, `plugin.json`, `gemini-extension.json`, `context7.json`
 - [x] T012 `viberdb.mcpb` in the release
 - [x] T013 The version check of all of them in `tests/release.rs` and `release.yml`; README badges
-- [ ] T014 Context7: the library added on context7.com, its `url` and `public_key` in `context7.json`
+- [x] T014 Context7: the library is claimed (GitHub account, 2026-12-21), `context7.json` with the rules of npm and the skill
 - [ ] T015 Live: the plugin from the marketplace, `npx skills add`, the extension of Gemini CLI,
   `viberdb.mcpb` in Claude Desktop, the server in the MCP Registry after the release
