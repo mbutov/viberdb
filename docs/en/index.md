@@ -407,6 +407,26 @@ The machine id elsewhere: macOS `ioreg -rd1 -c IOPlatformExpertDevice` (`IOPlatf
 Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid` (with or without the dashes: viberdb also
 tries it without them).
 
+### Moving the history into another Viber
+
+viberdb never writes into a Viber profile, but `decrypt -o FILE` gives the history as a plain SQLite
+file, and Viber takes such a file in place of its own database. To move the history into another
+installation of the same account (a new computer, a reinstalled system, a profile that viberdb does
+not open by itself):
+
+1. `viberdb decrypt -o viber-plain.db` on the old profile (or a copy of it, `--profile DIR`).
+2. Install Viber on the new machine, activate the same account, then quit Viber (from the tray icon:
+   closing the window is not enough).
+3. In the new profile keep a copy of `<phone>/viber.db`, then delete `viber.db`, `viber.db-wal` and
+   `viber.db-shm` of the account and put `viber-plain.db` there as `viber.db`.
+4. Start Viber: it opens the file and encrypts it with the key of the new machine.
+
+Checked with Windows Viber 29.9.2 on an activated profile (2026-12-24): the history was kept and the
+file was encrypted with the machine-id key on the first start. Received files are not in the database:
+copy `ViberDownloads` too. Not checked yet: another machine (the check put the file back into the same
+profile), and a database of a newer Viber put under an older one. Keep
+the copy from step 3 until the history looks right.
+
 ## Privacy
 
 Decrypted copies contain the whole message history. The cache (`~/.cache/viberdb`,
