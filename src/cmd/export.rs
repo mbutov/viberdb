@@ -1,9 +1,13 @@
 //! `export CHAT... -o DIR`: chats into a directory a browser opens without viberdb (spec 003).
 
+use std::collections::HashMap;
+use std::path::PathBuf;
+
 use clap::Args;
 
 use super::ctx::Origin;
 use super::{Ctx, Status, time_arg};
+use crate::backup;
 use crate::base::error::Result;
 use crate::base::paths::{abspath, expand_user};
 use crate::export;
@@ -42,8 +46,18 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         Origin::Backup { entry, .. } => (None, entry.id.clone()),
         Origin::Plain => (None, ctx.source.account.clone().unwrap_or_default()),
     };
-    let src =
-        export::Source { data: &o.data, attachments: att.as_ref(), profile: profile.as_deref(), account: &account };
+    let avatars: HashMap<String, PathBuf> = match &o.origin {
+        Origin::Live(l) => o.data.avatar_files(&l.account.dir)?.into_iter().collect(),
+        Origin::Backup { dir, entry } => backup::manifest::avatar_files(dir, &entry.files),
+        Origin::Plain => HashMap::new(),
+    };
+    let src = export::Source {
+        data: &o.data,
+        attachments: att.as_ref(),
+        profile: profile.as_deref(),
+        account: &account,
+        avatars: &avatars,
+    };
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let dir = abspath(expand_user(&p.output));
     let opts = export::Options {

@@ -66,7 +66,7 @@ pub fn index_page(chats: &[Listed]) -> String {
 /// The page of a chat (`DIR/<id>/index.html`): picture, members, details, months.
 pub fn chat_page(
     chat: &ChatView<'_>,
-    members: &[String],
+    members: &[(String, String)],
     months: &[(String, usize)],
     details: &[(&str, String)],
 ) -> String {
@@ -81,8 +81,11 @@ pub fn chat_page(
     }
     body += "</table>\n";
     if !members.is_empty() {
-        let names: Vec<String> = members.iter().map(|m| esc(m)).collect();
-        body += &format!("<p class=\"muted\">members: {}</p>\n", names.join(", "));
+        body += "<p class=\"muted\">members</p>\n<ul class=\"chats\">\n";
+        for (name, face) in members {
+            body += &format!("<li>{}<span>{}</span></li>\n", avatar(face, name, "../"), esc(name));
+        }
+        body += "</ul>\n";
     }
     body += "<ul class=\"months\">\n";
     for (month, n) in months {

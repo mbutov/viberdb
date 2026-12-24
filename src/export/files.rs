@@ -76,6 +76,23 @@ pub fn copy(
     Ok(Copied { status: found.as_str(), file_path: Some(format!("{rel}/{name}")) })
 }
 
+/// Copies the avatar `source` of `key` (`contact-<id>`, `chat-<id>`) into `chat_dir/avatars/` unless the same
+/// size is there; returns the copy relative to the export directory.
+pub fn copy_avatar(source: &Path, key: &str, (chat_dir, rel): (&Path, &str)) -> Result<String> {
+    let ext = match extension(&source.to_string_lossy()) {
+        "" => ".jpg".to_string(),
+        e if ACTIVE.iter().any(|a| a.eq_ignore_ascii_case(e)) => format!("{e}.txt"),
+        e => e.to_string(),
+    };
+    let name = format!("avatars/{key}{ext}");
+    let target = chat_dir.join(&name);
+    let size = fs::metadata(source).at(source)?.len();
+    if !fs::metadata(&target).is_ok_and(|t| t.len() == size) {
+        copy_whole(source, &target)?;
+    }
+    Ok(format!("{rel}/{name}"))
+}
+
 /// Copies a file through `<target>.part`, private, renamed at the end (FR-011, FR-013).
 fn copy_whole(from: &Path, to: &Path) -> Result<()> {
     if let Some(parent) = to.parent() {
