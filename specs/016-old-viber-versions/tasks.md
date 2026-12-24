@@ -69,3 +69,12 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   a re-encrypted 85) every chat reads, messages = message events + the call - the edits shown by their
   original (the edit, the delete, the file and the photo of the study each version), reactions = the
   reaction events; `contacts`, `search`, `attachments`, `export`, `backup` succeed
+- [x] T015 Linux and macOS (owner 2026-12-25: install the versions and test, the whole profile saved
+  before each update). Done 2026-12-25: an Ubuntu 22.04 VM (Linux 13.3.1.22 -> 18.2.0.2 -> 21.8.0.11 ->
+  23.2.0.3 -> 24.9.0.3 -> 29.7.0.15) and the Mac mini (macOS 18.6.0 -> 21.6.0 -> 24.4.0 -> 24.6.0 ->
+  29.9.2), one profile each activated by the owner (...851), on every version the edit, the delete for
+  everyone, a file, a picture and a reaction, with a reply and a reaction from ...404; each stage kept
+  (`~/viber-old/<n>-<version>`). New schemas `13.4.0.0` (Linux 13.3), `17.7.1.0` (Linux 18.2), 45 (Linux
+  23.2), 52 (Linux 24.9); macOS leaves 18, 40, 51 as Windows. Every stage reads (messages = the sum of
+  the chats, files found) and one backup copy per platform followed all its updates, `backup --check` 0
+  problems. Open: two records of code 0 with status 135 in a community on Linux 18.2 (shown as `type0`)

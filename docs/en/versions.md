@@ -17,14 +17,24 @@ the codes on [the codes page](codes.md).
 | 26.0.0 | Windows | 60 | plain; a new profile SEE | read (plain; SEE not checked) |
 | 26.8.4 | Windows | 67 | plain; a new profile SEE | read (plain; SEE not checked) |
 | 27.3.0 | Windows | 69 | plain; a new profile SEE | read (plain; SEE not checked) |
+| 13.3.1.22 | Linux | `13.4.0.0` | plain | read |
+| 18.2.0.2 | Linux | `17.7.1.0` | plain | read |
+| 21.8.0.11 | Linux | 40 | plain | read |
+| 23.2.0.3 | Linux | 45 | plain | read |
+| 24.9.0.3 | Linux | 52 | plain | read |
+| 18.6.0 | macOS | 18 | plain | read |
+| 21.6.0 | macOS | 40 | plain | read |
+| 24.4.0, 24.6.0 | macOS | 51 | plain | read |
 | 27.3.0.2 | Linux | 69 | SEE | read |
-| 29.7.0.15 | Linux | 83 | SEE | read |
-| 29.9.2 | macOS | the tables of 83 | SEE | read |
+| 29.7.0.15 | Linux | 83 | SEE; an updated profile plain | read |
+| 29.9.2 | macOS | the tables of 83; an updated profile 85 | SEE; an updated profile plain | read |
 | 29.9.2 | Windows | 85 | SEE | read |
 | 29.11 | Windows | 86 | SEE | read |
 
 * "Read": the commands of viberdb read the live profile and its copies, and `backup` keeps them;
-  checked on live profiles (the Windows versions on the profiles of the study, one after another). An
+  checked on live profiles: the versions of each platform on one profile of the study, updated one
+  after another (Windows 13.9 -> 27.3 -> 29.11, Linux 13.3 -> 29.7, macOS 18.6 -> 29.9.2), so the old
+  Linux and macOS rows are plain databases; a new profile of those versions was not checked. An
   encrypted profile of Windows 23.9-27.3 has the key viberdb knows (the SID of the user up to 26.0, the
   machine id from 26.8.4), but it was not checked.
 * The tables of the history are the same from `13.9.0.2` to 69: viberdb reads them alike, and the
@@ -65,11 +75,15 @@ The history tables of every old schema are those of 69: `Events`, `Messages`, `C
 
 | Schema | Viber | Differs from 69 |
 | --- | --- | --- |
+| `13.4.0.0` | Linux 13.3 | as `13.9.0.2`, but no `Reminders` and no `Messages.AdminsReactions`, `MembersReactions`, `PrevReaction` |
 | `13.9.0.2` | 13.9 | `Versions(VersionID, VersionNumber, TimeStamp, Status, Title)`, one row per start with `Status` 3; `Contact` has `ViberContact`, `EncryptedNumber`, `VID` (and an index on `EncryptedNumber`); no `ChatInfo.PGSearchExFlags`; `Reminders` without `DismissTimeStamp`, `Title`, `AdvanceToEvent`, `Flags`; no `ContactMetaData`; no `Messages.SelfReaction`, `PrevSelfReaction`; the views tell a read message by bit 0x80 of `ChatInfo.Flags`, `EventInfo` has no `ChatType`; no indexes `Events(ChatID, Direction, Token)` and `Events(ChatID, ContactID)` |
+| `17.7.1.0` | Linux 18.2 | as 18, but `Versions` still in the five columns of `13.9.0.2`: the release stops at the last string step and does not run step 18 |
 | 18 | 18.8 | `Versions(VersionNumber, TimeStamp)` as in 69; `ChatInfo.PGSearchExFlags` (the last column); the four columns of `Reminders`; the views of 69 without the reaction columns; `Contact` as in `13.9.0.2`; no `ContactMetaData`, no reaction columns, neither of the two indexes |
 | 40 | 21.6 | as 18, but `Contact` without `ViberContact`, and no triggers `delete_contact`, `update_DownloadID` |
+| 45 | Linux 23.2 | as 40 (and 48) |
 | 48 | 23.9 | as 40 |
 | 51 | 24.5 | as 48 plus `ContactMetaData`, `Messages.SelfReaction`, `PrevSelfReaction` (and in the views), the trigger `delete_contact` |
+| 52 | Linux 24.9 | as 51 |
 | 59 | 25.9 | as 51 plus the trigger `update_DownloadID` |
 | 60 | 26.0 | as 59 |
 | 67 | 26.8.4 | as 69 without the index `Events(ChatID, ContactID)` |

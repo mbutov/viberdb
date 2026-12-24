@@ -7,8 +7,10 @@ use crate::base::error::Result;
 use crate::base::sqlite;
 
 /// The schemas docs/en/versions.md describes and viberdb reads: those the Viber versions leave (spec 014
-/// FR-008, 016 FR-001, FR-006); `13.9.0.2` is the string schema of Viber 13.9, before the integer steps.
-pub const DESCRIBED: [&str; 12] = ["13.9.0.2", "18", "40", "48", "51", "59", "60", "67", "69", "83", "85", "86"];
+/// FR-008, 016 FR-001, FR-006); `13.4.0.0`, `13.9.0.2`, `17.7.1.0` are string schemas (Linux 13.3, Windows
+/// 13.9, Linux 18.2), before the integer steps.
+pub const DESCRIBED: [&str; 16] =
+    ["13.4.0.0", "13.9.0.2", "17.7.1.0", "18", "40", "45", "48", "51", "52", "59", "60", "67", "69", "83", "85", "86"];
 
 /// The newest schema viberdb knows; a newer one is kept aside by the backup (spec 002).
 pub fn newest() -> i64 {
@@ -147,7 +149,7 @@ mod tests {
             assert!(described(Some(v)), "{v}");
         }
         assert!(described(Some("86.0.0.0")));
-        for v in ["13.0.0.0", "45.0.0.0", "87.0.0.0", "17.7.1.0"] {
+        for v in ["13.0.0.0", "46.0.0.0", "87.0.0.0", "17.7.0.0"] {
             assert!(!described(Some(v)), "{v}");
         }
         assert!(!described(None));

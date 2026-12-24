@@ -7,9 +7,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 * `backup` of an open database (a profile of Viber 13.9-27.3 never encrypted) or of one encrypted with
   reserve 0 failed with "unexpected end of file"; it works now.
-* The databases of Windows Viber 13.9-26.8 (schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67) are read and
-  backed up like those of 27.x; when the profile reaches 29.x, the backup copy is translated into 83 as from
-  69 (spec 016).
+* The databases of Viber 13.3-26.8 (Windows 13.9-26.8, Linux 13.3-24.9, macOS 18.6-24.6; schemas
+  `13.4.0.0`, `13.9.0.2`, `17.7.1.0`, 18, 40, 45, 48, 51, 52, 59, 60, 67) are read and backed up like those of
+  27.x; when the profile reaches 29.x, the backup copy is translated into 83 as from 69 (spec 016).
 
 ## 0.8.0 (2026-12-24)
 

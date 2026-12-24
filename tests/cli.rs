@@ -65,8 +65,8 @@ fn info_shows_the_schema_as_viber_wrote_it() {
         ("create table Versions(VersionID INTEGER PRIMARY KEY, VersionNumber TEXT, TimeStamp INT, Status INT, Title TEXT);
           insert into Versions(VersionNumber, TimeStamp, Status, Title) values ('13.9.0.2', 0, 3, 'Default version')",
          serde_json::json!("13.9.0.2"), true),
-        ("create table Versions(VersionNumber TEXT, TimeStamp INT); insert into Versions values ('45.0.0.0', 0)",
-         serde_json::json!(45), false),
+        ("create table Versions(VersionNumber TEXT, TimeStamp INT); insert into Versions values ('46.0.0.0', 0)",
+         serde_json::json!(46), false),
     ] {
         let d = tempfile::tempdir().unwrap();
         let db = plain_db(d.path());
