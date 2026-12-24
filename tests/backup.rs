@@ -923,20 +923,28 @@ impl Drop for Following {
 fn copy_until(v: &Viber, what: &str, ok: impl Fn(&[Value]) -> bool) -> Vec<Value> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     loop {
-        if v.manifest_exists() {
-            let copy = v.on_copy(&["--format", "json", "messages", "Alice"]);
+        // the first run writes the manifest before the history: until then the copy is not readable
+        let dir = v.backup_dir();
+        let (rc, out, _) = v.bare(&[
+            "--profile",
+            "/nonexistent",
+            "--machine-id",
+            "other",
+            "--backup",
+            dir.to_str().unwrap(),
+            "--format",
+            "json",
+            "messages",
+            "Alice",
+        ]);
+        if rc == 0 {
+            let copy: Vec<Value> = out.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
             if ok(&copy) {
                 return copy;
             }
         }
         assert!(std::time::Instant::now() < deadline, "the copy has not {what} within 30 s");
         std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-}
-
-impl Viber {
-    fn manifest_exists(&self) -> bool {
-        self.backup_dir().join("viberdb-backup.json").is_file()
     }
 }
 
