@@ -143,3 +143,25 @@ fn a_repeated_run_keeps_what_viber_lost() {
     assert!(html["file_path"].as_str().unwrap().ends_with(".html.txt"), "an active file is not a page: {html}");
     assert!(!out.join("10").join("stale.jpg.part").exists(), "an interrupted run leaves nothing behind");
 }
+
+#[test]
+fn a_period_another_account_and_an_empty_period() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    let chats = vec![data.resolve_chat("10").unwrap()];
+    // only the second message (one minute after T0)
+    let t0 = crate::history::fixtures::T0;
+    let o = Options { since: Some(t0 + 30_000), until: Some(t0 + 90_000), ..options(&out, false) };
+    let src = Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001" };
+    let s = run(&src, &chats, &o, &mut |_| {}).unwrap();
+    assert_eq!((s.messages, s.files.files), (1, 1));
+    let mut notes = Vec::new();
+    let later = Options { since: Some(t0 + 10_000_000), ..options(&out, false) };
+    let s = run(&src, &chats, &later, &mut |n| notes.push(n.to_string())).unwrap();
+    assert_eq!(s.messages, 1, "the export keeps what it had");
+    assert!(notes.iter().any(|n| n.contains("no messages")), "{notes:?}");
+    let other = Source { account: "+375000000009", ..src };
+    let err = run(&other, &chats, &options(&out, false), &mut |_| {}).unwrap_err().to_string();
+    assert!(err.contains("another account"), "{err}");
+}
