@@ -1,8 +1,11 @@
 //! An interruption (Ctrl+C; on Unix also SIGTERM and SIGHUP) while viberdb writes a file with the history
 //! outside its cache (`decrypt -o`): the half-written temporary file is deleted before the process ends.
+//! A process that runs until stopped (`backup --follow`) asks for a gentle stop instead: the first
+//! interruption only sets a flag it looks at between two updates; a second one ends the process at once.
 #![allow(unsafe_code, reason = "signal and console handlers are calls into the C library and the Windows API")]
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// While it lives, an interruption deletes the file at the path.
 pub struct RemoveOnInterrupt(());
@@ -20,6 +23,27 @@ impl Drop for RemoveOnInterrupt {
     }
 }
 
+/// Whether the first interruption only asks to stop (set once by `gentle_stop`, for the rest of the process).
+static GENTLE: AtomicBool = AtomicBool::new(false);
+/// An interruption came while stops were gentle.
+static STOP: AtomicBool = AtomicBool::new(false);
+
+/// From now on the first interruption only asks to stop (`stop_asked`); a second one ends the process.
+pub fn gentle_stop() {
+    GENTLE.store(true, Ordering::SeqCst);
+    os::set(None);
+}
+
+/// Whether an interruption asked to stop (after `gentle_stop`).
+pub fn stop_asked() -> bool {
+    STOP.load(Ordering::SeqCst)
+}
+
+/// In the handler: true when the interruption is only a request to stop (the first one while gentle).
+fn asks_only() -> bool {
+    GENTLE.load(Ordering::SeqCst) && !STOP.swap(true, Ordering::SeqCst)
+}
+
 #[cfg(unix)]
 mod os {
     use std::ffi::CString;
@@ -34,6 +58,10 @@ mod os {
     static INSTALL: Once = Once::new();
 
     extern "C" fn on_signal(sig: libc::c_int) {
+        // atomics only: async-signal-safe
+        if super::asks_only() {
+            return;
+        }
         let p = PATH.swap(null_mut(), Ordering::SeqCst);
         // SAFETY: unlink, signal and raise are async-signal-safe; `p` is a NUL-terminated string that nobody
         // frees once it is out of PATH. The default action then ends the process as the signal would have.
@@ -75,6 +103,9 @@ mod os {
 
     /// Runs in a thread of its own; returning 0 lets the default handler end the process.
     unsafe extern "system" fn on_ctrl(_kind: u32) -> windows_sys::core::BOOL {
+        if super::asks_only() {
+            return 1;
+        }
         if let Ok(mut p) = PATH.lock()
             && let Some(p) = p.take()
         {

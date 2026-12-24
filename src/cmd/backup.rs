@@ -30,35 +30,55 @@ pub struct Params {
     /// (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
     #[arg(long = "add", value_name = "SOURCE", conflicts_with = "check")]
     pub add: Vec<String>,
+    /// keep the copy up to date until stopped (Ctrl+C): update it after Viber writes, at most once per --every
+    #[arg(long, conflicts_with_all = ["check", "add"])]
+    pub follow: bool,
+    /// with --follow: the least number of seconds between two updates of the copy, 1-3600
+    #[arg(long, value_name = "SECONDS", default_value_t = 60, requires = "follow")]
+    pub every: u64,
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let s = &ctx.source;
     let dir = abspath(paths::expand_user(&p.dir));
-    let outcome = if p.check {
-        backup::check(&dir, p.repair)?
-    } else {
-        let prof = ctx.profile()?;
-        let add = sources(ctx, &p.add, &dir)?;
-        let opts = backup::Options {
-            dir: &dir,
-            no_files: p.no_files,
-            force: p.force,
-            account: s.account.as_deref(),
-            key: ctx.key()?,
-            refresh: s.refresh,
-            cache_dir: crate::store::cache::default_dir(),
-            add: &add,
-        };
-        backup::run(&prof, &opts)?
+    if p.follow {
+        return super::backup_follow::run(ctx, p, &dir, sink);
+    }
+    let outcome = if p.check { backup::check(&dir, p.repair)? } else { update(ctx, p, &dir)? };
+    print(&outcome, sink, |_| true)?;
+    Ok(if outcome.failed { Status::Failed } else { Status::Ok })
+}
+
+/// One update of the copy in `dir` (a run of `backup DIR`).
+pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcome> {
+    let s = &ctx.source;
+    let prof = ctx.profile()?;
+    let add = sources(ctx, &p.add, dir)?;
+    let opts = backup::Options {
+        dir,
+        no_files: p.no_files,
+        force: p.force,
+        account: s.account.as_deref(),
+        key: ctx.key()?,
+        refresh: s.refresh,
+        cache_dir: crate::store::cache::default_dir(),
+        add: &add,
     };
+    backup::run(&prof, &opts)
+}
+
+/// The notes of a run on stderr, its records (those `keep` takes) on stdout.
+pub(super) fn print(
+    outcome: &backup::Outcome,
+    sink: &mut dyn Sink,
+    keep: impl Fn(&serde_json::Map<String, serde_json::Value>) -> bool,
+) -> Result<()> {
     for line in &outcome.notes {
         sink.note(line);
     }
-    for r in &outcome.rows {
+    for r in outcome.rows.iter().filter(|r| keep(r)) {
         sink.record(&Row { json: r.clone(), text: backup::row_text(r) })?;
     }
-    Ok(if outcome.failed { Status::Failed } else { Status::Ok })
+    Ok(())
 }
 
 /// The sources of `--add` (spec 004 FR-002, research R3): a backup copy (it has the manifest), a profile

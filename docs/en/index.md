@@ -307,6 +307,7 @@ messages, thumbnails and avatars are copied once each.
 ```bash
 mkdir -p /backup/viber
 viberdb backup /backup/viber                     # from cron, e.g. every hour
+viberdb backup /backup/viber --follow            # or all the time, until Ctrl+C
 viberdb --backup /backup/viber chats             # read the copy like the profile
 viberdb --backup /backup/viber search "invoice"
 viberdb --backup /backup/viber attachments 23 --copy-to ./files
@@ -325,6 +326,14 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   history; the manifest names the current one), `files/`, `avatars/`, `previous/` (the history before
   Viber changed the schema of its database). The copy is not encrypted: the files are private to the
   user (0700 / 0600 on Linux and macOS); encrypting the disk or the upload is up to you.
+* `--follow` keeps the copy up to date until stopped: it looks at the files of Viber every 2 seconds
+  and, after Viber wrote, updates the copy as a run of `backup` would, at most once per `--every`
+  seconds (1-3600, default 60) and at the latest `--every` seconds after the change. A message that
+  stayed in Viber that long is in the copy even if it is deleted soon after; a run from cron misses a
+  message that came and went between two runs. While Viber does not write, nothing is written. The
+  records of updates that wrote something go to stdout, problems to stderr once (an absent profile or
+  a disk that went away: it tries again). The first Ctrl+C or SIGTERM writes the changes not yet in
+  the copy and stops; a second one stops at once (the copy stays as it was before the update).
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
 * Messages deleted in Viber stay with their text and file and the mark in the table `ViberdbDeleted`;

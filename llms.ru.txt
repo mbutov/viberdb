@@ -114,6 +114,9 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   stderr). `--backup DIR` читает копию командами `info`, `chats`, `contacts`, `messages`, `search`,
   `attachments`, `sql` (но не `decrypt`, `watch`, `events`). Запускайте `backup`, только если
   пользователь попросил резервную копию.
+  `backup DIR --follow [--every SECONDS]` держит копию свежей, пока его не остановят (Ctrl+C, SIGTERM):
+  после записи Viber, не чаще раза в `--every` (по умолчанию 60 с); запускайте, только если пользователь
+  попросил.
   `backup DIR --add SOURCE` сливает в копию другую резервную копию, копию профиля или обычный файл (с
   `--account`).
 - `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - этот текст (или базу для `sql` целиком:
