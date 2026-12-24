@@ -44,15 +44,15 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 5: Old schemas (FR-004, FR-008)
 
-- [ ] T010 `tests/support/history.rs`: schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67 (the
+- [x] T010 `tests/support/history.rs`: schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67 (the
   differences of versions.md); golden outputs of the reading commands on each, in the formats each
   occurs in
-- [ ] T011 Fields an old schema lacks are empty, not made up (FR-004); `info` `schema_described`
+- [x] T011 Fields an old schema lacks are empty, not made up (FR-004); `info` `schema_described`
 
 ## Phase 6: Backup of an old profile (FR-005)
 
-- [ ] T012 `viber/migrate.rs`: steps from each old schema to 69 (R5); the backup migrates an old
-  profile; tests on synthetic databases
+- [x] T012 `viber/migrate.rs`: an old schema goes to 83 with the 69 -> 83 migration, no steps of our own
+  (R5, revised); the backup keeps an old profile and follows its updates; tests on synthetic databases
 - [ ] T013 SC-002 in the VM: our migration against Viber's on the kept profiles of each version
 
 ## Phase 7: Live checks

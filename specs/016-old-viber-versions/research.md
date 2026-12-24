@@ -36,7 +36,17 @@
 
 ## R5. Migration of old schemas in the backup (FR-005)
 
-- **Decision**: own steps from each old schema to 69 (the differences of `docs/en/versions.md`), then
+- **Decision (revised 2026-12-25, for the owner to review)**: no steps of our own before 69. The
+  history tables of `13.9.0.2` .. 69 are the same, and the columns that differ (`Contact.ViberContact`,
+  `EncryptedNumber`, `VID`, `Messages.SelfReaction`, `PrevSelfReaction`, the five columns of
+  `Versions` in 13.9) are not read; the backup keeps an old history in its own schema (one family with
+  69, `schema::family`) and, when the profile reaches 29.x, translates it with the 69 -> 83 migration,
+  which adds the missing columns and turns `Versions` of 13.9 into two columns. Viber's steps 13.9 ..
+  69 also fix data and delete rows (step 14.0, 16.1, 17.5.1.23, 38, 39, 54-58, 67, 69); the backup does
+  not repeat them: a row Viber's own upgrade dropped stays in the copy, marked deleted in Viber, which
+  is what a backup is for. SC-002 is then: every row both have is the same, and the rows only the copy
+  has are those Viber's steps deleted.
+- **First decision**: own steps from each old schema to 69 (the differences of `docs/en/versions.md`), then
   the existing 69 -> 83 migration; checked against the result of Viber's own upgrade on the kept
   profiles of each version (SC-002).
 - **Rationale**: the steps of Viber are known (study of 2026-12-23), but their SQL stays out of the

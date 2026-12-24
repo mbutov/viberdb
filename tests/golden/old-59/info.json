@@ -1,0 +1,24 @@
+{
+  "plain": "<TMP>/plain.db",
+  "decrypted": "<TMP>/plain.db",
+  "schema_version": 59,
+  "schema_described": true,
+  "viber_version": "25.9.0.0",
+  "events": 25,
+  "chats": 8,
+  "contacts": 6,
+  "last_event": "2025-12-06 06:17:40",
+  "update": {
+    "check": false,
+    "check_days": 7,
+    "config": "<TMP>/config/viberdb/config.toml",
+    "checked": null,
+    "latest": null,
+    "newer": false
+  },
+  "service": null,
+  "agents": {
+    "skill": [],
+    "mcp": []
+  }
+}

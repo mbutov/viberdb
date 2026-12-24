@@ -187,14 +187,13 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
     entry.in_profile = true;
     let fingerprint = crate::store::cache::fingerprint(&d.cache)?;
     let schema = history::describe(&d.cache.db)?.0;
-    let newest = crate::viber::schema::KNOWN.iter().max().copied().unwrap_or(0);
-    if schema.is_some_and(|s| s > newest) {
+    if schema.is_some_and(|s| s > crate::viber::schema::newest()) {
         let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
         let rebuild = (!saved).then_some(fingerprint);
         let sources = Vec::new();
         return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true, sources });
     }
-    if schema.is_some_and(|s| !crate::viber::schema::KNOWN.contains(&s)) {
+    if schema.is_some_and(|s| crate::viber::schema::family(s).is_none()) {
         return fail(format!(
             "account {}: the database has schema {}, which viberdb does not support",
             acc.id,

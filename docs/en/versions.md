@@ -8,14 +8,14 @@ the codes on [the codes page](codes.md).
 
 | Viber | Platform | Schema | Database | viberdb |
 | --- | --- | --- | --- | --- |
-| 13.9.1.10 | Windows | `13.9.0.2` | plain | described, not read yet |
-| 18.8.0.4 | Windows | 18 | plain | described, not read yet |
-| 21.6.0.2 | Windows | 40 | plain; a new profile SEE | described, not read yet |
-| 23.9.0.4 | Windows | 48 | plain; a new profile SEE | described, not read yet |
-| 24.5.0 | Windows | 51 | plain; a new profile SEE | described, not read yet |
-| 25.9.0 | Windows | 59 | plain; a new profile SEE | described, not read yet |
-| 26.0.0 | Windows | 60 | plain; a new profile SEE | described, not read yet |
-| 26.8.4 | Windows | 67 | plain; a new profile SEE | described, not read yet |
+| 13.9.1.10 | Windows | `13.9.0.2` | plain | read |
+| 18.8.0.4 | Windows | 18 | plain | read |
+| 21.6.0.2 | Windows | 40 | plain; a new profile SEE | read |
+| 23.9.0.4 | Windows | 48 | plain; a new profile SEE | read (plain; SEE not checked) |
+| 24.5.0 | Windows | 51 | plain; a new profile SEE | read (plain; SEE not checked) |
+| 25.9.0 | Windows | 59 | plain; a new profile SEE | read (plain; SEE not checked) |
+| 26.0.0 | Windows | 60 | plain; a new profile SEE | read (plain; SEE not checked) |
+| 26.8.4 | Windows | 67 | plain; a new profile SEE | read (plain; SEE not checked) |
 | 27.3.0 | Windows | 69 | plain; a new profile SEE | read (plain; SEE not checked) |
 | 27.3.0.2 | Linux | 69 | SEE | read |
 | 29.7.0.15 | Linux | 83 | SEE | read |
@@ -23,13 +23,20 @@ the codes on [the codes page](codes.md).
 | 29.9.2 | Windows | 85 | SEE | read |
 | 29.11 | Windows | 86 | SEE | read |
 
-* "Read": the commands of viberdb read the live profile and its copies. "Described": this
-  documentation describes the schema and its transition to the next one; viberdb does not read a
-  schema older than 69 yet. An encrypted profile of Windows 26.8.4 or 27.3 has the key viberdb knows,
-  but it was not checked.
+* "Read": the commands of viberdb read the live profile and its copies, and `backup` keeps them;
+  checked on live profiles (the Windows versions on the profiles of the study, one after another). An
+  encrypted profile of Windows 23.9-27.3 has the key viberdb knows (the SID of the user up to 26.0, the
+  machine id from 26.8.4), but it was not checked.
+* The tables of the history are the same from `13.9.0.2` to 69: viberdb reads them alike, and the
+  columns that differ ([Old schemas](#old-schemas)) are not among those it reads. When the profile
+  reaches 29.x, `backup` translates its copy into 83 as it does from 69. Viber's own steps up to 69 also
+  fix and delete rows (chats without a pair, events without a chat); the translation of viberdb leaves
+  the data as it is, so the copy keeps such rows, marked deleted in Viber.
 * The schema is the one a version leaves after it starts; a profile of an older version is brought to
   it on the first start. Other releases (19.x, 20.x, 22.x, 28.x) may leave a schema between the
-  described ones: its tables are those of the transitions around it.
+  described ones: its tables are those of the transitions around it. viberdb reads one between
+  `13.9.0.2` and 69 like its neighbours; one between 69 and 83 (no release is known to stop there) the
+  backup refuses.
 * Viber older than 13.9, and the schemas it left (the string steps before `13.9.0.2`), are not
   supported: such a version cannot be installed and checked.
 

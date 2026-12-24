@@ -6,11 +6,14 @@ use rusqlite::Connection;
 use crate::base::error::Result;
 use crate::base::sqlite;
 
-/// The schemas of the account database viberdb reads (docs/en/schema.md, spec 014 FR-001).
-pub const KNOWN: [i64; 4] = [69, 83, 85, 86];
-/// The schemas docs/en/versions.md describes: those the Viber versions leave, read or not (spec 014
-/// FR-008, 016 FR-006); `13.9.0.2` is the string schema of Viber 13.9, before the integer steps.
+/// The schemas docs/en/versions.md describes and viberdb reads: those the Viber versions leave (spec 014
+/// FR-008, 016 FR-001, FR-006); `13.9.0.2` is the string schema of Viber 13.9, before the integer steps.
 pub const DESCRIBED: [&str; 12] = ["13.9.0.2", "18", "40", "48", "51", "59", "60", "67", "69", "83", "85", "86"];
+
+/// The newest schema viberdb knows; a newer one is kept aside by the backup (spec 002).
+pub fn newest() -> i64 {
+    DESCRIBED.iter().filter_map(|v| number(v)).max().unwrap_or(0)
+}
 
 /// The tables of Viber 27.x (schema 69) or 29.x (83, 85 and newer with the same tables), told by
 /// `Events.MessageType`.
@@ -82,9 +85,20 @@ pub fn version_text(con: &Connection, db: &str) -> Option<String> {
     con.query_row(&sql, [], |r| r.get_ref(0).map(sqlite::text)).ok().map(|v| v.trim().to_string())
 }
 
-/// The schema of a database as a number (69.0.0.0 -> 69); none for a string schema such as `13.9.0.2`.
+/// The schema of a database as a number (69.0.0.0 -> 69), a string schema by its place among the steps
+/// (`13.9.0.2` -> 13, see `rank`).
 pub fn version(con: &Connection, db: &str) -> Option<i64> {
-    version_text(con, db).as_deref().and_then(number)
+    version_text(con, db).as_deref().and_then(rank)
+}
+
+/// The place of a schema among the steps of Viber: the number of an integer step; for a string step
+/// (`3.1.0.0` .. `17.7.1.0`, before the integer steps that start at 18) its first number, so that the
+/// order holds (`13.9.0.2` -> 13).
+pub fn rank(version: &str) -> Option<i64> {
+    number(version).or_else(|| {
+        let parts: Vec<i64> = version.split('.').map(str::parse).collect::<std::result::Result<_, _>>().ok()?;
+        parts.first().copied().filter(|&n| n < 18 && parts.len() == 4)
+    })
 }
 
 /// The number of a schema `N.0.0.0` (or `N`); none for a string step of Viber (`13.9.0.2`).
@@ -108,10 +122,12 @@ pub fn described(version: Option<&str>) -> bool {
     })
 }
 
-/// Schemas with the same tables: 83, 85 and 86; None for a schema viberdb does not know.
+/// Schemas with the same tables of the history (as `rank`): Viber 13.9 to 27.x (13.9.0.2 up to 69: the
+/// steps between change other tables and columns viberdb does not need, docs/en/versions.md) and 29.x
+/// (83, 85, 86); None for a schema viberdb does not know (70-82 are steps no release stopped at).
 pub fn family(schema: i64) -> Option<i64> {
     match schema {
-        69 => Some(69),
+        13..=69 => Some(69),
         83 | 85 | 86 => Some(83),
         _ => None,
     }
@@ -135,7 +151,22 @@ mod tests {
             assert!(!described(Some(v)), "{v}");
         }
         assert!(!described(None));
-        assert!(KNOWN.iter().all(|k| DESCRIBED.contains(&k.to_string().as_str())));
+        assert_eq!(newest(), 86);
+    }
+
+    #[test]
+    fn ranks_and_families_of_the_steps() {
+        for (v, r) in [("13.9.0.2", Some(13)), ("17.7.1.0", Some(17)), ("18.0.0.0", Some(18)), ("69.0.0.0", Some(69))] {
+            assert_eq!(rank(v), r, "{v}");
+        }
+        for v in ["18.1.0.0", "x.1.0.0", "13.9", ""] {
+            assert_eq!(rank(v), None, "{v}");
+        }
+        for v in DESCRIBED {
+            assert!(rank(v).and_then(family).is_some(), "{v} has a family");
+        }
+        assert_eq!((family(13), family(45), family(69), family(83)), (Some(69), Some(69), Some(69), Some(83)));
+        assert_eq!((family(12), family(70), family(82), family(87)), (None, None, None, None));
     }
 
     /// Every described schema is in the table of versions of docs/{en,ru}/versions.md (016 FR-006, FR-007).

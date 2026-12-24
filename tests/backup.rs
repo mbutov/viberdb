@@ -686,6 +686,77 @@ fn an_update_of_viber_translates_the_copy_and_keeps_the_old_one() {
     assert_eq!(check(&v, false), (0, vec![]));
 }
 
+/// HISTORY_69 as Viber 13.9 keeps it (spec 016): the string schema in a Versions of five columns.
+fn history_13_9() -> String {
+    HISTORY_69
+        .replace(
+            "create table Versions(VersionNumber TEXT, TimeStamp INT);",
+            "create table Versions(VersionID INTEGER PRIMARY KEY AUTOINCREMENT, VersionNumber VARCHAR(20),
+                                   TimeStamp LONGINT NOT NULL, Status SMALLINT NOT NULL, Title VARCHAR(200));",
+        )
+        .replace(
+            "insert into Versions values ('69.0.0.0', 1);",
+            "insert into Versions values (1, '13.9.0.2', 1, 3, 'v');",
+        )
+        .replace("'27.3.0.2'", "'13.9.1.10'")
+}
+
+/// The same profile after Viber 21.6 (schema 40) with one more message, the one HISTORY gets as NEW_MESSAGE.
+fn history_40() -> String {
+    format!(
+        "{}
+         insert into Events values (6, 1765000240000, 0, 0, 10, 2, 1004);
+         insert into Messages values (6, 1, 'новое', null, '', '', null);",
+        HISTORY_69
+            .replace(
+                "insert into Versions values ('69.0.0.0', 1);",
+                "insert into Versions values ('13.9.0.2', 1), ('18.0.0.0', 2), ('40.0.0.0', 3);"
+            )
+            .replace("'27.3.0.2'", "'21.6.0.2'")
+    )
+}
+
+#[test]
+fn a_copy_started_on_viber_13_9_follows_the_updates_to_29() {
+    let mut v = Viber::with_history(&history_13_9());
+    let r = &v.backup(&[])[0];
+    assert_eq!(r["messages"].as_i64(), Some(5), "{r}");
+    assert_eq!(v.manifest()["accounts"][0]["schema_version"].as_i64(), Some(13), "13.9.0.2 ranks as 13");
+    // Viber 21.6 went through the steps up to 40 (Versions in two columns) and got a message
+    v.replace(&history_40());
+    let r = &v.backup(&[])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["new_messages"].as_i64(), r["deleted"].as_i64()),
+        (Some(6), Some(1), Some(0))
+    );
+    // Viber 29.7 translated it to 83 and dropped the sticker
+    v.replace(&format!("{HISTORY}\n{NEW_MESSAGE}"));
+    let r = &v.backup(&[])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["new_messages"].as_i64(), r["deleted"].as_i64()),
+        (Some(6), Some(0), Some(1)),
+        "{r}"
+    );
+    let acc = &v.manifest()["accounts"][0];
+    assert_eq!(acc["schema_version"].as_i64(), Some(83));
+    let changes: Vec<(i64, i64)> = acc["schema_changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| (c["from"].as_i64().unwrap(), c["to"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(changes.last(), Some(&(40, 83)), "{changes:?}");
+    let kinds: Vec<String> = v
+        .on_copy(&["--format", "json", "messages", "Alice"])
+        .iter()
+        .map(|m| {
+            format!("{}:{}", m["type"].as_str().unwrap(), m.get("deleted_for").and_then(Value::as_str).unwrap_or("-"))
+        })
+        .collect();
+    assert_eq!(kinds, ["text:-", "text:-", "sticker:me", "text:-", "text:-"]);
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
 #[test]
 fn a_schema_newer_than_viberdb_knows_is_kept_aside() {
     let mut v = Viber::new();
