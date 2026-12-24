@@ -4,7 +4,8 @@
 
 use rusqlite::Connection;
 
-use super::schema::{Generation, columns};
+use super::codes::{CALL, EVENT_CALL, EVENT_MESSAGE};
+use super::schema::{Generation, columns, has_column};
 use crate::base::error::Result;
 
 /// What the ids of a column are.
@@ -45,22 +46,37 @@ pub fn carried(generation: Generation) -> Vec<Table> {
         table("ChatRelation", "ChatID", Id::Chat, PEOPLE),
         table("Events", "EventID", Id::Event, BOTH),
     ];
-    out.push(match generation {
-        Generation::V27 => table("Messages", "EventID", Id::Event, &[]),
-        Generation::V29 => Table { ignore: true, ..table("Reactions", "ReactionID", Id::Reaction, BOTH) },
-    });
+    match generation {
+        // a call of 27.x is an event with a row of Calls (spec 016 T015)
+        Generation::V27 => {
+            out.push(table("Messages", "EventID", Id::Event, &[]));
+            out.push(table("Calls", "EventID", Id::Event, &[]));
+        }
+        Generation::V29 => out.push(Table { ignore: true, ..table("Reactions", "ReactionID", Id::Reaction, BOTH) }),
+    }
     out
 }
 
-/// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code).
-pub fn messages(generation: Generation, db: &str) -> String {
-    match generation {
+/// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code); on 27.x the calls too,
+/// as messages of type CALL (as on 29.x and in the reading, spec 016 FR-011).
+pub fn messages(con: &Connection, generation: Generation, db: &str) -> Result<String> {
+    Ok(match generation {
         Generation::V29 => format!("select EventID, Token, ChatID, TimeStamp, Direction, MessageType from {db}.Events"),
-        Generation::V27 => format!(
-            "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type from {db}.Events e \
-             join {db}.Messages m on m.EventID = e.EventID where e.Type = 0"
-        ),
-    }
+        Generation::V27 => {
+            let calls = if has_column(con, db, "Calls", "EventID")? {
+                format!(
+                    " union all select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, {CALL} from {db}.Events e \
+                     join {db}.Calls c on c.EventID = e.EventID where e.Type = {EVENT_CALL}"
+                )
+            } else {
+                String::new()
+            };
+            format!(
+                "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type from {db}.Events e \
+                 join {db}.Messages m on m.EventID = e.EventID where e.Type = {EVENT_MESSAGE}{calls}"
+            )
+        }
+    })
 }
 
 /// `"name"` if the columns have it, else null.

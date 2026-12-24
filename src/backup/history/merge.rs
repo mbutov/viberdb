@@ -40,7 +40,7 @@ enum Key {
 }
 
 pub(super) fn load_messages(con: &Connection, layout: Generation, db: &str) -> Result<Vec<Msg>> {
-    let mut st = con.prepare(&sql::messages(layout, db))?;
+    let mut st = con.prepare(&sql::messages(con, layout, db)?)?;
     let mut rows = st.query([])?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
