@@ -6,3 +6,6 @@ unsee/build/
 /target
 /local/
 mcpb/server/
+# the skills of Spec Kit stay on the machine (`specify init` puts them there): the repository has one
+# skill, skills/viberdb, the one catalogs of agents (skills.sh) list
+/.claude/skills/
