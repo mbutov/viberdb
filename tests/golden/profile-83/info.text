@@ -7,6 +7,8 @@ account     : 375000000001 Me default=true viber.db=true
 account     : 375000000001
 decrypted   : <TMP>/cache/viberdb/375000000001.db
 key_scheme  : machine-id
+db_format   : see
+page_reserve: 12
 cache       : <TMP>/cache/viberdb/375000000001.db
 cached      : false
 synced      : <NOW>

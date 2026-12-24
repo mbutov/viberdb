@@ -7,12 +7,23 @@ use std::io::{BufWriter, Write};
 use super::pages::{check_key, patch_header, read_counter};
 use super::report::stale;
 use super::update::record_deletions;
-use super::{Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, now, private_temp, remove_if_there};
+use super::{Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, now, private_temp, remove_if_there, versions};
 use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths::{show, with_suffix};
 use crate::store::deletions;
-use crate::store::live::{self, Consistent, Snapshot, State};
+use crate::store::live::{self, Consistent, Snapshot, State, Version, hash_version};
 use crate::store::see::{Key, Layout};
+
+/// A cache file built from a snapshot, not yet in place.
+struct Built {
+    part: tempfile::TempPath,
+    layout: Layout,
+    encrypted: bool,
+    pages: u32,
+    wal_frames: usize,
+    /// the hashes of the live pages, for a database without nonces
+    hashes: Option<Vec<Version>>,
+}
 
 /// Builds the cache from scratch into a new file that replaces it. When the live files keep changing,
 /// the old cache (if `old` describes a usable one) answers, stale.
@@ -28,7 +39,9 @@ pub(super) fn rebuild(
         (hooks.read)();
         part
     })?;
-    let Some(Consistent { value: (part, layout, pages, wal_frames), state, attempts }) = built else {
+    let Some(Consistent { value: Built { part, layout, encrypted, pages, wal_frames, hashes }, state, attempts }) =
+        built
+    else {
         return match old {
             Some(m) => Ok(stale(cache, m, Lag::KeptChanging)),
             None => fail(format!("{} kept changing while it was read; try again", show(src.db))),
@@ -42,6 +55,7 @@ pub(super) fn rebuild(
         key_scheme: src.scheme.to_string(),
         page_size: layout.page_size,
         reserve: layout.reserve,
+        encrypted,
         synced,
         synced_unix,
         syncing: true,
@@ -72,22 +86,29 @@ pub(super) fn rebuild(
     report.wal_frames = wal_frames;
     report.attempts = attempts;
     report.deleted = record_deletions(cache, gone)?;
+    versions::save(cache, hashes.as_deref())?;
     meta.state = state;
     meta.syncing = false;
     meta.save(cache)?;
     Ok(report)
 }
 
-/// Decrypts every page of the snapshot into a new private file next to the cache.
-fn build(cache: &Cache, snap: &Snapshot, key: &Key, counter: u32) -> Result<(tempfile::TempPath, Layout, u32, usize)> {
+/// Decrypts every page of the snapshot into a new private file next to the cache; hashes the live pages of a
+/// database without nonces.
+fn build(cache: &Cache, snap: &Snapshot, key: &Key, counter: u32) -> Result<Built> {
     let layout = snap.layout();
     check_key(snap, key)?;
     let tmp = private_temp(cache, ".part")?;
     let mut out = BufWriter::with_capacity(1 << 20, tmp.as_file());
     let mut page = vec![0u8; layout.page_size];
+    let mut hashes = snap.hashed().then(|| Vec::with_capacity(snap.pages() as usize));
     for pgno in 1..=snap.pages() {
         // pages without data (the lock-byte page, a hole) stay zeros
-        if snap.page(pgno, &mut page)? {
+        let data = snap.page(pgno, &mut page)?;
+        if let Some(h) = hashes.as_mut() {
+            h.push(if data { hash_version(&page) } else { Version::default() });
+        }
+        if data {
             key.decrypt_page(pgno, &mut page, layout)?;
         }
         if pgno == 1 {
@@ -98,5 +119,12 @@ fn build(cache: &Cache, snap: &Snapshot, key: &Key, counter: u32) -> Result<(tem
     out.flush().at(tmp.path())?;
     drop(out);
     tmp.as_file().sync_all().at(tmp.path())?;
-    Ok((tmp.into_temp_path(), layout, snap.pages(), snap.wal_frames()))
+    Ok(Built {
+        part: tmp.into_temp_path(),
+        layout,
+        encrypted: snap.encrypted(),
+        pages: snap.pages(),
+        wal_frames: snap.wal_frames(),
+        hashes,
+    })
 }

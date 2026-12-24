@@ -444,7 +444,7 @@ the copy from step 3 until the history looks right.
 Decrypted copies contain the whole message history. The cache (`~/.cache/viberdb`,
 `~/Library/Caches/viberdb`, `%LOCALAPPDATA%\viberdb`) is private to the user (0700 / 0600 on Linux and
 macOS, the user's ACL on Windows): one copy per account, `<phone>.db`, with `<phone>.db.json` and
-`<phone>.lock`. Before a command viberdb compares the pages of the copy with those of `viber.db` and its
+`<phone>.lock` (and `<phone>.db.pages`, the hashes of the pages of a database without nonces). Before a command viberdb compares the pages of the copy with those of `viber.db` and its
 WAL and rewrites only the pages that changed; when nothing changed, nothing is written. The key is never
 printed or stored. `viberdb uninstall` removes the cache.
 
@@ -461,8 +461,6 @@ viberdb talks to the network only to download its own releases (`upgrade`).
   the database during five reads in a row ("Viber kept writing"), another viberdb kept reading the
   copy for over 5 seconds, or on Windows a rebuilt copy could not replace the one open in another
   viberdb. Run the command again.
-* "unsupported encryption": the database is not encrypted the way viberdb knows (SEE with a 12-byte
-  nonce per page).
 * `--refresh` builds the decrypted copy anew.
 
 ## How it is built

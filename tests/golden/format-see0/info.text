@@ -1,0 +1,23 @@
+profile     : <TMP>/ViberPC
+copy        : true
+owner       : <OWNER>
+machine_id_source: profile/machine-id
+downloads   : <TMP>/ViberPC/ViberDownloads
+account     : 375000000001 Me default=true viber.db=true
+account     : 375000000001
+decrypted   : <TMP>/cache/viberdb/375000000001.db
+key_scheme  : machine-id
+db_format   : see
+page_reserve: 0
+cache       : <TMP>/cache/viberdb/375000000001.db
+cached      : false
+synced      : <NOW>
+sync        : fresh
+sync_report : {"rebuilt":true,"pages":10,"rewritten":0,"added":10,"cut":0,"wal_frames":0,"attempts":1,"deleted":0}
+schema_version: 69
+schema_described: true
+viber_version: 27.3.0.2
+events      : 25
+chats       : 8
+contacts    : 6
+last_event  : 2025-12-06 06:17:40

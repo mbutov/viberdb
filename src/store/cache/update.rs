@@ -1,5 +1,5 @@
-//! A sync page by page: the pages whose nonce differs from the live ones are written into the cache in
-//! place, under an exclusive SQLite lock.
+//! A sync page by page: the pages whose version (nonce or hash) differs from the live ones are written into
+//! the cache in place, under an exclusive SQLite lock.
 
 use std::fs::File;
 use std::time::Duration;
@@ -9,12 +9,12 @@ use rusqlite::{Connection, OpenFlags};
 use super::pages::{check_key, patch_header, read_counter, read_page, write_at};
 use super::rebuild::rebuild;
 use super::report::{cache_pages, stale};
-use super::{Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, lock_account, now, remove_leftovers};
+use super::{Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, lock_account, now, remove_leftovers, versions};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::{self, show};
 use crate::store::deletions;
 use crate::store::journal;
-use crate::store::live::{self, Consistent, Snapshot, State};
+use crate::store::live::{self, Consistent, Snapshot, State, Version};
 use crate::store::see::{Key, Layout, SQLITE_MAGIC};
 
 /// A sync that would keep more changed pages than this in memory builds the cache anew instead.
@@ -62,6 +62,9 @@ pub(super) fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &
     }
     let gone = before.and_then(|b| deletions::after(&cache.db, &b).ok());
     report.deleted = record_deletions(cache, gone)?;
+    if plan.hashes.is_some() {
+        versions::save(cache, plan.hashes.as_deref())?;
+    }
     report.synced = finish(cache, meta, src, state)?;
     Ok(report)
 }
@@ -116,14 +119,17 @@ struct Plan {
     pages: u32,
     old_pages: u32,
     wal_frames: usize,
+    /// the hashes of the live pages, for a database without nonces
+    hashes: Option<Vec<Version>>,
 }
 
-/// Compares the nonces of the live pages with those of the cache and decrypts the pages that differ.
-/// None: the cache cannot be brought up to date page by page (another layout, too many changes).
+/// Compares the versions of the live pages (nonces or hashes) with those the cache was made from and
+/// decrypts the pages that differ. None: the cache cannot be brought up to date page by page (another
+/// layout, an open database became encrypted or back, no hashes, too many changes).
 fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option<Plan>> {
     let layout = snap.layout();
     check_key(snap, key)?;
-    if layout != meta.layout() {
+    if layout != meta.layout() || snap.encrypted() != meta.encrypted {
         return Ok(None);
     }
     let file = File::open(&cache.db).at(&cache.db)?;
@@ -132,8 +138,15 @@ fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option
         return Ok(None);
     }
     let old_pages = u32::try_from(len / layout.page_size as u64).unwrap_or(u32::MAX);
-    let ours = live::read_nonces(&file, layout, old_pages).at(&cache.db)?;
-    let theirs = snap.nonces()?;
+    let ours = if snap.hashed() {
+        match versions::load(&cache.hashes, old_pages) {
+            Some(v) => v,
+            None => return Ok(None),
+        }
+    } else {
+        live::read_nonces(&file, layout, old_pages).at(&cache.db)?
+    };
+    let theirs = snap.versions()?;
     // the lock-byte page is never written (on Windows its bytes carry the locks of SQLite)
     let changed: Vec<u32> = (1..=snap.pages())
         .filter(|&p| p != layout.lock_page() && ours.get(p as usize - 1) != theirs.get(p as usize - 1))
@@ -145,7 +158,8 @@ fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option
     for pgno in changed {
         changes.push((pgno, read_page(snap, key, pgno)?));
     }
-    Ok(Some(Plan { changes, pages: snap.pages(), old_pages, wal_frames: snap.wal_frames() }))
+    let hashes = snap.hashed().then_some(theirs);
+    Ok(Some(Plan { changes, pages: snap.pages(), old_pages, wal_frames: snap.wal_frames(), hashes }))
 }
 
 /// Writes the planned pages into the cache in place under an exclusive SQLite lock, then the header.

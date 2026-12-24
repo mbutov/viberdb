@@ -373,6 +373,19 @@ const TIMESTAMP: &str = "1700000000";
 /// photo, the report under another name (found by md5) and the thumbnail of the clip.
 #[cfg(target_os = "linux")]
 fn profile(dir: &Path, schema: Schema) -> PathBuf {
+    profile_as(dir, schema, Format::See)
+}
+
+/// The format of viber.db (spec 016): SEE with a reserve of 12, SEE with reserve 0 (converted in place
+/// from an open database), open.
+#[derive(Clone, Copy, PartialEq)]
+enum Format {
+    See,
+    See0,
+    Plain,
+}
+
+fn profile_as(dir: &Path, schema: Schema, format: Format) -> PathBuf {
     let profile = dir.join("ViberPC");
     let account = profile.join(PHONE);
     fs::create_dir_all(account.join("Thumbnails")).unwrap();
@@ -390,10 +403,30 @@ fn profile(dir: &Path, schema: Schema) -> PathBuf {
     fs::write(downloads.join("renamed.pdf"), "report!").unwrap();
     fs::write(account.join("Thumbnails").join("thumb-22.jpg"), "thumb").unwrap();
     let plain = dir.join("source.db");
-    sample::plain_db(&plain, 4096, &history::sql(schema));
+    let reserve = if format == Format::See { sample::RESERVE } else { 0 };
+    sample::plain_db_with_reserve(&plain, 4096, reserve, &history::sql(schema));
     let key = sample::key_of_hexkey(&keys::machine_id_key(MACHINE_ID, TIMESTAMP));
-    sample::write_live(&account, &sample::encrypt_db_with(&key, &fs::read(&plain).unwrap()), None);
+    let bytes = fs::read(&plain).unwrap();
+    let live = if format == Format::Plain { bytes } else { sample::encrypt_db_reserve(&key, &bytes, reserve) };
+    sample::write_live(&account, &live, None);
     profile
+}
+
+/// An open schema 69 database and one encrypted with reserve 0 read as the usual one (spec 016 T009).
+#[test]
+fn profiles_of_schema_69_in_old_formats() {
+    for (format, name) in [(Format::Plain, "plain"), (Format::See0, "see0")] {
+        let d = tempfile::tempdir().unwrap();
+        let p = profile_as(d.path(), Schema::S69, format).to_str().unwrap().to_string();
+        let mut g = Golden::new(&format!("format-{name}"), d.path());
+        let cases: Vec<Case<'_>> = vec![
+            ("info", ALL, vec!["info"]),
+            ("chats", &["json"], vec!["chats"]),
+            ("messages", &["json"], vec!["messages", "Alice"]),
+        ];
+        run_cases(&mut g, d.path(), &["--profile", &p], &cases);
+        g.finish();
+    }
 }
 
 /// The JSON Lines of each chat of an export and its layout; with VIBERDB_EXPORT_KEEP=DIR the export is

@@ -5,6 +5,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* viberdb reads an open `viber.db` (old Viber, a profile the server never had encrypted) and one Viber
+  encrypted in place with page reserve 0; it finds the format by itself and `info` shows `db_format`
+  and `page_reserve`. For such databases the decrypted copy finds the changed pages by their hashes
+  (`<phone>.db.pages`); when Viber converts the database the copy is built anew (spec 016 FR-002,
+  FR-003, FR-009, FR-012, FR-013).
 * `backup DIR --add SOURCE` merges a source into the copy - another backup copy, a profile copy (an
   old one, another machine of the number) or a plain file: it adds what the copy lacks and marks
   nothing deleted; the summary has `added_messages` (spec 004).

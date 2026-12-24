@@ -3,7 +3,9 @@
 //! `<cache>/<phone>.db` has the page size and reserve of viber.db; each page holds the decrypted page and
 //! the reserve of the source, so its nonce names the version of the source page it was made from. A sync
 //! compares these nonces with those of the live pages (WAL or file) and rewrites only the pages that
-//! differ. The header of the cache says "rollback journal" (bytes 18-19 = 1), so it opens without
+//! differ. A database without nonces (an open one, an encrypted one with a reserve under 12) has the
+//! hashes of its pages in `<phone>.db.pages` instead (versions.rs); a change between an open and an
+//! encrypted database, or of the reserve, builds the cache anew (spec 016 FR-009, FR-013). The header of the cache says "rollback journal" (bytes 18-19 = 1), so it opens without
 //! -wal/-shm, and its change counter (24-27) grows with every sync that writes, so that readers drop the
 //! pages they cached.
 //!
@@ -24,6 +26,7 @@ mod report;
 #[cfg(test)]
 mod tests;
 mod update;
+mod versions;
 
 use std::fs::{self, File};
 use std::io;
@@ -62,6 +65,8 @@ pub struct Cache {
     pub meta: PathBuf,
     /// the deletion journal
     pub deleted: PathBuf,
+    /// the hashes of the live pages, for a database without nonces (versions.rs)
+    pub hashes: PathBuf,
     lock: PathBuf,
 }
 
@@ -73,6 +78,7 @@ impl Cache {
             db: dir.join(format!("{id}.db")),
             meta: dir.join(format!("{id}.db.json")),
             deleted: dir.join(format!("{id}.deleted.db")),
+            hashes: dir.join(format!("{id}.db.pages")),
             lock: dir.join(format!("{id}.lock")),
         }
     }
@@ -146,7 +152,7 @@ pub(super) fn remove_leftovers(cache: &Cache) {
     for e in entries.flatten() {
         let name = e.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(&prefix) && (name.ends_with(".part") || name.ends_with(".json")) {
+        if name.starts_with(&prefix) && [".part", ".json", ".pages"].iter().any(|s| name.ends_with(s)) {
             let _ = fs::remove_file(e.path());
         }
     }

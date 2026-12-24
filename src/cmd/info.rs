@@ -111,6 +111,11 @@ fn counts(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Map<String, Value>> {
         let d = &l.decrypted;
         let r = &d.report;
         m.insert("key_scheme".into(), Value::from(d.key_scheme));
+        // spec 016 FR-003: an open database or SEE, and its page reserve (12 for a new SEE database)
+        if let Some(meta) = d.cache.load_meta() {
+            m.insert("db_format".into(), Value::from(if meta.encrypted { "see" } else { "plain" }));
+            m.insert("page_reserve".into(), Value::from(meta.reserve));
+        }
         m.insert("cache".into(), Value::from(show(d.path())));
         m.insert("cached".into(), Value::Bool(r.sync != cache::Sync::Fresh));
         m.insert("synced".into(), Value::from(r.synced.clone()));
