@@ -58,7 +58,7 @@ The profile is `~/.ViberPC` on Linux, `~/Library/Application Support/ViberPC` on
   `schema_described` (false: this documentation does not describe the schema, the samples may not
   fit).
 * The tables tell the two generations apart: `Events.MessageType` exists only in the tables of 29.x
-  (83, 85); without it the database has the tables of 27.x and older (69 and the old schemas).
+  (83, 85, 86); without it the database has the tables of 27.x and older (69 and the old schemas).
 
 ```sql
 select VersionNumber, datetime(TimeStamp, 'unixepoch') from Versions order by rowid;
@@ -206,8 +206,8 @@ and `Contact`, `Info.quote.token` and `Info.edit.token` -> `Events.Token`.
 ## Tables of schemas 83 and 85 (Viber 29.x)
 
 Schema 83 (Viber 29.7) keeps one row per message or call in `Events` and reactions in `Reactions`;
-there is no `Messages`, `Calls`, `LikeRelation` and no views. Schema 85 (Viber 29.9.2) has the same
-tables. The other tables are those of 69. How a history of 69 becomes 83 is in
+there is no `Messages`, `Calls`, `LikeRelation` and no views. Schemas 85 (Viber 29.9.2) and 86 (Viber
+29.11) have the same tables. The other tables are those of 69. How a history of 69 becomes 83 is in
 [Viber versions](versions.md#69-to-83).
 
 ### Events
