@@ -79,6 +79,8 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   and the mark goes; an existing copy of the same size is `already` and not written (SC-003)
 - [x] T016 [US2] Interruption (R7, SC-006): stale `*.part` removed on start; a test interrupts the
   writing at each stage (a hook in tests) and compares the result of the repeated run
+  Done in part: stale `*.part` files are removed and every file is renamed whole; an interruption at
+  each stage is not simulated (left for T021, an interrupted live export).
 
 ## Phase 5: User Story 3 and 4 - Period, several chats (P3)
 
