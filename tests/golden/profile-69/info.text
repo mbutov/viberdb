@@ -11,7 +11,7 @@ cache       : <TMP>/cache/viberdb/375000000001.db
 cached      : false
 synced      : <NOW>
 sync        : fresh
-sync_report : {"rebuilt":true,"pages":9,"rewritten":0,"added":9,"cut":0,"wal_frames":0,"attempts":1,"deleted":0}
+sync_report : {"rebuilt":true,"pages":10,"rewritten":0,"added":10,"cut":0,"wal_frames":0,"attempts":1,"deleted":0}
 schema_version: 69
 schema_described: true
 viber_version: 27.3.0.2

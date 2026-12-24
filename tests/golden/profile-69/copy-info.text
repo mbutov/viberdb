@@ -4,7 +4,7 @@ updated     : <NOW>
 viberdb     : <VERSION>
 machine     : <MACHINE>
 platform    : linux-x86_64
-account     : 375000000001 Me default=true in_profile=true schema=69 messages=23 state=<NOW>
+account     : 375000000001 Me default=true in_profile=true schema=69 messages=22 state=<NOW>
 account     : 375000000001
 decrypted   : <TMP>/backup/375000000001/history-1.db
 schema_version: 69

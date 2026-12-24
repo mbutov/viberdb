@@ -32,6 +32,8 @@ pub struct Layout {
     pub message_flag: bool,
     /// the client flag of a message: Messages.ClientFlag (27.x), Events.ClientFlag (29.x)
     pub client_flag: bool,
+    /// 27.x: the table of calls (Events.Type 1 with a row in Calls)
+    pub calls_table: bool,
 }
 
 impl Generation {
@@ -54,6 +56,7 @@ impl Layout {
             chat_flags: has_column(con, "main", "ChatInfo", "Flags")?,
             message_flag: has_column(con, "main", table, flag)?,
             client_flag: has_column(con, "main", table, "ClientFlag")?,
+            calls_table: generation == Generation::V27 && has_column(con, "main", "Calls", "EventID")?,
         })
     }
 }

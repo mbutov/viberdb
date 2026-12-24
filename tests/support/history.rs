@@ -245,6 +245,13 @@ fn tables_27(s: &mut String) {
             i64::from(contact == 1)
         );
     }
+    // the call (message 17) as 27.x keeps it: Events.Type 1 and a row of Calls, no Messages row
+    s.push_str(
+        "create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
+         update Events set Type = 1 where EventID = 17;
+         delete from Messages where EventID = 17;
+         insert into Calls values (17, 1, 0, 2);\n",
+    );
 }
 
 fn tables_29(s: &mut String, schema: Schema) {
@@ -305,10 +312,7 @@ pub fn samples_sql(schema: Schema) -> String {
     if schema.is_27() {
         format!(
             "{roles}
-             create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
-             update Events set Type = 1 where EventID = 17;
-             delete from Messages where EventID = 17;
-             insert into Calls values (17, 0, 42, 4);
+             update Calls set Type = 0, Duration = 42, Status = 4 where EventID = 17;
              alter table Messages add column PGIsLiked INTEGER;
              create table LikeRelation(MessageToken INTEGER NOT NULL, LikeEventID INTEGER NOT NULL);
              insert into Events values (53, {like_time}, 1, 3, 10, 1, 2053);

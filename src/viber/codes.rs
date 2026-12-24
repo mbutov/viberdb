@@ -2,6 +2,8 @@
 
 /// Events.Type (27.x) of a message.
 pub const EVENT_MESSAGE: i64 = 0;
+/// Events.Type (27.x) of a call; its row is in `Calls` (spec 016 FR-011).
+pub const EVENT_CALL: i64 = 1;
 /// Events.Type (27.x) of a reaction (like); `Messages.Body` is the token of the liked message.
 pub const EVENT_REACTION: i64 = 3;
 
@@ -13,7 +15,7 @@ pub const DELETED_FOR_EVERYONE: i64 = 72;
 /// admin (69), a member left (77); `Body` names the members by their MID. 66 is not a deleted message
 /// (spec 014 Edge Cases, 008 FR-009).
 pub const SERVICE: [i64; 4] = [66, 67, 69, 77];
-/// A call record (29.x).
+/// A call record (29.x; for 27.x the type `messages` gives to a call of `Calls`).
 pub const CALL: i64 = 80;
 
 /// The key of Info that marks a forwarded message (the number of forwards, the source chat).

@@ -24,8 +24,12 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 3: Calls of schema 69 (FR-011)
 
-- [ ] T005 `viber/sql.rs`: calls (`Events.Type` 1 with `Calls`) in the 27.x query; golden outputs of
+- [x] T005 `viber/sql.rs`: calls (`Events.Type` 1 with `Calls`) in the 27.x query; golden outputs of
   `messages` on schema 69 show the call as 83/85 do; `changes.md`
+
+- [ ] T015 The summary of `backup` and `info` of a copy count the messages of 27.x without calls
+  (`viber::merge` reads `Events.Type` 0 only), 29.x with them; count calls on 27.x too, and decide
+  whether the deletion marks of the copy cover calls (002 FR-022)
 
 ## Phase 4: Plain and reserve-0 databases (FR-002, FR-003, FR-012, FR-013, FR-009)
 
