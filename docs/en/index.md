@@ -66,8 +66,11 @@ On other architectures build it: `cargo install --git https://github.com/mbutov/
   database with its own code and carries its documentation; `install` writes the documentation into
   `~/.local/share/viberdb` (Windows: next to `viberdb.exe`).
 
-The format of the database was checked with Viber 27.3 and 29.7 on Linux and 29.9.2 on macOS and
-Windows.
+viberdb reads the databases of Viber 27.3 and 29.7 on Linux and 29.9.2 on macOS and Windows (checked
+on live profiles). The databases of Windows Viber from 13.9 to 27.3 were studied version by version:
+their schemas and transitions are described on [Viber versions](versions.md), but viberdb does not
+read all of them yet. A Windows profile made by Viber 21.6-26.0 keeps a key from the SID of the
+Windows user even after updates to 29.x: give it with `--user <SID>` (see [Keys](keys.md)).
 
 ## Usage
 
