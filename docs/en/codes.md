@@ -18,7 +18,7 @@ Schema 69 and older; 83 and 85 have no `Events.Type`.
 | Code | Meaning | Source |
 | --- | --- | --- |
 | 0 | a message, the content in `Messages` | seen: L 27.3, W 13.9-27.3 |
-| 1 | a call, the row in `Calls` (viberdb does not print calls of 69 yet) | seen: L 27.3, W 13.9 |
+| 1 | a call, the row in `Calls` (`messages` prints it as type `call`) | seen: L 27.3, W 13.9 |
 | 3 | a like: `Messages.Body` and `LikeRelation.MessageToken` are the `Token` of the liked message, `Messages.PGIsLiked` its kind | seen: L 27.3, W 18.8-27.3 |
 
 Other codes were not seen; the transition to 83 drops them.

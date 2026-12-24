@@ -5,7 +5,7 @@
 
 use rusqlite::Connection;
 
-use super::codes::{CALL, DELETED_FOR_EVERYONE, EVENT_MESSAGE, EVENT_REACTION, TypeSet};
+use super::codes::{CALL, DELETED_FOR_EVERYONE, EVENT_CALL, EVENT_MESSAGE, EVENT_REACTION, TypeSet};
 use super::schema::{Generation, Layout, columns};
 use crate::base::error::Result;
 
@@ -48,15 +48,28 @@ pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
             "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
              m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath, {} \
              from Events e left join Messages m on m.EventID = e.EventID \
-             where e.Type in ({}))",
+             where e.Type in ({}){})",
             flags("m", "Flag"),
             if reactions_of.is_some() {
                 format!("{EVENT_MESSAGE}, {EVENT_REACTION}")
             } else {
                 EVENT_MESSAGE.to_string()
-            }
+            },
+            if layout.calls_table { format!(" union all {}", calls_27()) } else { String::new() }
         ),
     }
+}
+
+/// 27.x: the calls (Events.Type 1 with a row of Calls) as messages of type CALL, with `call_type` and
+/// `call_status` in the Info of 29.x (spec 016 FR-011): the same record on every schema.
+fn calls_27() -> String {
+    format!(
+        "select e.EventID, e.TimeStamp, e.Direction, {EVENT_MESSAGE} etype, e.ChatID, e.ContactID, e.Token, \
+         {CALL} mtype, null Body, \
+         json_object('desktop_info', json_object('call_type', c.Type, 'call_status', c.Status)) Info, \
+         null PayloadPath, null ThumbnailPath, 0 flag, 0 cflag \
+         from Events e join Calls c on c.EventID = e.EventID where e.Type = {EVENT_CALL}"
+    )
 }
 
 /// 29.x: the messages in the columns of `messages`, with the flag columns `flags`.
