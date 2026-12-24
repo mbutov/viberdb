@@ -84,6 +84,9 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   texts) and narrow the query.
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
   out.
+- `export CHAT... -o DIR [--since T] [--until T] [--deleted] [--force]` - write chats into DIR as pages a
+  browser opens without viberdb (no scripts, no network), with copies of their files and
+  `messages.jsonl`; a repeated run updates the export. It writes files: run it only when the user asks.
 - `sql QUERY` - one reading statement on the decrypted copy (tables, codes and schemas: `viberdb docs
   schema`); anything that writes or changes the connection (INSERT, ATTACH, VACUUM INTO, PRAGMA x=...)
   is refused. `info` gives the schema of each account (`schema_version`; `schema_described` false: the

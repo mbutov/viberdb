@@ -10,6 +10,7 @@ mod ctx;
 mod decrypt;
 mod docs;
 mod events;
+mod export;
 mod follow;
 mod info;
 mod install;
@@ -59,6 +60,8 @@ pub enum Command {
     Events(events::Params),
     /// make or update the backup copy of the history in DIR (for cron), or check it
     Backup(backup::Params),
+    /// write chats into DIR as pages a browser opens without viberdb, with their files and JSON Lines
+    Export(export::Params),
     /// print the documentation for agents (llms.txt) from the binary
     Docs(docs::Params),
     /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
@@ -107,6 +110,7 @@ pub fn accepts(name: &str) -> Accepts {
             let no = Some("backup copies a Viber profile; it does not take --backup or --plain");
             Accepts { source: true, plain: no, backup: no, mcp: writes }
         }
+        "export" => Accepts { mcp: writes, ..all },
         "docs" => Accepts { source: false, plain: None, backup: None, mcp: None },
         _ => Accepts { source: false, plain: None, backup: None, mcp: writes },
     }
@@ -127,6 +131,7 @@ impl Command {
             Command::Watch(_) => "watch",
             Command::Events(_) => "events",
             Command::Backup(_) => "backup",
+            Command::Export(_) => "export",
             Command::Docs(_) => "docs",
             Command::Install(_) => "install",
             Command::Upgrade(_) => "upgrade",
@@ -170,6 +175,7 @@ impl Command {
             Command::Watch(p) => watch::run(ctx, p, sink),
             Command::Events(p) => events::run(ctx, p, sink),
             Command::Backup(p) => backup::run(ctx, p, sink),
+            Command::Export(p) => export::run(ctx, p, sink),
             Command::Docs(p) => docs::run(p, sink),
             Command::Install(p) => install::run(p, sink),
             Command::Upgrade(p) => install::upgrade(p, sink),

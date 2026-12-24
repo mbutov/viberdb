@@ -1,0 +1,113 @@
+use std::fs;
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::*;
+use crate::history::fixtures::make_db;
+
+/// A profile-like layout: the history with a text, a file found on disk, a file not downloaded, and a
+/// message with markup and a hostile file name.
+fn setup(root: &Path) -> (Data, Attachments) {
+    let downloads = root.join("ViberDownloads");
+    fs::create_dir_all(&downloads).unwrap();
+    fs::write(downloads.join("a.jpg"), "jpeg").unwrap();
+    let db = root.join("h.db");
+    make_db(
+        &db,
+        &[
+            ("hello <script>alert(1)</script> https://example.org/x", None, None),
+            ("", Some(json!({"fileInfo": {"FileName": "a.jpg", "FileSize": 4}})), Some("/elsewhere/a.jpg")),
+            ("", Some(json!({"fileInfo": {"FileName": "../../b.html"}})), Some("/elsewhere/b.html")),
+        ],
+    );
+    let con = rusqlite::Connection::open(&db).unwrap();
+    con.execute_batch(
+        "create table Reactions(ReactionID INTEGER PRIMARY KEY, ChatID INT, MessageToken INT, ContactID INT,
+                                ReactionType TEXT, TimeStamp INT, Token INT);
+         insert into Reactions values (1, 10, 1001, 2, 'like', 1765000300000, 5001);",
+    )
+    .unwrap();
+    drop(con);
+    (Data::open(&db, None).unwrap(), Attachments::with_dirs(vec![downloads], root.join("Thumbnails")))
+}
+
+fn options<'a>(dir: &'a Path, force: bool) -> Options<'a> {
+    Options { dir, since: None, until: None, deleted: false, force, now: "2026-12-24 12:00:00" }
+}
+
+fn run_once(data: &Data, att: &Attachments, profile: Option<&Path>, o: &Options<'_>) -> Result<Summary> {
+    let chats = vec![data.resolve_chat("10").unwrap()];
+    let src = Source { data, attachments: Some(att), profile, account: "+375000000001" };
+    run(&src, &chats, o, &mut |_| {})
+}
+
+#[test]
+fn a_chat_is_exported_and_updated() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    let s = run_once(&data, &att, None, &options(&out, false)).unwrap();
+    assert_eq!((s.chats, s.messages, s.files.files, s.files.missing, s.files.bytes), (1, 3, 1, 1, 4), "{s:?}");
+    for f in ["index.html", "style.css", dir::MARKER, "10/index.html", "10/messages.jsonl", "10/export.json"] {
+        assert!(out.join(f).is_file(), "{f}");
+    }
+    let lines: Vec<Value> = fs::read_to_string(out.join("10/messages.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 4, "three messages and a reaction");
+    assert_eq!(lines[1]["status"], "file");
+    let copy = lines[1]["file_path"].as_str().unwrap();
+    assert!(copy.starts_with("10/files/") && copy.ends_with(".jpg"), "{copy}");
+    assert_eq!(fs::read_to_string(out.join(copy)).unwrap(), "jpeg");
+    assert_eq!(lines[2]["status"], "missing");
+    let month = fs::read_dir(out.join("10"))
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .find(|n| n.len() == 12 && n.ends_with(".html"))
+        .unwrap();
+    let page = fs::read_to_string(out.join("10").join(month)).unwrap();
+    assert!(!page.contains("<script>") && page.contains("&lt;script&gt;"), "markup is text");
+    assert!(page.contains("rel=\"noreferrer noopener\""));
+    assert!(page.contains("file not downloaded: ../../b.html"));
+    assert!(page.contains("class=\"r\""), "the reaction under its message");
+    let again = run_once(&data, &att, None, &options(&out, false)).unwrap();
+    assert_eq!((again.files.files, again.files.already), (0, 1), "a copied file is not written again");
+}
+
+#[test]
+fn the_directory_is_checked() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let profile = d.path().join("ViberPC");
+    fs::create_dir_all(&profile).unwrap();
+    let inside = profile.join("out");
+    let err = run_once(&data, &att, Some(&profile), &options(&inside, true)).unwrap_err().to_string();
+    assert!(err.contains("inside the Viber profile"), "{err}");
+    assert!(!inside.exists());
+    let busy = d.path().join("busy");
+    fs::create_dir_all(&busy).unwrap();
+    fs::write(busy.join("mine.txt"), "x").unwrap();
+    let err = run_once(&data, &att, None, &options(&busy, false)).unwrap_err().to_string();
+    assert!(err.contains("--force"), "{err}");
+    run_once(&data, &att, None, &options(&busy, true)).unwrap();
+    assert_eq!(fs::read_to_string(busy.join("mine.txt")).unwrap(), "x", "other files are left alone");
+    run_once(&data, &att, None, &options(&busy, false)).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn the_export_is_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    run_once(&data, &att, None, &options(&out, false)).unwrap();
+    let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&out), 0o700);
+    assert_eq!(mode(&out.join("10/messages.jsonl")), 0o600);
+    assert_eq!(mode(&out.join("index.html")), 0o600);
+}

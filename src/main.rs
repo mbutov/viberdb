@@ -4,6 +4,7 @@ mod backup;
 mod base;
 mod cli;
 mod cmd;
+mod export;
 mod history;
 mod mcp;
 mod out;
