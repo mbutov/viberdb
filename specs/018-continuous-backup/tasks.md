@@ -10,8 +10,10 @@
 - [x] T003 `tests/backup.rs`: a message deleted soon after it came stays marked; nothing written
   while Viber is idle; SIGTERM writes the pending change; the options
 - [x] T004 Docs en/ru, `llms.txt`, `llms.ru.txt`, `changes.md`
-- [ ] T005 Live: a test chat in the VM, a message deleted within two minutes is in the copy; CPU
-  while Viber is idle
+- [x] T005 Live (Windows VM, Viber 29.11, schema 86, 2026-12-24): a message sent in the test chat was
+  in the copy 10 s later; deleted for myself a minute after it came, it stayed in the copy with
+  `deleted_in_viber` and `deleted_for=me`. Viber writes all the time, so with `--every 15` the copy
+  was rewritten every 15 s (0.7 MB here) without new messages; a cheaper update is #191.
 
 ## Phase 2: the service (US2, FR-005-FR-008)
 
@@ -20,4 +22,7 @@
   `uninstall` stops and removes it; `--log FILE` for Windows
 - [x] T008 `info`: `service`
 - [x] T009 Tests of the service definitions; docs en/ru, `llms.txt`, `llms.ru.txt`, `changes.md`
-- [ ] T010 Live: Linux, macOS, Windows (no console window)
+- [ ] T010 Live: Linux, macOS, Windows (no console window). Windows done 2026-12-24: the first try
+  failed (`--` in an XML comment, fixed in #190); then the task ran in the session of the user, no
+  window on 40 screenshots 0.25 s apart, it started again after a reboot at logon, `info` showed
+  `running: true`, `uninstall --service` removed the task, the file and `[backup]`. Linux, macOS open
