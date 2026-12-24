@@ -10,6 +10,7 @@ use super::sides::{Side, load_side, map_sides, record_member_changes};
 use super::{Ids, count_of, has_table, ids};
 use crate::base::error::Result;
 use crate::base::sqlite;
+use crate::history::Period;
 use crate::viber::codes::{DELETED_FOR_EVERYONE, PIN};
 use crate::viber::merge as sql;
 use crate::viber::schema::Generation;
@@ -77,27 +78,16 @@ pub(super) struct Fated {
     pub(super) token: i64,
 }
 
-/// The period of the profile (FR-024) and of each community (FR-033): a message before it was not
-/// deleted, the profile just does not reach so far back. Time 0 does not count.
-struct Period {
-    start: Option<i64>,
-    communities: HashMap<i64, i64>,
-}
-
-impl Period {
-    fn of(mine: &[Msg], new: &Side) -> Period {
-        let start = mine.iter().filter(|m| m.ts > 0).map(|m| m.ts).min();
-        let mut communities: HashMap<i64, i64> = HashMap::new();
-        for m in mine.iter().filter(|m| m.ts > 0 && m.code != Some(PIN) && new.communities.contains(&m.chat)) {
-            let e = communities.entry(m.chat).or_insert(m.ts);
-            *e = (*e).min(m.ts);
+/// The period of the profile (FR-024) and of each community (FR-033); pins do not start a community.
+fn period_of(mine: &[Msg], new: &Side) -> Period {
+    let mut p = Period::default();
+    for m in mine {
+        p.see(m.ts);
+        if m.code != Some(PIN) && new.communities.contains(&m.chat) {
+            p.see_in(m.chat, m.ts);
         }
-        Period { start, communities }
     }
-
-    fn contains(&self, chat: i64, ts: i64) -> bool {
-        self.start.is_some_and(|s| ts >= s) && self.communities.get(&chat).is_none_or(|&first| ts >= first)
-    }
+    p
 }
 
 /// What decides the fate of the messages of the previous history.
@@ -127,7 +117,7 @@ impl Judge {
         };
         Ok(Judge {
             in_profile: mine.iter().map(|m| (m.key(m.chat), (m.id, m.code))).collect(),
-            period: Period::of(mine, new),
+            period: period_of(mine, new),
             marks,
             unseen,
             now_ms,
