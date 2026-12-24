@@ -4,6 +4,7 @@
   "description": "Read the history of Viber Desktop from the command line and from agents (MCP server): search, export, backup. Read only, offline.",
   "keywords": ["viber", "viber-desktop", "history", "export", "backup", "mcp", "mcp-server", "cli"],
   "license": "MIT",
+  "mcpName": "io.github.mbutov/viberdb",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mbutov/viberdb.git"

@@ -1,6 +1,7 @@
 # One tag X.Y.Z releases everything: viberdb for every platform (static x86_64 Linux, Apple Silicon macOS,
 # x86_64 Windows), SHA256SUMS and build provenance attestations, and the npm packages (`viberdb`, the
-# launcher, and `@viberdb/<os>-<cpu>` with the binaries; trusted publishing, no token). viberdb decrypts the database of Viber
+# launcher, and `@viberdb/<os>-<cpu>` with the binaries; trusted publishing, no token), `viberdb.mcpb` for
+# Claude Desktop (the three binaries inside) and `server.json` in the MCP Registry. viberdb decrypts the database of Viber
 # itself, so nothing else is built or downloaded. viberdb is run as downloaded or installed with
 # `viberdb install`; `viberdb upgrade` finds the file of its platform.
 # Run: set the version in Cargo.toml, push a tag with the same version, no prefix (0.4.0).
@@ -11,7 +12,7 @@ on:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
   # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
   pull_request:
-    paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs', 'npm/**']
+    paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs', 'npm/**', 'mcpb/**']
 
 permissions:
   contents: read
@@ -126,6 +127,13 @@ jobs:
           path: dist
           merge-multiple: true
 
+      - name: The extension of Claude Desktop (.mcpb, the binaries inside)
+        run: |
+          mkdir -p mcpb/server
+          cp dist/viberdb-* mcpb/server/
+          chmod +x mcpb/server/*
+          npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb dist/viberdb.mcpb
+
       - name: Checksums
         run: |
           (cd dist && sha256sum viberdb-* > SHA256SUMS)
@@ -139,7 +147,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
+          gh release create "$GITHUB_REF_NAME" dist/viberdb-* dist/viberdb.mcpb dist/SHA256SUMS --repo "$GITHUB_REPOSITORY" \
             --title "viberdb $GITHUB_REF_NAME" \
             --notes "viberdb for x86_64 Linux (static), Apple Silicon macOS and x86_64 Windows, built from $GITHUB_SHA by the release workflow. Run viberdb as downloaded, or install it with: ./viberdb-<platform> install"
 
@@ -184,3 +192,34 @@ jobs:
           for d in out/linux-x64 out/darwin-arm64 out/win32-x64 npm/viberdb; do
             (cd "$d" && npm publish --access public)
           done
+
+  # the MCP Registry checks that the npm package of this version names the server (`mcpName`)
+  mcp:
+    needs: [npm]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      # a new version gets a new sum: the digest of the archive on its release page
+      PUBLISHER: v1.8.23
+      PUBLISHER_SHA256: d338561760933e87af6dfce4673b0b9e76d2bb7b954f8d090a9285a77a2d449c
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: mcp-publisher (the archive is checked against its sum before it is unpacked)
+        run: |
+          curl -sSfL -o publisher.tar.gz "https://github.com/modelcontextprotocol/registry/releases/download/$PUBLISHER/mcp-publisher_linux_amd64.tar.gz"
+          echo "$PUBLISHER_SHA256  publisher.tar.gz" | sha256sum -c -
+          tar xzf publisher.tar.gz mcp-publisher
+          rm publisher.tar.gz
+      - run: ./mcp-publisher login github-oidc
+      - name: Publish server.json (npm shows a new version not at once; a version already there is fine)
+        run: |
+          for _ in 1 2 3 4 5 6; do
+            out=$(./mcp-publisher publish 2>&1) && { echo "$out"; exit 0; }
+            echo "$out"
+            echo "$out" | grep -qi "already exists" && exit 0
+            sleep 30
+          done
+          exit 1

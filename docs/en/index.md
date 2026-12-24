@@ -424,6 +424,32 @@ or, in the settings of another client:
 {"mcpServers": {"viberdb": {"command": "viberdb", "args": ["mcp"]}}}
 ```
 
+Or in one step, without installing viberdb first (the npm package brings it):
+
+```sh
+claude plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: skill + MCP
+gemini extensions install https://github.com/mbutov/viberdb  # Gemini CLI
+npx skills add mbutov/viberdb                                # the skill (skills.sh)
+```
+
+Claude Desktop: open `viberdb.mcpb` of the [latest release](https://github.com/mbutov/viberdb/releases/latest)
+(the binaries are inside). The server is also in the
+[MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.mbutov/viberdb) as
+`io.github.mbutov/viberdb`.
+
+An installed viberdb connects itself:
+
+```sh
+viberdb install --skill                # the skill into ~/.claude/skills and ~/.agents/skills
+viberdb install --mcp claude-desktop   # the MCP server: claude-code, codex, gemini, vscode, claude-desktop, cursor
+```
+
+The MCP server is registered with the full path of the installed viberdb (applications do not see the
+PATH of a terminal); Claude Desktop and Cursor get it in their JSON, the previous file is kept in
+`agent-backups/` of the cache; `install` refreshes an installed skill, `upgrade` too; `viberdb
+uninstall` removes the skill and the MCP servers; `info` shows them in `agents`. An agent sees them in
+a new session.
+
 * Tools: `info`, `chats`, `contacts`, `messages`, `search`, `attachments`, `sql`, `events`, `docs` -
   the reading commands with their parameters (`context_before` for `--context-before`; `chat`, `text`,
   `query` for the positionals). `attachments` gives paths only (no `copy_to`); `watch`, `decrypt`,

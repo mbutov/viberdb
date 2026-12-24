@@ -17,9 +17,12 @@
 
 ## Phase 2: the catalogs (US1, US3, FR-001, FR-002, FR-004-FR-006, FR-009)
 
-- [ ] T009 `skills/viberdb/SKILL.md` (bundled into the binary), `install --skill`, `install --mcp AGENT`,
+- [x] T009 `skills/viberdb/SKILL.md` (bundled into the binary), `install --skill`, `install --mcp AGENT`,
   `uninstall` removes them, `upgrade` refreshes the skill
-- [ ] T010 `server.json` and `mcp-publisher login github-oidc` in `release.yml`
-- [ ] T011 `.claude-plugin/marketplace.json`, `plugin.json`, `gemini-extension.json`, `context7.json`
-- [ ] T012 `viberdb.mcpb` in the release
-- [ ] T013 The version check of all of them in `tests/release.rs` and `release.yml`; README badges
+- [x] T010 `server.json` and `mcp-publisher login github-oidc` in `release.yml`
+- [x] T011 `.claude-plugin/marketplace.json`, `plugin.json`, `gemini-extension.json`, `context7.json`
+- [x] T012 `viberdb.mcpb` in the release
+- [x] T013 The version check of all of them in `tests/release.rs` and `release.yml`; README badges
+- [ ] T014 Context7: the library added on context7.com, its `url` and `public_key` in `context7.json`
+- [ ] T015 Live: the plugin from the marketplace, `npx skills add`, the extension of Gemini CLI,
+  `viberdb.mcpb` in Claude Desktop, the server in the MCP Registry after the release

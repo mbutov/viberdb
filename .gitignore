@@ -5,3 +5,4 @@ unsee/build/
 .idea/
 /target
 /local/
+mcpb/server/

@@ -389,6 +389,18 @@ Releases:
   packed packages and runs `npx viberdb --version` in CI on every platform.
   The launcher sets `VIBERDB_NPM=1`: `setup::from_npm` makes `upgrade`
   defer to npm.
+  The release also packs `mcpb/` with the three binaries into
+  `viberdb.mcpb`, and the job `mcp` publishes `server.json` into the MCP
+  Registry (`mcp-publisher login github-oidc`; `mcpName` in the npm package
+  proves the name). The version is also in `skills/viberdb/SKILL.md`,
+  `server.json` (twice), `.claude-plugin/plugin.json`,
+  `gemini-extension.json`, `mcpb/manifest.json`: `tests/release.rs` checks
+  them all.
+* `setup/agents.rs` - the skill (carried in the binary) in
+  `~/.claude/skills` and `~/.agents/skills`, the MCP server in the agents of
+  the user (`install --skill`, `--mcp AGENT`, `uninstall`); only what
+  viberdb wrote is removed (the front matter of the skill, the key
+  `viberdb`).
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR;
   the oldest Rust (`rust-version`) builds too.
 * Actions are pinned to commit SHAs with the version in a comment;

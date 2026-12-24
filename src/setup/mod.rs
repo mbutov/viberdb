@@ -1,5 +1,6 @@
 //! The binary installs, upgrades and removes itself; it also runs without installation.
 
+pub mod agents;
 pub mod bundle;
 pub mod files;
 pub mod net;

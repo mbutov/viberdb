@@ -23,6 +23,9 @@ Ask the user before downloading or installing anything.
   this documentation (`viberdb docs`, `viberdb docs --full`, in Russian with `--lang ru`) and keeps a
   decrypted copy per account in its cache (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`,
   Windows `%LOCALAPPDATA%\viberdb`).
+- The skill of viberdb for agents: `viberdb install --skill` (or `npx skills add mbutov/viberdb`);
+  the MCP server in an application: `viberdb install --mcp claude-desktop` (claude-code, codex, gemini,
+  vscode, cursor); only when the user asked.
 - With Node.js 18+: `npx -y viberdb <command>` (the npm package brings the binary of the platform);
   it is updated by npm (`npx viberdb@latest`, `npm update -g viberdb`), not by `viberdb upgrade`.
 - Other architectures: `cargo install --git https://github.com/mbutov/viberdb`.

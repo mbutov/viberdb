@@ -5,6 +5,11 @@
 
 ## 0.8.0 (ещё не выпущена)
 
+* viberdb в каталогах агентов: скилл `skills/viberdb/SKILL.md` (skills.sh, он же внутри бинарника),
+  каталог и плагин Claude Code (скилл и сервер MCP через npx), расширение Gemini CLI, `viberdb.mcpb` для
+  Claude Desktop в релизе, `server.json` в реестре MCP, `context7.json`; `install --skill` и `install
+  --mcp АГЕНТ` подключают установленный viberdb, `uninstall` их удаляет, `install` и `upgrade` обновляют
+  скилл, `info` показывает `agents` (спецификация 019, #155).
 * viberdb в npm: `npx viberdb <команда>` и `npm install -g viberdb` (пакет `viberdb` запускает бинарник
   платформы из `@viberdb/<os>-<cpu>`); `upgrade` у viberdb из npm отсылает к npm, а строка о новой версии
   называет обновление через npm (спецификация 019, #155).

@@ -7,7 +7,7 @@ use crate::base::config;
 use crate::base::error::Result;
 use crate::base::paths::show;
 use crate::out::Sink;
-use crate::setup::{self, bundle, service};
+use crate::setup::{self, agents, bundle, service};
 
 #[derive(Args)]
 pub struct Params {
@@ -26,6 +26,12 @@ pub struct Params {
     /// with --service: print the settings and the service definition, change nothing
     #[arg(long, requires = "service")]
     pub dry_run: bool,
+    /// also put the skill of viberdb where agents read skills (~/.claude/skills, ~/.agents/skills)
+    #[arg(long)]
+    pub skill: bool,
+    /// also register the MCP server `viberdb mcp` in this agent (repeatable)
+    #[arg(long, value_name = "AGENT", value_parser = setup::agents::AGENTS)]
+    pub mcp: Vec<String>,
 }
 
 #[derive(Args)]
@@ -71,6 +77,16 @@ pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if let Some(s) = &service {
         register(s, &got.path, sink)?;
     }
+    let skills = if p.skill { agents::install_skill()? } else { agents::refresh_skill()? };
+    for f in &skills {
+        sink.line(&format!("the skill: {}", show(f)))?;
+    }
+    for agent in &p.mcp {
+        sink.line(&format!("MCP server in {}", agents::add_mcp(agent, &got.path)?))?;
+    }
+    if !p.mcp.is_empty() || p.skill {
+        sink.line("agents see it in a new session or after a restart")?;
+    }
     if !setup::in_path(&bin) {
         sink.note(&format!(
             "note: {} is not in PATH: add it to the shell settings or run {}",
@@ -111,6 +127,12 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
             sink.line("no service to remove")?;
         }
         return Ok(Status::Ok);
+    }
+    for f in agents::remove_skill()? {
+        sink.line(&format!("removed the skill {}", show(&f)))?;
+    }
+    for line in agents::remove_mcp()? {
+        sink.line(&format!("MCP server in {line}"))?;
     }
     let bin = setup::bin_dir(p.dir.as_deref());
     let mut removed = setup::uninstall(&bin, &crate::store::cache::default_dir(), p.keep_cache)?;
