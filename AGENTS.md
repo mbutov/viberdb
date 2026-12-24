@@ -401,6 +401,10 @@ Releases:
   the user (`install --skill`, `--mcp AGENT`, `uninstall`); only what
   viberdb wrote is removed (the front matter of the skill, the key
   `viberdb`).
+* The icon of `viberdb.exe`: `assets/viberdb.ico` (PNG images 16-256 made
+  from `docs/en/assets/icon.svg`); `build-support/winres.rs` turns it into a
+  `.res` that build.rs gives the MSVC linker; `tests/icon.rs` checks it.
+  Linux and macOS binaries have no icon of their own.
 * `.github/workflows/test.yml` - fmt, clippy, tests on every push and PR;
   the oldest Rust (`rust-version`) builds too.
 * Actions are pinned to commit SHAs with the version in a comment;

@@ -5,6 +5,7 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* `viberdb.exe` has the icon of viberdb (Explorer, the task bar, the Task Manager).
 * Schema 86 of Viber 29.11 is read: it has the tables of 85 (it was "newer than this viberdb knows").
 * viberdb in the catalogs of agents: the skill `skills/viberdb/SKILL.md` (skills.sh, also carried in
   the binary), a Claude Code marketplace and plugin (the skill and the MCP server through npx), a Gemini
