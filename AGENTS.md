@@ -260,9 +260,10 @@ Layers in detail:
     `docs/en/keys.md`):
     * `see.rs` - the SEE page format: the AES key from the key bytes
       (`aes128:`/`aes256:` prefix, repeated to the length), AES-OFB with
-      IV = page number LE32 + the 12-byte nonce at the start of the reserve;
-      bytes 16-23 of page 1 stay open; a key fits when page 1 starts with
-      `SQLite format 3`.
+      IV = page number LE32 + the 12-byte nonce at the start of the reserve
+      (a reserve under 12: its bytes padded with zeros); bytes 16-23 of page 1
+      stay open; a key fits when page 1 starts with `SQLite format 3`;
+      `Key::plain()` is the "key" of an open database (scheme `plain`).
     * `wal.rs` - the WAL as SQLite recovers it: salt, checksums over the
       encrypted frames (both byte orders), frames up to the last commit.
     * `live.rs` - `viber.db` and its WAL read as bytes (`io.rs`: positioned
@@ -271,7 +272,9 @@ Layers in detail:
     * `cache/` - `<cache>/<phone>.db`: a plain SQLite file with the page
       size and reserve of the source; each page keeps the reserve (nonce) of
       the source page it came from, so a sync rewrites only pages whose nonce
-      differs (in place, under `BEGIN EXCLUSIVE` of another connection, so
+      differs (a database without nonces - open, or a reserve under 12 - has
+      the XXH64 of its live pages in `<phone>.db.pages`, `versions.rs`, and a
+      change between open and encrypted or of the reserve builds anew) (in place, under `BEGIN EXCLUSIVE` of another connection, so
       readers wait) and grows or cuts the file; the header says rollback
       journal (bytes 18-19 = 1) and gets a new change counter. Metadata in
       `<phone>.db.json` (written only when the cache changed; `syncing` while

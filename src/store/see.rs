@@ -2,7 +2,9 @@
 //!
 //! A page is AES-OFB encrypted over its usable part `[0, page_size - reserve)`. The reserve at the end of
 //! the page starts with a 12-byte nonce, stored in the clear and new on every write of the page.
-//! IV = page number (4 bytes, little-endian) + nonce; there is no MAC. On page 1 the bytes 16-23 (page
+//! IV = page number (4 bytes, little-endian) + nonce; there is no MAC. A database Viber converted from an
+//! open one keeps its reserve, mostly 0: the nonce is the first min(reserve, 12) bytes of the reserve,
+//! padded with zeros, and does not change between writes (spec 016 FR-012). On page 1 the bytes 16-23 (page
 //! size, versions, reserve, payload fractions) stay in the clear, so the layout is known before the key;
 //! the change counter (24-27) is encrypted like the rest.
 
@@ -44,11 +46,6 @@ impl Layout {
             return fail(format!("not an SQLite database (page size {raw})"));
         }
         let reserve = usize::from(head[20]);
-        if reserve < NONCE_LEN {
-            return fail(format!(
-                "unsupported encryption (reserve {reserve}, the SEE nonce needs {NONCE_LEN}; is it encrypted at all?)"
-            ));
-        }
         if page_size - reserve < MIN_USABLE {
             return fail(format!("not an SQLite database (reserve {reserve} with page size {page_size})"));
         }
@@ -66,10 +63,17 @@ impl Layout {
         (pending_byte() / self.page_size as u64) as u32 + 1
     }
 
-    /// The nonce of a whole page.
+    /// The reserve holds a whole nonce, new on every write of the page: a sync compares nonces. Without
+    /// one it compares the hashes of the pages (cache/versions.rs).
+    pub fn has_nonce(&self) -> bool {
+        self.reserve >= NONCE_LEN
+    }
+
+    /// The nonce of a whole page: the first min(reserve, 12) bytes of the reserve, padded with zeros.
     pub fn nonce(&self, page: &[u8]) -> Nonce {
         let mut n = [0u8; NONCE_LEN];
-        n.copy_from_slice(&page[self.usable()..self.usable() + NONCE_LEN]);
+        let len = self.reserve.min(NONCE_LEN);
+        n[..len].copy_from_slice(&page[self.usable()..self.usable() + len]);
         n
     }
 }
@@ -101,6 +105,8 @@ pub struct Key(KeyBytes);
 enum KeyBytes {
     Aes128([u8; 16]),
     Aes256([u8; 32]),
+    /// an open database (spec 016 FR-002): the pages are taken as they are
+    Plain,
 }
 
 impl fmt::Debug for Key {
@@ -136,10 +142,20 @@ impl Key {
         Key::from_secret(&unhex(hexkey.trim())?)
     }
 
+    /// The "key" of an open database: it opens a page 1 with the SQLite header and decrypts nothing.
+    pub fn plain() -> Key {
+        Key(KeyBytes::Plain)
+    }
+
+    pub fn is_plain(&self) -> bool {
+        matches!(self.0, KeyBytes::Plain)
+    }
+
     pub fn algorithm(&self) -> &'static str {
         match self.0 {
             KeyBytes::Aes128(_) => "aes128",
             KeyBytes::Aes256(_) => "aes256",
+            KeyBytes::Plain => "none",
         }
     }
 
@@ -151,6 +167,7 @@ impl Key {
         match &self.0 {
             KeyBytes::Aes128(k) => Ofb::<Aes128>::new(k.into(), &iv.into()).apply_keystream(data),
             KeyBytes::Aes256(k) => Ofb::<Aes256>::new(k.into(), &iv.into()).apply_keystream(data),
+            KeyBytes::Plain => {}
         }
     }
 
@@ -168,7 +185,9 @@ impl Key {
     pub fn encrypt_page(&self, pgno: u32, page: &mut [u8], layout: Layout, nonce: &Nonce) -> Result<()> {
         check_len(pgno, page, layout)?;
         let usable = layout.usable();
-        page[usable..usable + NONCE_LEN].copy_from_slice(nonce);
+        let len = layout.reserve.min(NONCE_LEN);
+        page[usable..usable + len].copy_from_slice(&nonce[..len]);
+        let nonce = &layout.nonce(page);
         self.crypt(pgno, nonce, page, layout);
         Ok(())
     }
@@ -191,6 +210,9 @@ impl Key {
         }
         let mut head = [0u8; 16];
         head.copy_from_slice(&page1[..16]);
+        if self.is_plain() {
+            return &head == SQLITE_MAGIC;
+        }
         self.apply(1, &layout.nonce(page1), &mut head);
         &head == SQLITE_MAGIC
     }
@@ -224,6 +246,7 @@ mod tests {
         match &k.0 {
             KeyBytes::Aes128(b) => b.to_vec(),
             KeyBytes::Aes256(b) => b.to_vec(),
+            KeyBytes::Plain => Vec::new(),
         }
     }
 
@@ -376,12 +399,51 @@ mod tests {
         assert_eq!(Layout::from_header(&head(4096, 12)).unwrap(), layout(4096));
         assert_eq!(Layout::from_header(&head(1, 32)).unwrap(), Layout { page_size: 65536, reserve: 32 });
         let err = |h: &[u8]| Layout::from_header(h).unwrap_err().to_string();
-        assert!(err(&head(4096, 0)).contains("unsupported encryption (reserve 0"), "{}", err(&head(4096, 0)));
-        assert!(err(&head(4096, 4)).contains("reserve 4"));
+        // a database Viber converted from an open one (spec 016 FR-012)
+        assert_eq!(Layout::from_header(&head(4096, 0)).unwrap(), Layout { page_size: 4096, reserve: 0 });
+        assert_eq!(Layout::from_header(&head(4096, 4)).unwrap(), Layout { page_size: 4096, reserve: 4 });
         assert!(err(&head(1000, 12)).contains("page size 1000"));
         assert!(err(&head(256, 12)).contains("page size 256"));
         assert!(err(&head(512, 40)).contains("reserve 40"));
         assert!(err(&[0; 20]).contains("too short"));
+    }
+
+    #[test]
+    fn a_short_reserve_gives_a_padded_nonce() {
+        let key = Key::from_secret(b"aes128:secret").unwrap();
+        for reserve in [0, 4] {
+            let l = Layout { page_size: 1024, reserve };
+            assert!(!l.has_nonce());
+            let plain = plain_page(3, l);
+            let mut page = plain.clone();
+            key.encrypt_page(3, &mut page, l, &[7; 12]).unwrap();
+            // IV = page number + the bytes of the reserve, zeros for the rest
+            let mut iv = [0u8; 16];
+            iv[..4].copy_from_slice(&3u32.to_le_bytes());
+            iv[4..4 + reserve].fill(7);
+            let mut expected = plain.clone();
+            let KeyBytes::Aes128(k) = &key.0 else { unreachable!() };
+            Ofb::<Aes128>::new(k.into(), &iv.into()).apply_keystream(&mut expected[..l.usable()]);
+            expected[l.usable()..].copy_from_slice(&page[l.usable()..]);
+            assert!(page == expected, "reserve {reserve}: encrypted");
+            key.decrypt_page(3, &mut page, l).unwrap();
+            assert!(page[..l.usable()] == plain[..l.usable()], "reserve {reserve}: decrypted");
+            assert!(page[l.usable()..].iter().all(|&b| b == 7), "reserve {reserve}: the nonce stays");
+        }
+        assert!(layout(4096).has_nonce());
+    }
+
+    #[test]
+    fn the_plain_key_opens_only_an_open_database() {
+        let l = Layout { page_size: 1024, reserve: 0 };
+        let mut page = plain_page(1, l);
+        let open = page.clone();
+        assert!(Key::plain().opens(&page, l));
+        Key::plain().decrypt_page(1, &mut page, l).unwrap();
+        assert_eq!(page, open, "nothing to decrypt");
+        Key::from_secret(b"aes128:secret").unwrap().encrypt_page(1, &mut page, l, &[0; 12]).unwrap();
+        assert!(!Key::plain().opens(&page, l));
+        assert_eq!(format!("{:?}", Key::plain()), "Key(none)");
     }
 
     #[test]

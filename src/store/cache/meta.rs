@@ -20,6 +20,8 @@ pub struct Meta {
     pub key_scheme: String,
     pub page_size: usize,
     pub reserve: usize,
+    /// viber.db is encrypted (SEE), not open; caches of earlier versions are of encrypted ones
+    pub encrypted: bool,
     /// local time of the last sync that wrote, and the same as a unix time
     pub synced: String,
     pub synced_unix: i64,
@@ -36,6 +38,7 @@ impl Meta {
         m.insert("key_scheme".into(), self.key_scheme.clone().into());
         m.insert("page_size".into(), self.page_size.into());
         m.insert("reserve".into(), self.reserve.into());
+        m.insert("encrypted".into(), self.encrypted.into());
         m.insert("synced".into(), self.synced.clone().into());
         m.insert("synced_unix".into(), self.synced_unix.into());
         m.insert("syncing".into(), self.syncing.into());
@@ -52,6 +55,7 @@ impl Meta {
             key_scheme: text("key_scheme")?,
             page_size: size("page_size")?,
             reserve: size("reserve")?,
+            encrypted: v.get("encrypted").and_then(Value::as_bool).unwrap_or(true),
             synced: text("synced")?,
             synced_unix: v.get("synced_unix")?.as_i64()?,
             syncing: v.get("syncing")?.as_bool()?,

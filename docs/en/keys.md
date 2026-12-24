@@ -77,6 +77,13 @@ machine give the SID of its user with `--user S-1-5-21-...`.
   bytes.
 * The nonce tells viberdb which pages changed: the decrypted copy keeps the
   nonce of every page, and a page with the same nonce is the same page.
+* A database Viber encrypted in place keeps the reserve of the open one,
+  mostly 0: the nonce is the first min(reserve, 12) bytes of the reserve
+  padded with zeros (reserve 0: IV = page number + 12 zero bytes), and it
+  does not change between writes. For such a database and for an open one
+  viberdb keeps the hash (XXH64) of every live page next to the copy
+  (`<phone>.db.pages`) and compares hashes instead of nonces.
+* An open database needs no key: `info` shows `key_scheme` `plain`.
 
 ## When nothing fits
 

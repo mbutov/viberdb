@@ -23,6 +23,38 @@ pub(super) struct Fixture {
     wal: Option<WalWriter>,
     pub(super) cache: Cache,
     key: Key,
+    kind: Kind,
+}
+
+/// The format of the live database (spec 016): SEE with a reserve of 12 as new profiles have, SEE with
+/// reserve 0 (converted in place from an open database), an open one.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Kind {
+    See,
+    See0,
+    Plain,
+}
+
+impl Kind {
+    fn reserve(self) -> usize {
+        if self == Kind::See { sample::RESERVE } else { 0 }
+    }
+
+    /// How the WAL frames are written: encrypted with this reserve, or open.
+    fn wal_reserve(self) -> Option<usize> {
+        (self != Kind::Plain).then_some(self.reserve())
+    }
+
+    fn live_db(self, plain: &[u8]) -> Vec<u8> {
+        match self.wal_reserve() {
+            Some(r) => sample::encrypt_db_reserve(&sample::aes_key(), plain, r),
+            None => plain.to_vec(),
+        }
+    }
+
+    fn key(self) -> Key {
+        if self == Kind::Plain { Key::plain() } else { Key::from_secret(sample::SECRET).unwrap() }
+    }
 }
 
 const ROWS: &str = "CREATE TABLE t(id INTEGER PRIMARY KEY, v TEXT);
@@ -34,13 +66,17 @@ fn fixture(page_size: u32) -> Fixture {
 }
 
 pub(super) fn fixture_with(page_size: u32, sql: &str) -> Fixture {
+    fixture_of(Kind::See, page_size, sql)
+}
+
+pub(super) fn fixture_of(kind: Kind, page_size: u32, sql: &str) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let plain = dir.path().join("plain.db");
-    sample::plain_db(&plain, page_size, sql);
-    let enc_db = sample::encrypt_db(&fs::read(&plain).unwrap());
+    sample::plain_db_with_reserve(&plain, page_size, kind.reserve(), sql);
+    let enc_db = kind.live_db(&fs::read(&plain).unwrap());
     let live = sample::write_live(&dir.path().join("profile"), &enc_db, None);
     let cache = Cache::new(&dir.path().join("cache"), "375000000001");
-    Fixture { _dir: dir, plain, live, enc_db, wal: None, cache, key: Key::from_secret(sample::SECRET).unwrap() }
+    Fixture { _dir: dir, plain, live, enc_db, wal: None, cache, key: kind.key(), kind }
 }
 
 pub(super) fn quiet<'a>() -> Hooks<'a> {
@@ -63,7 +99,7 @@ impl Fixture {
             self.enc_db = w.checkpoint(&self.enc_db);
         }
         let (_, plain_wal) = sample::plain_wal(&self.plain, steps);
-        let w = sample::encrypt_wal(&plain_wal);
+        let w = sample::rewrite_wal(&sample::aes_key(), &plain_wal, self.kind.wal_reserve());
         sample::write_live(self.live.parent().unwrap(), &self.enc_db, Some(&w.bytes()));
         let last = w.frames.iter().rposition(|f| f.2 != 0).unwrap();
         let touched: BTreeSet<u32> = w.frames[..=last].iter().map(|f| f.0).collect();
@@ -92,7 +128,7 @@ impl Fixture {
             assert!(!with_suffix(&self.cache.db, suffix).exists(), "{suffix}");
         }
         let bytes = fs::read(&self.cache.db).unwrap();
-        assert_eq!(bytes[18..21], [1, 1, sample::RESERVE as u8], "rollback journal, the reserve of the source");
+        assert_eq!(bytes[18..21], [1, 1, self.kind.reserve() as u8], "rollback journal, the reserve of the source");
         assert_eq!(bytes[24..28], bytes[92..96], "the size in the header is valid");
         let pages = (bytes.len() / sample::page_size_of(&bytes)) as u32;
         assert_eq!(bytes[28..32], pages.to_be_bytes());
@@ -399,6 +435,7 @@ fn size_and_mtime_are_trusted_only_for_files_changed_long_before() {
         key_scheme: String::new(),
         page_size: 4096,
         reserve: 12,
+        encrypted: true,
         synced: String::new(),
         synced_unix,
         syncing: false,
@@ -449,4 +486,71 @@ fn the_files_are_private() {
     for p in [&f.cache.db, &f.cache.meta, &f.cache.lock, &f.cache.deleted] {
         assert_eq!(mode(p), 0o600, "{}", p.display());
     }
+}
+
+#[test]
+fn databases_without_nonces_sync_by_the_hashes_of_their_pages() {
+    for kind in [Kind::Plain, Kind::See0] {
+        let mut f = fixture_of(kind, 4096, ROWS);
+        let r = f.sync();
+        assert!(r.rebuilt, "{kind:?}");
+        f.check();
+        let meta = f.cache.load_meta().unwrap();
+        assert_eq!((meta.encrypted, meta.reserve), (kind != Kind::Plain, 0), "{kind:?}");
+        assert_eq!(fs::metadata(&f.cache.hashes).unwrap().len(), u64::from(r.pages) * 8, "{kind:?}");
+
+        let touched = f.viber_writes(&["UPDATE t SET v = 'changed' WHERE id = 7"]);
+        let r = f.sync();
+        assert_eq!((r.sync, r.rebuilt, r.rewritten as usize), (Sync::Fresh, false, touched), "{kind:?}");
+        f.check();
+        f.viber_writes(&["INSERT INTO t SELECT id + 1000, v FROM t", "DELETE FROM t WHERE id < 100"]);
+        let r = f.sync();
+        assert!(!r.rebuilt && r.added > 0, "{kind:?}: {r:?}");
+        f.check();
+
+        // a checkpoint moves the pages, their bytes stay: nothing is written
+        let db = fs::read(&f.cache.db).unwrap();
+        f.viber_checkpoints();
+        assert_eq!((f.sync().sync, fs::read(&f.cache.db).unwrap()), (Sync::Current, db), "{kind:?}");
+
+        // without its hashes the cache is built anew
+        fs::remove_file(&f.cache.hashes).unwrap();
+        f.viber_writes(&["UPDATE t SET v = 'again' WHERE id = 200"]);
+        assert!(f.sync().rebuilt, "{kind:?}");
+        f.check();
+    }
+    let f = fixture(4096);
+    f.sync();
+    assert!(!f.cache.hashes.exists(), "a database with nonces needs no hashes");
+}
+
+#[test]
+fn an_open_database_converted_by_viber_builds_the_cache_anew() {
+    // spec 016 FR-009: Viber encrypts the open database in place (reserve 0) or replaces it
+    let mut f = fixture_of(Kind::Plain, 4096, ROWS);
+    f.sync();
+    f.enc_db = Kind::See0.live_db(&fs::read(&f.plain).unwrap());
+    sample::write_live(f.live.parent().unwrap(), &f.enc_db, None);
+    f.key = Kind::See0.key();
+    f.kind = Kind::See0;
+    let r = f.sync();
+    assert!(r.rebuilt, "{r:?}");
+    f.check();
+    assert!(f.cache.load_meta().unwrap().encrypted);
+    assert!(f.cache.hashes.exists());
+
+    // and a new SEE file with a reserve of 12 (a copy, a key change, a rename)
+    let mut g = fixture_of(Kind::See0, 4096, ROWS);
+    g.sync();
+    g.enc_db = Kind::See.live_db(&{
+        let p = g.plain.with_extension("12.db");
+        sample::plain_db(&p, 4096, ROWS);
+        fs::read(&p).unwrap()
+    });
+    sample::write_live(g.live.parent().unwrap(), &g.enc_db, None);
+    g.kind = Kind::See;
+    let r = g.sync();
+    assert!(r.rebuilt, "{r:?}");
+    assert!(!g.cache.hashes.exists(), "nonces again");
+    assert_eq!(g.cache.load_meta().unwrap().reserve, 12);
 }

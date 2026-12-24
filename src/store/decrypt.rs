@@ -101,6 +101,10 @@ pub fn find_key(profile: &Profile, account: &Account, explicit: Option<&str>) ->
         let layout = snap.layout();
         let mut page1 = vec![0u8; layout.page_size];
         snap.page(1, &mut page1)?;
+        // an open database (a profile of an old Viber the server never had converted): no key (FR-002)
+        if !snap.encrypted() {
+            return Ok(("plain", Key::plain()));
+        }
         for (scheme, hexkey) in &candidates {
             if let Some(key) = Key::from_hex(hexkey).filter(|k| k.opens(&page1, layout)) {
                 return Ok((scheme, key));
@@ -270,15 +274,19 @@ mod tests {
     }
 
     #[test]
-    fn a_plain_viber_db_is_not_the_see_format() {
+    fn a_plain_viber_db_needs_no_key() {
         let d = tempfile::tempdir().unwrap();
         let dir = profile(d.path(), "abc123");
         let db = dir.join("375000000001").join("viber.db");
         fs::remove_file(&db).unwrap();
-        Connection::open(&db).unwrap().execute_batch("create table t(a)").unwrap();
+        Connection::open(&db).unwrap().execute_batch("create table t(a); insert into t values (42)").unwrap();
         let (p, a) = open(&dir, Some("abc123"), None);
-        let err = find_key(&p, &a, None).unwrap_err().to_string();
-        assert!(err.contains("viber.db: unsupported encryption (reserve 0"), "{err}");
+        let (scheme, key) = find_key(&p, &a, Some("00")).unwrap();
+        assert_eq!((scheme, key.is_plain()), ("plain", true), "an open database, whatever key is given");
+        let got = decrypt_in(&d.path().join("cache"), &p, &a, None, false).unwrap();
+        assert_eq!((got.key_scheme, got.report.rebuilt), ("plain", true));
+        let n: i64 = Connection::open(got.path()).unwrap().query_row("select a from t", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 42);
     }
 
     #[test]

@@ -36,9 +36,15 @@ pub fn aes_key() -> [u8; 16] {
 /// A plain database at `path` with `page_size`, 12 reserved bytes per page and the header of a WAL
 /// database (bytes 18-19 = 2), like viber.db before encryption; `sql` fills it.
 pub fn plain_db(path: &Path, page_size: u32, sql: &str) {
+    plain_db_with_reserve(path, page_size, RESERVE, sql);
+}
+
+/// plain_db() with another reserve: 0 is an open database of an old Viber, or one Viber converts to SEE in
+/// place (spec 016).
+pub fn plain_db_with_reserve(path: &Path, page_size: u32, reserve_bytes: usize, sql: &str) {
     let con = Connection::open(path).unwrap();
     con.execute_batch(&format!("PRAGMA page_size={page_size};")).unwrap();
-    let mut reserve = std::os::raw::c_int::try_from(RESERVE).unwrap();
+    let mut reserve = std::os::raw::c_int::try_from(reserve_bytes).unwrap();
     // SAFETY: a valid open connection, the "main" schema and a pointer to an int, as the file control wants
     let rc = unsafe {
         rusqlite::ffi::sqlite3_file_control(
@@ -53,7 +59,7 @@ pub fn plain_db(path: &Path, page_size: u32, sql: &str) {
     con.execute_batch(sql).unwrap();
     drop(con); // the last connection checkpoints and removes the WAL
     let head = fs::read(path).unwrap();
-    assert_eq!((head[18], head[19], usize::from(head[20])), (2, 2, RESERVE), "{}", path.display());
+    assert_eq!((head[18], head[19], usize::from(head[20])), (2, 2, reserve_bytes), "{}", path.display());
 }
 
 /// Runs `steps` (one transaction each) on the plain WAL database `path` and returns its file and WAL
@@ -110,11 +116,18 @@ pub fn encrypt_page(pgno: u32, page: &mut [u8], nonce: [u8; 12]) {
 }
 
 pub fn encrypt_page_with(key: &[u8; 16], pgno: u32, page: &mut [u8], nonce: [u8; 12]) {
-    let usable = page.len() - RESERVE;
-    page[usable..usable + 12].copy_from_slice(&nonce);
+    encrypt_page_reserve(key, pgno, page, RESERVE, nonce);
+}
+
+/// Encrypts a page with `reserve` bytes at its end: the first min(reserve, 12) bytes of `nonce` go there
+/// and into the IV, the rest of the IV is zeros.
+pub fn encrypt_page_reserve(key: &[u8; 16], pgno: u32, page: &mut [u8], reserve: usize, nonce: [u8; 12]) {
+    let usable = page.len() - reserve;
+    let len = reserve.min(12);
+    page[usable..usable + len].copy_from_slice(&nonce[..len]);
     let mut iv = [0u8; 16];
     iv[..4].copy_from_slice(&pgno.to_le_bytes());
-    iv[4..].copy_from_slice(&nonce);
+    iv[4..4 + len].copy_from_slice(&nonce[..len]);
     let open: Vec<u8> = page[16..24].to_vec();
     Ofb::<Aes128>::new(key.into(), &iv.into()).apply_keystream(&mut page[..usable]);
     if pgno == 1 {
@@ -135,10 +148,15 @@ pub fn encrypt_db(plain: &[u8]) -> Vec<u8> {
 }
 
 pub fn encrypt_db_with(key: &[u8; 16], plain: &[u8]) -> Vec<u8> {
+    encrypt_db_reserve(key, plain, RESERVE)
+}
+
+/// encrypt_db_with() for a database with another reserve (byte 20 of its header).
+pub fn encrypt_db_reserve(key: &[u8; 16], plain: &[u8], reserve: usize) -> Vec<u8> {
     let ps = page_size_of(plain);
     let mut out = plain.to_vec();
     for (i, page) in out.chunks_mut(ps).enumerate() {
-        encrypt_page_with(key, i as u32 + 1, page, fresh_nonce());
+        encrypt_page_reserve(key, i as u32 + 1, page, reserve, fresh_nonce());
     }
     out
 }
@@ -152,6 +170,8 @@ pub struct WalWriter {
     sum: (u32, u32),
     /// the key of encrypted_frame()
     pub key: [u8; 16],
+    /// the reserve encrypted_frame() encrypts with; None: it writes the page as it is (an open database)
+    pub reserve: Option<usize>,
     /// (page number, page, size after commit or 0) of every frame
     pub frames: Vec<(u32, Vec<u8>, u32)>,
 }
@@ -166,7 +186,7 @@ impl WalWriter {
         let sum = checksum(&data, (0, 0), big_endian);
         data.extend_from_slice(&sum.0.to_be_bytes());
         data.extend_from_slice(&sum.1.to_be_bytes());
-        WalWriter { data, page_size, salt, big_endian, sum, key: aes_key(), frames: Vec::new() }
+        WalWriter { data, page_size, salt, big_endian, sum, key: aes_key(), reserve: Some(RESERVE), frames: Vec::new() }
     }
 
     /// Appends a frame with `page` as it is (already encrypted, or a test pattern).
@@ -188,7 +208,9 @@ impl WalWriter {
     /// Appends a frame of a plain page, encrypted with a fresh nonce.
     pub fn encrypted_frame(&mut self, pgno: u32, plain: &[u8], commit: u32) {
         let mut page = plain.to_vec();
-        encrypt_page_with(&self.key, pgno, &mut page, fresh_nonce());
+        if let Some(reserve) = self.reserve {
+            encrypt_page_reserve(&self.key, pgno, &mut page, reserve, fresh_nonce());
+        }
         self.frame(pgno, &page, commit);
     }
 
@@ -221,12 +243,18 @@ pub fn encrypt_wal(plain: &[u8]) -> WalWriter {
 }
 
 pub fn encrypt_wal_with(key: &[u8; 16], plain: &[u8]) -> WalWriter {
+    rewrite_wal(key, plain, Some(RESERVE))
+}
+
+/// The frames of a plain WAL encrypted with `reserve` (None: kept open, as an open database has them).
+pub fn rewrite_wal(key: &[u8; 16], plain: &[u8], reserve: Option<usize>) -> WalWriter {
     let be32 = |off: usize| u32::from_be_bytes([plain[off], plain[off + 1], plain[off + 2], plain[off + 3]]);
     let big_endian = be32(0) == 0x377f_0683;
     let ps = be32(8) as usize;
     let salt = (be32(16), be32(20));
     let mut w = WalWriter::new(ps, salt, big_endian);
     w.key = *key;
+    w.reserve = reserve;
     let mut sum = (be32(24), be32(28));
     let mut off = 32;
     while off + 24 + ps <= plain.len() && (be32(off + 8), be32(off + 12)) == salt {

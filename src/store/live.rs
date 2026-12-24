@@ -11,9 +11,10 @@ use std::time::{Duration, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 
 use crate::base::error::{Error, IoContext, Result, fail};
+use crate::base::hash::xxh64;
 use crate::base::paths::show;
 use crate::store::io::read_at;
-use crate::store::see::{Layout, NONCE_LEN, Nonce};
+use crate::store::see::{Layout, NONCE_LEN, Nonce, SQLITE_MAGIC};
 use crate::store::wal::Wal;
 
 /// Reads of the live files before giving up (the caller then answers from the cache it has).
@@ -79,6 +80,18 @@ impl State {
     }
 }
 
+/// What tells two versions of a page apart: its nonce, or where there is none (an open database, an
+/// encrypted one with a reserve under 12) the XXH64 of its bytes in the first 8 bytes (spec 016 FR-013).
+/// Zeros for a page without data.
+pub type Version = Nonce;
+
+/// The version of a page by its bytes.
+pub fn hash_version(page: &[u8]) -> Version {
+    let mut v = [0u8; NONCE_LEN];
+    v[..8].copy_from_slice(&xxh64(page).to_le_bytes());
+    v
+}
+
 /// The live database as one read sees it: the file opened for reading, the WAL in memory. The pages it
 /// gives are only consistent inside read_consistent().
 pub struct Snapshot {
@@ -86,6 +99,8 @@ pub struct Snapshot {
     file: File,
     file_pages: u32,
     layout: Layout,
+    /// page 1 is not the open SQLite header
+    encrypted: bool,
     pages: u32,
     wal: Wal,
 }
@@ -116,11 +131,35 @@ impl Snapshot {
             }
             None => file_pages,
         };
-        Ok(Snapshot { path: db.to_path_buf(), file, file_pages, layout, pages, wal })
+        let encrypted = &head[..16] != SQLITE_MAGIC;
+        Ok(Snapshot { path: db.to_path_buf(), file, file_pages, layout, encrypted, pages, wal })
     }
 
     pub fn layout(&self) -> Layout {
         self.layout
+    }
+
+    /// The database is encrypted (SEE), not an open SQLite file.
+    pub fn encrypted(&self) -> bool {
+        self.encrypted
+    }
+
+    /// The versions of the pages are their hashes: the pages have no nonce.
+    pub fn hashed(&self) -> bool {
+        !self.encrypted || !self.layout.has_nonce()
+    }
+
+    /// The versions of pages 1..=pages(): the nonces, or the hashes of the pages (hashed()).
+    pub fn versions(&self) -> Result<Vec<Version>> {
+        if !self.hashed() {
+            return self.nonces();
+        }
+        let mut out = Vec::with_capacity(self.pages as usize);
+        let mut page = vec![0u8; self.layout.page_size];
+        for pgno in 1..=self.pages {
+            out.push(if self.page(pgno, &mut page)? { hash_version(&page) } else { [0; NONCE_LEN] });
+        }
+        Ok(out)
     }
 
     /// Size of the database in pages: after the last commit in the WAL, else of the file.
@@ -164,7 +203,7 @@ impl Snapshot {
     }
 
     /// The nonces of pages 1..=pages() in their current versions; zeros for pages without data.
-    pub fn nonces(&self) -> Result<Vec<Nonce>> {
+    fn nonces(&self) -> Result<Vec<Nonce>> {
         let from_file = self.pages.min(self.file_pages);
         let mut out = read_nonces(&self.file, self.layout, from_file).at(&self.path)?;
         out.resize(self.pages as usize, [0; NONCE_LEN]);
@@ -380,10 +419,10 @@ mod tests {
         assert!(err.ends_with("viber.db: page 3: truncated (76 of 512 bytes)"), "{err}");
 
         let mut db = encrypted(1);
-        db[20] = 0; // no reserve: not the SEE format
+        db[20] = 250; // a reserve that leaves too little of the page
         let path = sample::write_live(dir.path(), &db, None);
         let err = Snapshot::open(&path).err().unwrap().to_string();
-        assert!(err.contains("viber.db: unsupported encryption (reserve 0"), "{err}");
+        assert!(err.contains("viber.db: not an SQLite database (reserve 250"), "{err}");
 
         let path = sample::write_live(dir.path(), b"short", None);
         assert!(Snapshot::open(&path).err().unwrap().to_string().contains("too short"));

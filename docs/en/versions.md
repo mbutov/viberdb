@@ -23,9 +23,9 @@ the codes on [the codes page](codes.md).
 | 29.9.2 | Windows | 85 | SEE | read |
 
 * "Read": the commands of viberdb read the live profile and its copies. "Described": this
-  documentation describes the schema and its transition to the next one; viberdb does not read such a
-  profile yet (an open database, the key of Windows 21.6-26.0). An encrypted profile of Windows
-  26.8.4 or 27.3 has the key viberdb knows, but it was not checked.
+  documentation describes the schema and its transition to the next one; viberdb does not read a
+  schema older than 69 yet. An encrypted profile of Windows 26.8.4 or 27.3 has the key viberdb knows,
+  but it was not checked.
 * The schema is the one a version leaves after it starts; a profile of an older version is brought to
   it on the first start. Other releases (19.x, 20.x, 22.x, 28.x) may leave a schema between the
   described ones: its tables are those of the transitions around it.
@@ -44,6 +44,9 @@ the codes on [the codes page](codes.md).
   renamed to `viber.db` - with no page reserve (the nonce is zero).
 * The format is the profile's, not the version's: the same Viber may have a plain and an encrypted
   database on two profiles.
+* viberdb reads all three formats - open, SEE with a reserve of 12, SEE with reserve 0 - and finds the
+  format by itself; `info` shows it as `db_format` (`plain` or `see`) and `page_reserve`. When Viber
+  converts the database, the next command builds the decrypted copy anew.
 
 ## Old schemas
 

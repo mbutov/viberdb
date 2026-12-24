@@ -35,12 +35,12 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 4: Plain and reserve-0 databases (FR-002, FR-003, FR-012, FR-013, FR-009)
 
-- [ ] T006 `store/see.rs`: the nonce for reserve < 12 (R2); unit tests with vectors from the converted
-  VM database (no content: generated pages)
-- [ ] T007 `store/live.rs`: the format of the live file (plain, SEE and its reserve); `info` shows it
-- [ ] T008 `store/cache/`: page hashes for databases without nonces; sync by hashes; rebuild when the
+- [x] T006 `store/see.rs`: the nonce for reserve < 12 (R2); unit tests with vectors from the converted
+  VM database (no content: generated pages); done with vectors of the IV formula of R2
+- [x] T007 `store/live.rs`: the format of the live file (plain, SEE and its reserve); `info` shows it
+- [x] T008 `store/cache/`: page hashes for databases without nonces; sync by hashes; rebuild when the
   format or the reserve changes (FR-009); tests: plain database with WAL changes, conversion to SEE
-- [ ] T009 Golden outputs on a plain schema 69 profile and a reserve-0 profile
+- [x] T009 Golden outputs on a plain schema 69 profile and a reserve-0 profile
 
 ## Phase 5: Old schemas (FR-004, FR-008)
 
