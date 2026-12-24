@@ -21,6 +21,7 @@ the codes on [the codes page](codes.md).
 | 29.7.0.15 | Linux | 83 | SEE | read |
 | 29.9.2 | macOS | the tables of 83 | SEE | read |
 | 29.9.2 | Windows | 85 | SEE | read |
+| 29.11 | Windows | 86 | SEE | read |
 
 * "Read": the commands of viberdb read the live profile and its copies. "Described": this
   documentation describes the schema and its transition to the next one; viberdb does not read a
@@ -196,3 +197,9 @@ result is that of Viber's steps).
 
 Viber 29.9 runs steps 84 and 85. They were not taken from its binary: what they change is unknown. A
 profile created by Viber 29.9.2 for Windows has the tables of 83, and viberdb reads it as 83.
+
+### 85 to 86
+
+Viber 29.11 runs step 86 when it starts on a profile of 29.9. Its tables, columns and indexes are those
+of 85 (compared on a Windows profile, 2026-12-24); what the step changes in the data is unknown.
+viberdb reads 86 as 83.

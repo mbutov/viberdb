@@ -1,4 +1,4 @@
-//! Which schema a database has: 69 (Viber 27.x: Events + Messages, reactions are events) or 83, 85 (Viber
+//! Which schema a database has: 69 (Viber 27.x: Events + Messages, reactions are events) or 83, 85, 86 (Viber
 //! 29.x: the message in Events, reactions in Reactions), and the parts a minimal database may lack.
 
 use rusqlite::Connection;
@@ -7,10 +7,10 @@ use crate::base::error::Result;
 use crate::base::sqlite;
 
 /// The schemas of the account database viberdb reads (docs/en/schema.md, spec 014 FR-001).
-pub const KNOWN: [i64; 3] = [69, 83, 85];
+pub const KNOWN: [i64; 4] = [69, 83, 85, 86];
 /// The schemas docs/en/versions.md describes: those the Viber versions leave, read or not (spec 014
 /// FR-008, 016 FR-006); `13.9.0.2` is the string schema of Viber 13.9, before the integer steps.
-pub const DESCRIBED: [&str; 11] = ["13.9.0.2", "18", "40", "48", "51", "59", "60", "67", "69", "83", "85"];
+pub const DESCRIBED: [&str; 12] = ["13.9.0.2", "18", "40", "48", "51", "59", "60", "67", "69", "83", "85", "86"];
 
 /// The tables of Viber 27.x (schema 69) or 29.x (83, 85 and newer with the same tables), told by
 /// `Events.MessageType`.
@@ -108,11 +108,11 @@ pub fn described(version: Option<&str>) -> bool {
     })
 }
 
-/// Schemas with the same tables: 83 and 85; None for a schema viberdb does not know.
+/// Schemas with the same tables: 83, 85 and 86; None for a schema viberdb does not know.
 pub fn family(schema: i64) -> Option<i64> {
     match schema {
         69 => Some(69),
-        83 | 85 => Some(83),
+        83 | 85 | 86 => Some(83),
         _ => None,
     }
 }
@@ -130,7 +130,8 @@ mod tests {
         for v in ["13.9.0.2", "18.0.0.0", "67.0.0.0", "69.0.0.0", "83.0.0.0", "85"] {
             assert!(described(Some(v)), "{v}");
         }
-        for v in ["13.0.0.0", "45.0.0.0", "86.0.0.0", "17.7.1.0"] {
+        assert!(described(Some("86.0.0.0")));
+        for v in ["13.0.0.0", "45.0.0.0", "87.0.0.0", "17.7.1.0"] {
             assert!(!described(Some(v)), "{v}");
         }
         assert!(!described(None));
