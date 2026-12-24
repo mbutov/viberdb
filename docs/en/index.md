@@ -66,6 +66,30 @@ npm install -g viberdb           # as the command viberdb; update: npm update -g
 A viberdb from npm is updated by npm: `viberdb upgrade` says so and changes nothing, and the line about a
 new version names `npx viberdb@latest` and `npm update -g viberdb`.
 
+### Checking a download
+
+The binaries are not code-signed yet ([#154](https://github.com/mbutov/viberdb/issues/154)). Every
+release carries `SHA256SUMS` and a build provenance attestation of GitHub: it proves that the file was
+built by the release workflow of this repository from the commit of the tag.
+
+```bash
+curl -fsSL https://github.com/mbutov/viberdb/releases/latest/download/SHA256SUMS   # the line of the platform
+sha256sum viberdb                                   # macOS: shasum -a 256 viberdb; Windows: Get-FileHash viberdb.exe
+gh attestation verify viberdb --repo mbutov/viberdb # needs the GitHub CLI
+```
+
+The npm packages are published by the same workflow, with the provenance of npm (shown on the page of the
+package).
+
+Windows and macOS warn about an unsigned binary that came through a browser (it carries the mark of a
+download from the internet); `curl`, npm and `viberdb upgrade` leave no such mark:
+
+- Windows: SmartScreen shows "Windows protected your PC": "More info", then "Run anyway". Or remove the
+  mark: `Unblock-File viberdb.exe`.
+- macOS may refuse to open the file. Remove the mark: `xattr -d com.apple.quarantine viberdb`, or allow it
+  in System Settings, Privacy & Security, "Open Anyway", after the first try. A browser also drops the
+  execute bit: `chmod +x viberdb`.
+
 ### New versions
 
 Once in 7 days a command starts a check for a new release in the background: it asks GitHub where

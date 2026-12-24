@@ -67,6 +67,29 @@ npm install -g viberdb           # командой viberdb; обновлени�
 viberdb из npm обновляет npm: `viberdb upgrade` говорит об этом и ничего не меняет, а строка о новой
 версии называет `npx viberdb@latest` и `npm update -g viberdb`.
 
+### Проверка скачанного
+
+Бинарники пока не подписаны ([#154](https://github.com/mbutov/viberdb/issues/154)). В каждом релизе есть
+`SHA256SUMS` и подтверждение сборки от GitHub (build provenance): оно доказывает, что файл собран
+процессом выпуска этого репозитория из коммита метки.
+
+```bash
+curl -fsSL https://github.com/mbutov/viberdb/releases/latest/download/SHA256SUMS   # строка своей платформы
+sha256sum viberdb                                   # macOS: shasum -a 256 viberdb; Windows: Get-FileHash viberdb.exe
+gh attestation verify viberdb --repo mbutov/viberdb # нужен GitHub CLI
+```
+
+Пакеты npm публикует тот же процесс, с подтверждением происхождения npm (видно на странице пакета).
+
+Windows и macOS предупреждают о неподписанном бинарнике, скачанном браузером (на нём метка загрузки из
+интернета); `curl`, npm и `viberdb upgrade` такой метки не ставят:
+
+- Windows: SmartScreen пишет "Система Windows защитила ваш компьютер": "Подробнее", затем "Выполнить в
+  любом случае". Или снимите метку: `Unblock-File viberdb.exe`.
+- macOS может отказаться открывать файл. Снимите метку: `xattr -d com.apple.quarantine viberdb` или
+  разрешите запуск в "Системных настройках", "Конфиденциальность и безопасность", "Всё равно открыть",
+  после первой попытки. Браузер ещё и снимает право на запуск: `chmod +x viberdb`.
+
 ### Новые версии
 
 Раз в 7 дней команда запускает в фоне проверку нового релиза: спрашивает у GitHub, куда ведёт
