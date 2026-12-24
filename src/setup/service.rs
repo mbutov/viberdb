@@ -191,7 +191,7 @@ fn plist_text(s: &Spec) -> String {
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- written by viberdb install --service; viberdb uninstall --service removes it -->
+<!-- written by viberdb install (the option service); viberdb uninstall removes it -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>{LABEL}</string>
@@ -221,7 +221,7 @@ fn task_text(s: &Spec) -> String {
     // the config of a task at logon is %APPDATA%\viberdb\config.toml of the same user: no variable needed
     format!(
         r#"<?xml version="1.0" encoding="UTF-16"?>
-<!-- written by viberdb install --service; viberdb uninstall --service removes it -->
+<!-- written by viberdb install (the option service); viberdb uninstall removes it -->
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo><Description>viberdb: keep the backup copy of the Viber history up to date</Description></RegistrationInfo>
   <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{user}</UserId></LogonTrigger></Triggers>
@@ -315,6 +315,21 @@ mod tests {
             log: PathBuf::from("/home/me/Library/Logs/viberdb-backup.log"),
             user: "PC\\me".into(),
             uid: 501,
+        }
+    }
+
+    /// XML forbids `--` inside a comment: the Task Scheduler refuses such a task ("incorrect comment
+    /// syntax"), and so may launchd.
+    #[test]
+    fn the_xml_comments_are_valid() {
+        let s = spec_for_tests();
+        let task = definition(Os::Windows, &s).content;
+        let units: Vec<u16> = task[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        for text in [String::from_utf16(&units).unwrap(), String::from_utf8(definition(Os::Mac, &s).content).unwrap()] {
+            for comment in text.split("<!--").skip(1) {
+                let body = comment.split("-->").next().unwrap();
+                assert!(!body.contains("--") && !body.ends_with('-'), "{body}");
+            }
         }
     }
 
