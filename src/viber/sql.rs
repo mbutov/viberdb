@@ -46,9 +46,15 @@ pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
         (Generation::V29, None) => format!("({})", messages_29(&flags("Events", "MessageFlag"))),
         (Generation::V27, _) => format!(
             "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
-             m.Type mtype, m.Body, m.Info, m.PayloadPath, m.ThumbnailPath, {} \
+             m.Type mtype, {} Body, m.Info, m.PayloadPath, m.ThumbnailPath, {} \
              from Events e left join Messages m on m.EventID = e.EventID \
              where e.Type in ({}){})",
+            // the number of a sticker, where 29.x keeps it (spec 003 FR-018; as the migration 69 -> 83)
+            if layout.sticker_column {
+                "case when m.Type = 4 and coalesce(m.StickerID, 0) > 0 then cast(m.StickerID as text) else m.Body end"
+            } else {
+                "m.Body"
+            },
             flags("m", "Flag"),
             if reactions_of.is_some() {
                 format!("{EVENT_MESSAGE}, {EVENT_REACTION}")

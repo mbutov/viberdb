@@ -259,6 +259,11 @@ fn record(it: &Item) -> Map<String, Value> {
     let mut r = it.m.json();
     r.insert("file_path".into(), it.file_path.clone().map_or(Value::Null, Value::from));
     r.insert("status".into(), it.status.map_or(Value::Null, Value::from));
+    if it.m.kind == "sticker"
+        && let Ok(n) = crate::base::json::plain(&it.m.text).trim().parse::<i64>()
+    {
+        r.insert("sticker_id".into(), Value::from(n));
+    }
     r
 }
 

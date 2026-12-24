@@ -160,7 +160,8 @@ fn message(it: &Item, group: bool, (reactions, months): (&Reactions, &Months)) -
         s += &format!("<div class=\"muted\">{}</div>\n", esc(&m.kind));
     }
     s += &file;
-    let t = if truthy(&m.text) { plain(&m.text) } else { String::new() };
+    // the text of a sticker is its number (the record has it as `sticker_id`)
+    let t = if truthy(&m.text) && m.kind != "sticker" { plain(&m.text) } else { String::new() };
     if !t.is_empty() {
         s += &format!("<div class=\"x\">{}</div>\n", text(&t));
     }

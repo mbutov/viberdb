@@ -245,9 +245,12 @@ fn tables_27(s: &mut String) {
             i64::from(contact == 1)
         );
     }
-    // the call (message 17) as 27.x keeps it: Events.Type 1 and a row of Calls, no Messages row
+    // the call (message 17) as 27.x keeps it: Events.Type 1 and a row of Calls, no Messages row; the
+    // number of the sticker (message 11) in Messages.StickerID
     s.push_str(
-        "create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
+        "alter table Messages add column StickerID INTEGER;
+         update Messages set StickerID = 40123 where EventID = 11;
+         create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
          update Events set Type = 1 where EventID = 17;
          delete from Messages where EventID = 17;
          insert into Calls values (17, 1, 0, 2);\n",
@@ -294,6 +297,8 @@ fn tables_29(s: &mut String, schema: Schema) {
             T0 + minute * 60000
         );
     }
+    // the number of the sticker (message 11) where 29.x keeps it
+    s.push_str("update Events set Body = '40123' where EventID = 11;\n");
 }
 
 /// A plain (decrypted) database of `schema` at `path`.

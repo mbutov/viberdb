@@ -5,6 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* On schema 69 the `text` of a sticker is its number (`Messages.StickerID`), as on 83 and 85 (where
+  Viber keeps it in `Events.Body`); `export` gives it as `sticker_id` (spec 003 FR-018).
 * `messages`, `search` and `export` show the calls of schema 69 (Viber 27.x and older: `Events.Type`
   1 with a row of `Calls`) as records of type `call`, as on 83 and 85; they were left out (spec 016
   FR-011).

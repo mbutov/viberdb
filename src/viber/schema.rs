@@ -34,6 +34,8 @@ pub struct Layout {
     pub client_flag: bool,
     /// 27.x: the table of calls (Events.Type 1 with a row in Calls)
     pub calls_table: bool,
+    /// 27.x: Messages.StickerID (29.x keeps the number in Events.Body)
+    pub sticker_column: bool,
 }
 
 impl Generation {
@@ -57,6 +59,7 @@ impl Layout {
             message_flag: has_column(con, "main", table, flag)?,
             client_flag: has_column(con, "main", table, "ClientFlag")?,
             calls_table: generation == Generation::V27 && has_column(con, "main", "Calls", "EventID")?,
+            sticker_column: generation == Generation::V27 && has_column(con, "main", "Messages", "StickerID")?,
         })
     }
 }
