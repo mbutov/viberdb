@@ -442,6 +442,10 @@ fn profile_and_backup_of_each_schema() {
         let backup2 = d.path().join("backup2");
         fs::create_dir(&backup2).unwrap();
         let b2 = backup2.to_str().unwrap().to_string();
+        let backup3 = d.path().join("backup3");
+        fs::create_dir(&backup3).unwrap();
+        let b3 = backup3.to_str().unwrap().to_string();
+        let plain_src = d.path().join("source.db").to_str().unwrap().to_string();
         let mut g = Golden::new(&format!("profile-{}", schema.number()), d.path());
         let (p, b) = (prof.to_str().unwrap().to_string(), backup.to_str().unwrap().to_string());
         let out = d.path().join("out");
@@ -464,6 +468,8 @@ fn profile_and_backup_of_each_schema() {
             ("backup-check", ALL, vec!["backup", "--check", &b]),
             ("backup-add", &["json"], vec!["backup", &b2, "--add", &b]),
             ("backup-add-again", &["json"], vec!["backup", &b2, "--add", &b]),
+            ("backup-add-profile", &["json"], vec!["backup", &b3, "--add", &p]),
+            ("backup-add-plain", &["json"], vec!["--account", "375000000001", "backup", &b3, "--add", &plain_src]),
         ];
         run_cases(&mut g, d.path(), &["--profile", &p], &cases);
         check_export(&mut g, Path::new(&exp));

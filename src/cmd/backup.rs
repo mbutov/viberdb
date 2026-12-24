@@ -1,10 +1,12 @@
 //! `backup DIR`: make or update the backup copy; `--check [--repair]`.
 
+use std::path::Path;
+
 use clap::Args;
 
 use super::{Ctx, Status};
 use crate::backup;
-use crate::base::error::Result;
+use crate::base::error::{Result, fail};
 use crate::base::paths::{self, abspath};
 use crate::out::{Row, Sink};
 
@@ -24,8 +26,8 @@ pub struct Params {
     /// with --check: remove extra files and copy missing or damaged ones again from the machine
     #[arg(long, requires = "check")]
     pub repair: bool,
-    /// merge another backup copy into this one (repeatable): what it has and this one lacks is added,
-    /// nothing is marked deleted for its absence there
+    /// merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file
+    /// (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
     #[arg(long = "add", value_name = "SOURCE", conflicts_with = "check")]
     pub add: Vec<String>,
 }
@@ -37,7 +39,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         backup::check(&dir, p.repair)?
     } else {
         let prof = ctx.profile()?;
-        let add = sources(&p.add, &dir)?;
+        let add = sources(ctx, &p.add, &dir)?;
         let opts = backup::Options {
             dir: &dir,
             no_files: p.no_files,
@@ -59,23 +61,62 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     Ok(if outcome.failed { Status::Failed } else { Status::Ok })
 }
 
-/// The sources of `--add`: backup copies other than DIR (spec 004; a profile copy and a plain file come
-/// later).
-fn sources(add: &[String], dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>> {
+/// The sources of `--add` (spec 004 FR-002, research R3): a backup copy (it has the manifest), a profile
+/// copy (it has `config.db`; its caches are synced with its `machine-id` or the global options into a
+/// directory of their own), a plain decrypted file (the history of `--account`).
+fn sources(ctx: &Ctx, add: &[String], dir: &Path) -> Result<Vec<backup::Source>> {
+    let same = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     let mut out = Vec::new();
     for a in add {
         let src = abspath(paths::expand_user(a));
-        if !backup::manifest::exists(&src) {
-            return crate::base::error::fail(format!(
-                "{}: not a backup copy of viberdb; --add takes a backup copy for now",
-                src.display()
-            ));
-        }
-        let same = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
         if same(&src) == same(dir) {
-            return crate::base::error::fail(format!("{} is the copy itself", src.display()));
+            return fail(format!("{} is the copy itself", src.display()));
         }
-        out.push(src);
+        if backup::manifest::exists(&src) {
+            out.push(backup::Source::Copy(src));
+        } else if src.join("config.db").is_file() {
+            out.push(backup::Source::Histories(profile_histories(ctx, &src)?));
+        } else if is_sqlite(&src) {
+            let Some(acc) = ctx.source.account.clone().filter(|a| !a.is_empty()) else {
+                return fail(format!(
+                    "{}: a plain file as a source needs --account PHONE (whose history it is)",
+                    src.display()
+                ));
+            };
+            out.push(backup::Source::Histories(vec![(acc, src)]));
+        } else {
+            return fail(format!("{}: not a backup copy, a Viber profile or an SQLite file", src.display()));
+        }
     }
     Ok(out)
+}
+
+/// The caches of every account of a profile copy, synced into a cache directory of this source (the
+/// caches of the profile of the machine are not touched).
+fn profile_histories(ctx: &Ctx, path: &Path) -> Result<Vec<(String, std::path::PathBuf)>> {
+    let s = &ctx.source;
+    let prof = crate::store::profile::Profile::new(
+        Some(&path.to_string_lossy()),
+        s.machine_id.as_deref(),
+        s.user.as_deref(),
+        None,
+    )?;
+    let tag = {
+        use md5::{Digest, Md5};
+        crate::base::hash::hex(&Md5::digest(path.to_string_lossy().as_bytes()))
+    };
+    let cache_dir = crate::store::cache::default_dir().join("sources").join(&tag[..16]);
+    let mut out = Vec::new();
+    for acc in prof.accounts()? {
+        let d = crate::store::decrypt::decrypt_in(&cache_dir, &prof, &acc, ctx.key()?, s.refresh)?;
+        out.push((acc.id.clone(), d.cache.db.clone()));
+    }
+    Ok(out)
+}
+
+/// Whether `p` is a file that starts with the SQLite header (a plain copy).
+fn is_sqlite(p: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 16];
+    std::fs::File::open(p).and_then(|mut f| f.read_exact(&mut head)).is_ok() && &head == b"SQLite format 3\0"
 }

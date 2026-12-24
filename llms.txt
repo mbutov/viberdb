@@ -104,7 +104,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   every account as a plain SQLite file `DIR/<phone>/history-<N>.db` (named in `DIR/viberdb-backup.json`),
   files of messages, avatars. A record per account (`messages`, `new_messages`, `files`,
   `missing_files`, `deleted`, `bytes`). Messages deleted in Viber stay in the copy, marked.
-  `--add SOURCE` merges another backup copy (an old one, another machine of the number) into it.
+  `--add SOURCE` merges another backup copy, a profile copy or a plain file (with `--account`) into it.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
