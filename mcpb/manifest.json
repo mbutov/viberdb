@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "viberdb",
   "display_name": "viberdb",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Read the local history of Viber Desktop: chats, messages, search, files, export, backup. Read only, offline.",
   "long_description": "viberdb decrypts the encrypted viber.db of Viber Desktop on this machine itself and answers from a decrypted copy in its private cache; it never writes into the Viber profile and cannot send messages. The binary of the platform is inside the bundle. Documentation: https://mbutov.github.io/viberdb/",
   "author": {

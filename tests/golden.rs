@@ -431,6 +431,15 @@ fn profiles_of_schema_69_in_old_formats() {
         ];
         run_cases(&mut g, d.path(), &["--profile", &p], &cases);
         g.finish();
+        // the backup copy of such a profile reads like the profile (it failed with "unexpected end of file")
+        let copy = d.path().join("copy");
+        fs::create_dir_all(&copy).unwrap();
+        let copy = copy.to_str().unwrap();
+        let r = viberdb(d.path(), &["--profile", &p, "backup", copy]).output().unwrap();
+        assert!(r.status.success(), "{name}: {}", String::from_utf8_lossy(&r.stderr));
+        let chats =
+            |src: &[&str]| viberdb(d.path(), &[src, &["--format", "json", "chats"]].concat()).output().unwrap().stdout;
+        assert_eq!(chats(&["--backup", copy]), chats(&["--profile", &p]), "{name}");
     }
 }
 

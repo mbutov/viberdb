@@ -475,6 +475,26 @@ fn the_fingerprint_follows_the_pages() {
     assert_ne!(fingerprint(&f.cache).unwrap(), first);
 }
 
+#[test]
+fn the_fingerprint_of_a_database_without_nonces_follows_its_pages() {
+    // a plain cache or one of reserve 0 has no nonce at the end of its pages (spec 016; backup failed with
+    // "unexpected end of file" on such profiles)
+    for kind in [Kind::Plain, Kind::See0] {
+        let mut f = fixture_of(kind, 4096, ROWS);
+        f.sync();
+        let first = fingerprint(&f.cache).unwrap();
+        let copy = f.cache.dir.join("copy.db");
+        copy_to(&f.cache, &copy).unwrap();
+        assert_eq!(fingerprint_file(&copy).unwrap(), first, "{kind:?}: a copy has the pages of the cache");
+        f.viber_checkpoints();
+        f.sync();
+        assert_eq!(fingerprint(&f.cache).unwrap(), first, "{kind:?}: other files, the same pages");
+        f.viber_writes(&["UPDATE t SET v = 'x' WHERE id = 3"]);
+        f.sync();
+        assert_ne!(fingerprint(&f.cache).unwrap(), first, "{kind:?}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn the_files_are_private() {

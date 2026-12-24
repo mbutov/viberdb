@@ -38,7 +38,8 @@ pub fn fingerprint(cache: &Cache) -> Result<String> {
 
 /// The fingerprint of a page copy of viber.db (the cache or a copy of it): SHA-256 over the page size,
 /// the number of pages and the nonce of every page. A nonce is new with every write of a page, so equal
-/// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read.
+/// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read. A database
+/// without nonces (plain, or SEE with a reserve below 12; spec 016) gives the bytes of its pages instead.
 pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
     let file = File::open(path).at(path)?;
@@ -50,8 +51,16 @@ pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
     let mut h = Sha256::new();
     h.update((layout.page_size as u64).to_le_bytes());
     h.update(pages.to_le_bytes());
-    for nonce in live::read_nonces(&file, layout, pages).at(path)? {
-        h.update(nonce);
+    if layout.has_nonce() {
+        for nonce in live::read_nonces(&file, layout, pages).at(path)? {
+            h.update(nonce);
+        }
+    } else {
+        let mut page = vec![0u8; layout.page_size];
+        for i in 0..u64::from(pages) {
+            crate::store::io::read_at(&file, &mut page, i * layout.page_size as u64).at(path)?;
+            h.update(&page);
+        }
     }
     Ok(crate::base::hash::hex(&h.finalize()))
 }
