@@ -1,0 +1,55 @@
+# Tasks: Old Viber versions
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md)
+
+**Tests**: required (constitution VI): synthetic databases of every schema and format, golden outputs,
+unit tests of the key and the cipher; live checks in the Windows VM.
+
+Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `llms.ru.txt`,
+`AGENTS.md`, `changes.md`); before it `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`VIBERDB_NO_SMOKE=1 cargo test`.
+
+## Phase 1: Plan
+
+- [x] T001 plan.md, research.md, tasks.md
+
+## Phase 2: The SID key (FR-010, US1)
+
+- [ ] T002 `base/platform.rs`: the string SID of the current user on Windows (R1), None elsewhere;
+  `windows-sys` features
+- [ ] T003 `store/keys.rs`: the username candidates on Windows - the SID of the current user, then the
+  name; `--user` takes a SID or a name; unit test with a known SID and its hexkey
+- [ ] T004 Docs (keys, versions, the home page sentence of #157): the SID is taken by itself; live
+  check in the VM on the kept 21.6 profile updated to 29.9.2 without `--user`
+
+## Phase 3: Calls of schema 69 (FR-011)
+
+- [ ] T005 `viber/sql.rs`: calls (`Events.Type` 1 with `Calls`) in the 27.x query; golden outputs of
+  `messages` on schema 69 show the call as 83/85 do; `changes.md`
+
+## Phase 4: Plain and reserve-0 databases (FR-002, FR-003, FR-012, FR-013, FR-009)
+
+- [ ] T006 `store/see.rs`: the nonce for reserve < 12 (R2); unit tests with vectors from the converted
+  VM database (no content: generated pages)
+- [ ] T007 `store/live.rs`: the format of the live file (plain, SEE and its reserve); `info` shows it
+- [ ] T008 `store/cache/`: page hashes for databases without nonces; sync by hashes; rebuild when the
+  format or the reserve changes (FR-009); tests: plain database with WAL changes, conversion to SEE
+- [ ] T009 Golden outputs on a plain schema 69 profile and a reserve-0 profile
+
+## Phase 5: Old schemas (FR-004, FR-008)
+
+- [ ] T010 `tests/support/history.rs`: schemas `13.9.0.2`, 18, 40, 48, 51, 59, 60, 67 (the
+  differences of versions.md); golden outputs of the reading commands on each, in the formats each
+  occurs in
+- [ ] T011 Fields an old schema lacks are empty, not made up (FR-004); `info` `schema_described`
+
+## Phase 6: Backup of an old profile (FR-005)
+
+- [ ] T012 `viber/migrate.rs`: steps from each old schema to 69 (R5); the backup migrates an old
+  profile; tests on synthetic databases
+- [ ] T013 SC-002 in the VM: our migration against Viber's on the kept profiles of each version
+
+## Phase 7: Live checks
+
+- [ ] T014 SC-001 in the VM: `chats` and `messages` on the kept profiles of each version
+  (`viberpc-backups`), counts against Viber
