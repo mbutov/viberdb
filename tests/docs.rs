@@ -105,3 +105,22 @@ fn docs_prints_both_languages() {
     let bad = Command::new(BIN).args(["docs", "--lang", "de"]).output().unwrap();
     assert!(!bad.status.success());
 }
+
+/// The Russian texts link the Russian files of the site (`/ru/llms.txt`), not the English ones.
+#[test]
+fn russian_texts_link_the_russian_llms_txt() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<std::path::PathBuf> = pages("ru").iter().map(|p| root.join("docs").join("ru").join(p)).collect();
+    files.extend([root.join("README.ru.md"), root.join("llms.ru.txt")]);
+    for f in files {
+        let text = std::fs::read_to_string(&f).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            assert!(
+                !line.contains("mbutov.github.io/viberdb/llms"),
+                "{}:{}: the English llms file in a Russian text",
+                f.display(),
+                n + 1
+            );
+        }
+    }
+}
