@@ -1,0 +1,14 @@
+{
+  "name": "viberdb",
+  "description": "viberdb: the local history of Viber Desktop for agents",
+  "owner": {
+    "name": "Maxim Butov"
+  },
+  "plugins": [
+    {
+      "name": "viberdb",
+      "source": "./",
+      "description": "The skill viberdb and the MCP server viberdb: read, search and export the Viber Desktop history on this machine (npx viberdb, nothing to install first)"
+    }
+  ]
+}

@@ -1,5 +1,6 @@
-//! Lists the files the binary carries (see src/setup/files.rs): `llms.txt`, `llms.ru.txt` and the pages
-//! `docs/en/*.md`, `docs/ru/*.md`, as a table of (path, text) in OUT_DIR/files.rs.
+//! Lists the files the binary carries (see src/setup/files.rs): `llms.txt`, `llms.ru.txt`, the skill
+//! `skills/viberdb/SKILL.md` and the pages `docs/en/*.md`, `docs/ru/*.md`, as a table of (path, text) in
+//! OUT_DIR/files.rs.
 #![allow(clippy::expect_used, reason = "a build script fails loudly")]
 
 use std::env;
@@ -7,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// The files outside the page directories.
-const FILES: [&str; 2] = ["llms.txt", "llms.ru.txt"];
+const FILES: [&str; 3] = ["llms.txt", "llms.ru.txt", "skills/viberdb/SKILL.md"];
 /// The directories whose pages (`*.md`) go in whole: a page added there goes in without a change here.
 const DIRS: [&str; 2] = ["docs/en", "docs/ru"];
 

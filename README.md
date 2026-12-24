@@ -3,6 +3,8 @@
 [![Release](https://img.shields.io/github/v/release/mbutov/viberdb)](https://github.com/mbutov/viberdb/releases/latest)
 [![test](https://github.com/mbutov/viberdb/actions/workflows/test.yml/badge.svg)](https://github.com/mbutov/viberdb/actions/workflows/test.yml)
 [![License](https://img.shields.io/github/license/mbutov/viberdb)](LICENSE)
+[![npm](https://img.shields.io/npm/v/viberdb)](https://www.npmjs.com/package/viberdb)
+[![MCP Registry](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fregistry.modelcontextprotocol.io%2Fv0%2Fservers%3Fsearch%3Dio.github.mbutov%2Fviberdb%26version%3Dlatest&query=%24.servers%5B0%5D.server.version&label=MCP%20Registry)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.mbutov/viberdb&version=latest)
 [![Context7](https://img.shields.io/badge/Context7-docs-blue)](https://context7.com/mbutov/viberdb)
 [![Documentation](https://img.shields.io/badge/docs-mbutov.github.io-blue)](https://mbutov.github.io/viberdb/)
 
@@ -32,6 +34,18 @@ chmod +x viberdb
 
 On macOS the same with `viberdb-macos-arm64`, on Windows with `viberdb-windows-x86_64.exe`;
 `viberdb install` makes it a command, `viberdb uninstall` removes it and the cache with the decrypted copies.
+
+## Agents
+
+```text
+/plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: the skill and the MCP server
+npx skills add mbutov/viberdb                           # the skill for other agents (skills.sh)
+npx -y viberdb mcp                                      # the MCP server for any client (Node.js 18+)
+```
+
+Claude Desktop: `viberdb.mcpb` of the [latest release](https://github.com/mbutov/viberdb/releases/latest).
+An installed viberdb: `viberdb install --skill`, `viberdb install --mcp claude-desktop` (codex, gemini,
+vscode, cursor, claude-code). The server is `io.github.mbutov/viberdb` in the MCP Registry.
 
 ## Documentation
 

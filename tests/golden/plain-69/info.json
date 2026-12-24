@@ -16,5 +16,9 @@
     "latest": null,
     "newer": false
   },
-  "service": null
+  "service": null,
+  "agents": {
+    "skill": [],
+    "mcp": []
+  }
 }

@@ -60,9 +60,18 @@ pub fn run(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Status> {
     }
     info.insert("update".into(), update());
     info.insert("service".into(), service());
+    info.insert("agents".into(), agents());
     let failed = info.contains_key("error");
     sink.object(&Info(info))?;
     Ok(if failed { Status::Failed } else { Status::Ok })
+}
+
+/// viberdb in the agents (spec 019): the skill files and the agents with the MCP server.
+fn agents() -> Value {
+    use crate::setup::agents::{AGENTS, registered, skill_files};
+    let skill: Vec<String> = skill_files().iter().filter(|f| f.exists()).map(|f| show(f)).collect();
+    let mcp: Vec<&str> = AGENTS.into_iter().filter(|a| registered(a)).collect();
+    serde_json::json!({"skill": skill, "mcp": mcp})
 }
 
 /// The service of `install --service backup` (spec 018): its definition, the copy and the pace from the

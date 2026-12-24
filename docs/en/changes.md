@@ -5,6 +5,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* viberdb in the catalogs of agents: the skill `skills/viberdb/SKILL.md` (skills.sh, also carried in
+  the binary), a Claude Code marketplace and plugin (the skill and the MCP server through npx), a Gemini
+  CLI extension, `viberdb.mcpb` for Claude Desktop in the release, `server.json` in the MCP Registry,
+  `context7.json`; `install --skill` and `install --mcp AGENT` connect an installed viberdb, `uninstall`
+  removes them, `install` and `upgrade` refresh the skill, `info` shows `agents` (spec 019, #155).
 * viberdb on npm: `npx viberdb <command>` and `npm install -g viberdb` (the package `viberdb` runs the
   binary of the platform from `@viberdb/<os>-<cpu>`); `upgrade` of a viberdb from npm defers to npm, and
   the line about a new version names the npm update (spec 019, #155).

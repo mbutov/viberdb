@@ -10,6 +10,8 @@ Options:
       --service <KIND>   also register a user service started at logon: `backup` keeps the copy in BACKUP_DIR up to date [possible values: backup]
       --every <SECONDS>  with --service backup: the least seconds between two updates of the copy, 1-3600 (default 60)
       --dry-run          with --service: print the settings and the service definition, change nothing
+      --skill            also put the skill of viberdb where agents read skills (~/.claude/skills, ~/.agents/skills)
+      --mcp <AGENT>      also register the MCP server `viberdb mcp` in this agent (repeatable) [possible values: claude-code, codex, gemini, vscode, claude-desktop, cursor]
   -h, --help             Print help
 
 where the data is:

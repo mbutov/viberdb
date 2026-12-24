@@ -26,3 +26,20 @@ fn the_npm_package_has_the_version_of_the_crate() {
         assert_eq!(dep, v.as_str(), "{name}");
     }
 }
+
+#[test]
+fn the_catalog_files_have_the_version_of_the_crate() {
+    let v = crate_version();
+    let server = json("server.json");
+    assert_eq!(
+        (server["version"].as_str(), server["packages"][0]["version"].as_str()),
+        (Some(v.as_str()), Some(v.as_str()))
+    );
+    assert_eq!(server["name"], "io.github.mbutov/viberdb");
+    assert_eq!(json("npm/viberdb/package.json")["mcpName"], server["name"], "the MCP Registry checks it");
+    for f in [".claude-plugin/plugin.json", "gemini-extension.json", "mcpb/manifest.json"] {
+        assert_eq!(json(f)["version"], v.as_str(), "{f}");
+    }
+    let skill = fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/skills/viberdb/SKILL.md")).unwrap();
+    assert!(skill.contains(&format!("\n  version: \"{v}\"\n")), "skills/viberdb/SKILL.md");
+}

@@ -1,0 +1,36 @@
+{
+  "name": "viberdb",
+  "version": "0.8.0",
+  "description": "The skill viberdb and the MCP server viberdb: read, search and export the Viber Desktop history on this machine (npx -y viberdb@latest mcp, nothing to install first)",
+  "author": {
+    "name": "Maxim Butov"
+  },
+  "homepage": "https://mbutov.github.io/viberdb/",
+  "repository": "https://github.com/mbutov/viberdb",
+  "license": "MIT",
+  "keywords": [
+    "viber",
+    "messenger",
+    "history",
+    "search",
+    "export",
+    "backup"
+  ],
+  "mcpServers": {
+    "viberdb": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "viberdb@latest",
+        "mcp"
+      ]
+    }
+  },
+  "network": {
+    "hosts": [
+      "registry.npmjs.org",
+      "github.com",
+      "objects.githubusercontent.com"
+    ]
+  }
+}

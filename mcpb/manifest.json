@@ -1,0 +1,91 @@
+{
+  "manifest_version": "0.4",
+  "name": "viberdb",
+  "display_name": "viberdb",
+  "version": "0.8.0",
+  "description": "Read the local history of Viber Desktop: chats, messages, search, files, export, backup. Read only, offline.",
+  "long_description": "viberdb decrypts the encrypted viber.db of Viber Desktop on this machine itself and answers from a decrypted copy in its private cache; it never writes into the Viber profile and cannot send messages. The binary of the platform is inside the bundle. Documentation: https://mbutov.github.io/viberdb/",
+  "author": {
+    "name": "Maxim Butov",
+    "url": "https://github.com/mbutov"
+  },
+  "homepage": "https://mbutov.github.io/viberdb/",
+  "documentation": "https://mbutov.github.io/viberdb/#working-with-an-agent",
+  "support": "https://github.com/mbutov/viberdb/issues",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mbutov/viberdb"
+  },
+  "icon": "icon.png",
+  "server": {
+    "type": "binary",
+    "entry_point": "server/viberdb-linux-x86_64",
+    "mcp_config": {
+      "command": "${__dirname}/server/viberdb-linux-x86_64",
+      "args": [
+        "mcp"
+      ],
+      "platform_overrides": {
+        "win32": {
+          "command": "${__dirname}/server/viberdb-windows-x86_64.exe"
+        },
+        "darwin": {
+          "command": "${__dirname}/server/viberdb-macos-arm64"
+        }
+      }
+    }
+  },
+  "tools": [
+    {
+      "name": "info",
+      "description": "Profile, accounts, key scheme, counts"
+    },
+    {
+      "name": "chats",
+      "description": "Chats, newest first"
+    },
+    {
+      "name": "contacts",
+      "description": "Contacts"
+    },
+    {
+      "name": "messages",
+      "description": "Messages of one chat"
+    },
+    {
+      "name": "search",
+      "description": "Find messages by text, file name, link"
+    },
+    {
+      "name": "attachments",
+      "description": "Files of a chat"
+    },
+    {
+      "name": "sql",
+      "description": "Read-only SQL on the decrypted copy"
+    },
+    {
+      "name": "events",
+      "description": "What Viber recorded after a cursor"
+    },
+    {
+      "name": "docs",
+      "description": "The documentation for agents"
+    }
+  ],
+  "keywords": [
+    "viber",
+    "messenger",
+    "history",
+    "search",
+    "export"
+  ],
+  "license": "MIT",
+  "compatibility": {
+    "platforms": [
+      "darwin",
+      "linux",
+      "win32"
+    ]
+  }
+}

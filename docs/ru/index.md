@@ -431,6 +431,31 @@ claude mcp add viberdb -- viberdb --backup /backup/viber mcp  # то же по �
 {"mcpServers": {"viberdb": {"command": "viberdb", "args": ["mcp"]}}}
 ```
 
+Или одним шагом, без предварительной установки viberdb (его принесёт пакет npm):
+
+```sh
+claude plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: скилл и MCP
+gemini extensions install https://github.com/mbutov/viberdb  # Gemini CLI
+npx skills add mbutov/viberdb                                # скилл (skills.sh)
+```
+
+Claude Desktop: откройте `viberdb.mcpb` из [последнего релиза](https://github.com/mbutov/viberdb/releases/latest)
+(бинарники внутри). Сервер есть и в
+[реестре MCP](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.mbutov/viberdb) под
+именем `io.github.mbutov/viberdb`.
+
+Установленный viberdb подключает себя сам:
+
+```sh
+viberdb install --skill                # скилл в ~/.claude/skills и ~/.agents/skills
+viberdb install --mcp claude-desktop   # сервер MCP: claude-code, codex, gemini, vscode, claude-desktop, cursor
+```
+
+Сервер MCP регистрируется с полным путём к установленному viberdb (приложения не видят PATH
+терминала); Claude Desktop и Cursor получают его в своём JSON, прежний файл сохраняется в
+`agent-backups/` каталога кэша; `install` обновляет установленный скилл, `upgrade` тоже; `viberdb
+uninstall` удаляет скилл и серверы MCP; `info` показывает их в `agents`. Агент видит их в новой сессии.
+
 * Инструменты: `info`, `chats`, `contacts`, `messages`, `search`, `attachments`, `sql`, `events`, `docs`
   - читающие команды с их параметрами (`context_before` для `--context-before`; `chat`, `text`, `query`
   для позиционных). `attachments` даёт только пути (без `copy_to`); `watch`, `decrypt`, `backup` и

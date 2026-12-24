@@ -23,3 +23,4 @@ contacts    : 6
 last_event  : 2025-12-06 06:09:40
 update      : {"check":false,"check_days":7,"config":"<TMP>/config/viberdb/config.toml","checked":null,"latest":null,"newer":false}
 service     : 
+agents      : {"skill":[],"mcp":[]}
