@@ -91,14 +91,14 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 6: Sources and documentation
 
-- [ ] T019 `--backup DIR`: history, files and avatars of the backup copy, its deletion marks
+- [x] T019 `--backup DIR`: history, files and avatars of the backup copy, its deletion marks
   (FR-020); `--plain FILE`: no files, `no_profile`, a warning
 - [ ] T020 Documentation en and ru (the command, the export directory, privacy of the export),
   `llms.txt`, `llms.ru.txt`, `AGENTS.md` (the layer), `changes.md`
 
 ## Phase 6a: Left from US1
 
-- [ ] T022 [US1] Avatars (FR-017): the chat picture and the members' avatars into `<id>/avatars/`,
+- [x] T022 [US1] Avatars (FR-017): the chat picture and the members' avatars into `<id>/avatars/`,
   shown on the pages instead of the initials; from a backup copy with `--backup`
 - [ ] T023 [US1] `sticker_id` (FR-018): the sticker number in the record (27.x `Messages.StickerID`,
   29.x `Events.Body`), read in `src/viber/sql.rs`

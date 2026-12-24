@@ -411,7 +411,13 @@ Without viberdb: sqlite3 <phone>/history-<N>.db, for example
     )
 }
 
-/// The files and thumbnails of messages of a copy by the key of their message (for `--backup`).
+/// The avatars of a copy by `contact-<id>` and `chat-<id>` (for `export --backup`).
+pub fn avatar_files(dir: &Path, files: &[FileEntry]) -> HashMap<String, PathBuf> {
+    // the newest copy of each avatar is the last one the manifest lists
+    files.iter().filter(|f| f.kind == "avatar").map(|f| (f.key.clone(), path_in(dir, &f.path))).collect()
+}
+
+/// The copies of message files by the key of the message: (file, thumbnail).
 pub fn message_files(dir: &Path, files: &[FileEntry]) -> HashMap<String, CopyFiles> {
     let mut copy: HashMap<String, CopyFiles> = HashMap::new();
     for f in files {

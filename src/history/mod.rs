@@ -1,6 +1,7 @@
 //! Reading a decrypted (plain) copy of viber.db: contacts, chats, messages, search, following, files.
 //! The tables of Viber are known only through `crate::viber`.
 
+mod avatars;
 mod chats;
 mod contacts;
 mod context;

@@ -28,6 +28,8 @@ pub struct Source<'a> {
     pub profile: Option<&'a Path>,
     /// the account of the history; an export holds one account
     pub account: &'a str,
+    /// avatar files by `contact-<id>` and `chat-<id>` (FR-017)
+    pub avatars: &'a HashMap<String, PathBuf>,
 }
 
 /// What to export and where.
@@ -159,16 +161,24 @@ fn export_chat(
     }
     dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
     let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
-    let view = ChatView { name: &chat.name, kind: chat.kind, avatar: "" };
+    let avatar = chat_avatar(src, chat, (&chat_dir, &rel))?;
+    let view = ChatView { name: &chat.name, kind: chat.kind, avatar: &avatar };
     let months = write_months(&view, &shown, &items, &chat_dir)?;
-    let members: Vec<String> = chat.others.iter().map(|id| src.data.contact_name(&Value::from(*id))).collect();
+    let mut members = Vec::new();
+    for id in &chat.others {
+        let face = match src.avatars.get(&format!("contact-{id}")) {
+            Some(file) => files::copy_avatar(file, &format!("contact-{id}"), (&chat_dir, &rel))?,
+            None => String::new(),
+        };
+        members.push((src.data.contact_name(&Value::from(*id)), face));
+    }
     let (first, last) = (
         shown.first().map(|it| it.m.time.clone()).unwrap_or_default(),
         shown.last().map(|it| it.m.time.clone()).unwrap_or_default(),
     );
     let details = details(chat, o, shown.len(), &counts, (&first, &last));
     dir::write(&chat_dir.join("index.html"), pages::chat_page(&view, &members, &months, &details).as_bytes())?;
-    let info = json!({"chat_id": chat.id, "chat": chat.name, "kind": chat.kind, "members": members,
+    let info = json!({"chat_id": chat.id, "chat": chat.name, "kind": chat.kind, "members": members.iter().map(|(name, face)| json!({"name": name, "avatar": face})).collect::<Vec<_>>(),
         "since": o.since, "until": o.until, "exported": o.now, "viberdb": env!("CARGO_PKG_VERSION"),
         "messages": shown.len(), "files": {"copied_now": counts.files, "already": counts.already, "missing": counts.missing}});
     dir::write(&chat_dir.join("export.json"), (serde_json::to_string_pretty(&info)? + "\n").as_bytes())?;
@@ -181,7 +191,7 @@ fn export_chat(
             messages: shown.len(),
             first,
             last,
-            avatar: String::new(),
+            avatar,
         },
         found,
     ))
@@ -198,6 +208,18 @@ fn add(sum: &mut Summary, c: &Counts, messages: usize, (first, last): (&str, &st
     }
     if last > sum.last.as_str() {
         sum.last = last.to_string();
+    }
+}
+
+/// The picture of a chat: its own, for a direct chat the avatar of the other person; "" without one.
+fn chat_avatar(src: &Source<'_>, chat: &Chat, to: (&Path, &str)) -> Result<String> {
+    let key = match (chat.kind, chat.others.as_slice()) {
+        ("direct", [other]) => format!("contact-{other}"),
+        _ => format!("chat-{}", chat.id),
+    };
+    match src.avatars.get(&key) {
+        Some(file) => files::copy_avatar(file, &key, to),
+        None => Ok(String::new()),
     }
 }
 

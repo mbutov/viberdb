@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::fs;
 use std::path::Path;
 
@@ -38,7 +39,8 @@ fn options<'a>(dir: &'a Path, force: bool) -> Options<'a> {
 
 fn run_once(data: &Data, att: &Attachments, profile: Option<&Path>, o: &Options<'_>) -> Result<Summary> {
     let chats = vec![data.resolve_chat("10").unwrap()];
-    let src = Source { data, attachments: Some(att), profile, account: "+375000000001" };
+    let none = HashMap::new();
+    let src = Source { data, attachments: Some(att), profile, account: "+375000000001", avatars: &none };
     run(&src, &chats, o, &mut |_| {})
 }
 
@@ -153,7 +155,8 @@ fn a_period_another_account_and_an_empty_period() {
     // only the second message (one minute after T0)
     let t0 = crate::history::fixtures::T0;
     let o = Options { since: Some(t0 + 30_000), until: Some(t0 + 90_000), ..options(&out, false) };
-    let src = Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001" };
+    let none = HashMap::new();
+    let src = Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001", avatars: &none };
     let s = run(&src, &chats, &o, &mut |_| {}).unwrap();
     assert_eq!((s.messages, s.files.files), (1, 1));
     let mut notes = Vec::new();
@@ -164,4 +167,23 @@ fn a_period_another_account_and_an_empty_period() {
     let other = Source { account: "+375000000009", ..src };
     let err = run(&other, &chats, &options(&out, false), &mut |_| {}).unwrap_err().to_string();
     assert!(err.contains("another account"), "{err}");
+}
+
+#[test]
+fn avatars_are_copied_and_shown() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let face = d.path().join("face");
+    fs::write(&face, "jpeg").unwrap();
+    // chat 10 is direct with Alice (contact 2): its picture is her avatar
+    let avatars: HashMap<String, std::path::PathBuf> = [("contact-2".to_string(), face)].into_iter().collect();
+    let src =
+        Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001", avatars: &avatars };
+    let out = d.path().join("export");
+    run(&src, &[data.resolve_chat("10").unwrap()], &options(&out, false), &mut |_| {}).unwrap();
+    assert_eq!(fs::read_to_string(out.join("10/avatars/contact-2.jpg")).unwrap(), "jpeg");
+    let index = fs::read_to_string(out.join("index.html")).unwrap();
+    assert!(index.contains("<img class=\"ava\" src=\"10/avatars/contact-2.jpg\""), "{index}");
+    let chat = fs::read_to_string(out.join("10/index.html")).unwrap();
+    assert!(chat.contains("src=\"../10/avatars/contact-2.jpg\""), "{chat}");
 }

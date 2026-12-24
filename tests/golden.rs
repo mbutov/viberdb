@@ -444,6 +444,7 @@ fn profile_and_backup_of_each_schema() {
         let out = d.path().join("out");
         let copy_to = out.to_str().unwrap().to_string();
         let exp = d.path().join("export").to_str().unwrap().to_string();
+        let exp_copy = d.path().join("export-copy").to_str().unwrap().to_string();
         let cases: Vec<Case<'_>> = vec![
             ("info", ALL, vec!["info"]),
             ("chats", ALL, vec!["chats"]),
@@ -468,6 +469,7 @@ fn profile_and_backup_of_each_schema() {
             ("copy-search", ALL, vec!["search", "e"]),
             ("copy-attachments", ALL, vec!["attachments", "Alice"]),
             ("copy-sql", ALL, vec!["sql", "select count(*) n from Events"]),
+            ("copy-export", &["json"], vec!["export", "Alice", "-o", &exp_copy]),
             ("copy-errors-watch", &["text"], vec!["watch"]),
             ("copy-errors-events", &["text"], vec!["events"]),
             ("copy-errors-decrypt", &["text"], vec!["decrypt"]),
