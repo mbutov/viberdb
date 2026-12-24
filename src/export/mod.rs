@@ -5,6 +5,7 @@
 mod dir;
 mod files;
 mod html;
+mod merge;
 mod pages;
 
 use std::collections::{BTreeMap, HashMap};
@@ -13,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::base::error::Result;
-use crate::history::{Attachments, Chat, Data, Message, Query};
+use crate::history::{Attachments, Chat, Data, Message, Period, Query};
 use dir::{Listed, Marker};
 use files::Counts;
 use pages::{ChatView, Item, Months, Reactions, month_of};
@@ -72,8 +73,9 @@ pub fn run(src: &Source<'_>, chats: &[Chat], o: &Options<'_>, note: &mut dyn FnM
     let (dir, mut marker) = dir::prepare(o.dir, src.profile, o.force, src.account)?;
     dir::remove_parts(&dir);
     let mut sum = Summary { path: dir.clone(), chats: chats.len(), ..Default::default() };
+    let period = source_period(src, chats)?;
     for chat in chats {
-        let listed = export_chat(src, chat, o, &dir, &mut sum)?;
+        let listed = export_chat(src, (chat, &period), o, &dir, &mut sum)?;
         note(&format!("{}: {} messages", chat.name, listed.messages));
         if listed.messages == 0 {
             note(&format!("viberdb: no messages of {} in the period", chat.name));
@@ -114,8 +116,31 @@ fn read_messages(src: &Source<'_>, chat: &Chat, o: &Options<'_>) -> Result<Vec<M
     Ok(out)
 }
 
+/// The period of the source (002 FR-024, FR-033): its oldest message, and for a community its own oldest one.
+fn source_period(src: &Source<'_>, chats: &[Chat]) -> Result<Period> {
+    let mut period = Period::default();
+    let oldest = |ids: Option<&[i64]>, each: &mut dyn FnMut(i64)| {
+        let q = Query { chat_ids: ids, limit: Some(1), ..Default::default() };
+        src.data.messages(&q, |m| {
+            each(m.ts_ms());
+            Ok(())
+        })
+    };
+    oldest(None, &mut |ts| period.see(ts))?;
+    for c in chats.iter().filter(|c| c.kind == "community") {
+        oldest(Some(&[c.id]), &mut |ts| period.see_in(c.id, ts))?;
+    }
+    Ok(period)
+}
+
 /// One chat: copies, `messages.jsonl`, pages, `export.json`. Returns its entry of the table of contents.
-fn export_chat(src: &Source<'_>, chat: &Chat, o: &Options<'_>, dir: &Path, sum: &mut Summary) -> Result<Listed> {
+fn export_chat(
+    src: &Source<'_>,
+    (chat, period): (&Chat, &Period),
+    o: &Options<'_>,
+    dir: &Path,
+    sum: &mut Summary,
+) -> Result<Listed> {
     let rel = chat.id.to_string();
     let chat_dir = dir.join(&rel);
     let mut counts = Counts::default();
@@ -123,6 +148,8 @@ fn export_chat(src: &Source<'_>, chat: &Chat, o: &Options<'_>, dir: &Path, sum: 
     for m in read_messages(src, chat, o)? {
         items.push(item(src, m, &chat_dir, &rel, &mut counts)?);
     }
+    let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now };
+    let items = merge::combine(merge::previous(&chat_dir.join("messages.jsonl"))?, items, &rule);
     let mut lines = String::new();
     for it in &items {
         lines += &serde_json::to_string(&record(it))?;
