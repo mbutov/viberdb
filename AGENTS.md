@@ -151,6 +151,10 @@ Files of a copied profile are looked up in `<copy>/ViberDownloads` and
 * The history is private: do not print whole chats into shared places, do not
   commit decrypted copies (`*.db` is ignored by git).
 * The tool cannot send messages and must not try.
+* A bug found while using or changing viberdb goes to GitHub issues
+  (`gh issue create`; with the user's consent when they did not ask for it):
+  the version, the OS, the Viber version and schema, the command and the
+  error, never the text of messages, names or phone numbers from the history.
 
 ## Code
 
