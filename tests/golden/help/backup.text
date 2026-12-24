@@ -6,12 +6,14 @@ Arguments:
   <DIR>  the backup directory; it must exist
 
 Options:
-      --no-files      only the history, no files of messages, thumbnails or avatars
-      --force         take a non-empty directory that is not a backup yet (its other files are left alone)
-      --check         check the copy against its manifest instead of updating it
-      --repair        with --check: remove extra files and copy missing or damaged ones again from the machine
-      --add <SOURCE>  merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
-  -h, --help          Print help
+      --no-files         only the history, no files of messages, thumbnails or avatars
+      --force            take a non-empty directory that is not a backup yet (its other files are left alone)
+      --check            check the copy against its manifest instead of updating it
+      --repair           with --check: remove extra files and copy missing or damaged ones again from the machine
+      --add <SOURCE>     merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
+      --follow           keep the copy up to date until stopped (Ctrl+C): update it after Viber writes, at most once per --every
+      --every <SECONDS>  with --follow: the least number of seconds between two updates of the copy, 1-3600 [default: 60]
+  -h, --help             Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

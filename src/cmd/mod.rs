@@ -4,6 +4,7 @@
 
 mod attachments;
 mod backup;
+mod backup_follow;
 mod chats;
 mod contacts;
 mod ctx;

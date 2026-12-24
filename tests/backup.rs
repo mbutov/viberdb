@@ -854,3 +854,134 @@ fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
         ]
     );
 }
+
+/// `backup DIR --follow` running on the profile of the test, its stderr read line by line.
+struct Following {
+    child: std::process::Child,
+    err: std::sync::mpsc::Receiver<String>,
+}
+
+impl Following {
+    fn start(v: &Viber, every: &str) -> Following {
+        let mut child = Command::new(BIN)
+            .args(["--profile", v.profile.to_str().unwrap(), "--format", "json", "backup"])
+            .arg(v.backup_dir())
+            .args(["--follow", "--every", every])
+            .env("XDG_CACHE_HOME", v.cache())
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let (tx, err) = std::sync::mpsc::channel();
+        let stderr = child.stderr.take().unwrap();
+        std::thread::spawn(move || {
+            use std::io::BufRead;
+            for l in std::io::BufReader::new(stderr).lines().map_while(Result::ok) {
+                if tx.send(l).is_err() {
+                    break;
+                }
+            }
+        });
+        let f = Following { child, err };
+        f.stderr_until("up to date", 30);
+        f
+    }
+
+    fn stderr_until(&self, needle: &str, secs: u64) -> Vec<String> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        let mut seen = Vec::new();
+        while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+            let Ok(l) = self.err.recv_timeout(left) else { break };
+            let found = l.contains(needle);
+            seen.push(l);
+            if found {
+                return seen;
+            }
+        }
+        panic!("no '{needle}' on stderr within {secs} s: {seen:?}");
+    }
+
+    /// SIGTERM, then the exit code.
+    #[cfg(unix)]
+    fn stop(mut self) -> Option<i32> {
+        let pid = self.child.id().to_string();
+        assert!(Command::new("kill").args(["-TERM", &pid]).status().unwrap().success());
+        self.stderr_until("stopped", 30);
+        self.child.wait().unwrap().code()
+    }
+}
+
+impl Drop for Following {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Waits until `ok` holds for the messages of Alice in the copy.
+fn copy_until(v: &Viber, what: &str, ok: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    loop {
+        if v.manifest_exists() {
+            let copy = v.on_copy(&["--format", "json", "messages", "Alice"]);
+            if ok(&copy) {
+                return copy;
+            }
+        }
+        assert!(std::time::Instant::now() < deadline, "the copy has not {what} within 30 s");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
+impl Viber {
+    fn manifest_exists(&self) -> bool {
+        self.backup_dir().join("viberdb-backup.json").is_file()
+    }
+}
+
+#[test]
+fn follow_keeps_a_message_deleted_soon_after_it_came() {
+    let mut v = Viber::new();
+    let f = Following::start(&v, "1");
+    copy_until(&v, "the history", |c| c.len() == 3);
+    v.writes(NEW_MESSAGE);
+    copy_until(&v, "the new message", |c| texts(c).contains(&"новое".to_string()));
+    v.writes("delete from Events where Token = 1004");
+    assert!(!texts(&v.live(&["--format", "json", "messages", "Alice"])).contains(&"новое".to_string()));
+    let copy = copy_until(&v, "the mark", |c| c.iter().any(|m| m["text"] == "новое" && m["deleted_for"] == "me"));
+    assert_eq!(copy.len(), 4);
+    // nothing written while Viber does not write
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    let before = snapshot(&v.backup_dir());
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(snapshot(&v.backup_dir()), before);
+    drop(f);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stop_writes_the_changes_not_yet_in_the_copy() {
+    let mut v = Viber::new();
+    let f = Following::start(&v, "3600");
+    copy_until(&v, "the history", |c| c.len() == 3);
+    v.writes(NEW_MESSAGE);
+    std::thread::sleep(std::time::Duration::from_secs(3));
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 3, "not before an hour");
+    assert_eq!(f.stop(), Some(0));
+    assert!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"])).contains(&"новое".to_string()));
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn follow_options() {
+    let v = Viber::new();
+    let dir = v.backup_dir();
+    let d = dir.to_str().unwrap();
+    let (rc, _, err) = v.run(&["backup", d, "--follow", "--every", "0"]);
+    assert_eq!((rc, err.trim()), (1, "viberdb: --every must be between 1 and 3600 seconds"));
+    let (rc, _, err) = v.run(&["backup", d, "--every", "5"]);
+    assert!(rc == 1 && err.contains("--follow"), "--every needs --follow: {err}");
+    let (rc, _, err) = v.run(&["backup", d, "--follow", "--check"]);
+    assert!(rc == 1 && err.contains("cannot be used with"), "{err}");
+}

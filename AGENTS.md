@@ -226,7 +226,11 @@ Layers in detail:
   the history (`Opened`: the history and its `Origin`, which tells where the
   files of messages are);
   `render.rs` - the text of messages and events; `follow.rs` - event
-  records of `watch` and `events` (below).
+  records of `watch` and `events` (below); `backup_follow.rs` - the loop of
+  `backup DIR --follow` (spec 018): a look at the live files every 2 s, an
+  update (the run of `backup DIR`) at most once per `--every`, a gentle stop
+  (`base/interrupt.rs`: the first signal only asks, the pending change is
+  written).
 * `base/` - uses no other layer:
   * `error.rs` - `Error`, `Result`, `fail`; `paths.rs` - `~`,
     absolute paths, private files and directories.
