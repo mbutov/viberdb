@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.8.0 (not released yet)
+## 0.8.0 (2026-12-24)
 
 * `viberdb.exe` has the icon of viberdb (Explorer, the task bar, the Task Manager).
 * Schema 86 of Viber 29.11 is read: it has the tables of 85 (it was "newer than this viberdb knows").
