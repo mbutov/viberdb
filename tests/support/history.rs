@@ -11,11 +11,15 @@ use std::fmt::Write as _;
 /// A schema of the account database (the last row of `Versions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Schema {
+    S13_4,
     S13_9,
+    S17_7,
     S18,
     S40,
+    S45,
     S48,
     S51,
+    S52,
     S59,
     S60,
     S67,
@@ -26,18 +30,33 @@ pub enum Schema {
 
 impl Schema {
     pub const ALL: [Schema; 3] = [Schema::S69, Schema::S83, Schema::S85];
-    /// The schemas older than 69 that Windows Viber 13.9-26.8 leave (docs/en/versions.md).
-    pub const OLD: [Schema; 8] =
-        [Schema::S13_9, Schema::S18, Schema::S40, Schema::S48, Schema::S51, Schema::S59, Schema::S60, Schema::S67];
+    /// The schemas older than 69 that Viber 13.3-26.8 leave on Windows, Linux and macOS (docs/en/versions.md).
+    pub const OLD: [Schema; 12] = [
+        Schema::S13_4,
+        Schema::S13_9,
+        Schema::S17_7,
+        Schema::S18,
+        Schema::S40,
+        Schema::S45,
+        Schema::S48,
+        Schema::S51,
+        Schema::S52,
+        Schema::S59,
+        Schema::S60,
+        Schema::S67,
+    ];
 
     /// The place of the schema among the steps (`13.9.0.2` -> 13, as viberdb ranks it).
     pub fn number(self) -> i64 {
         match self {
-            Schema::S13_9 => 13,
+            Schema::S13_4 | Schema::S13_9 => 13,
+            Schema::S17_7 => 17,
             Schema::S18 => 18,
             Schema::S40 => 40,
+            Schema::S45 => 45,
             Schema::S48 => 48,
             Schema::S51 => 51,
+            Schema::S52 => 52,
             Schema::S59 => 59,
             Schema::S60 => 60,
             Schema::S67 => 67,
@@ -49,17 +68,26 @@ impl Schema {
 
     /// The schema as `Versions` has it and `info` shows it.
     pub fn name(self) -> String {
-        if self == Schema::S13_9 { "13.9.0.2".into() } else { self.number().to_string() }
+        match self {
+            Schema::S13_4 => "13.4.0.0".into(),
+            Schema::S13_9 => "13.9.0.2".into(),
+            Schema::S17_7 => "17.7.1.0".into(),
+            s => s.number().to_string(),
+        }
     }
 
     /// The Viber that wrote the database last (`Settings.ViberVersion`).
     pub fn viber_version(self) -> &'static str {
         match self {
+            Schema::S13_4 => "13.3.1.22",
             Schema::S13_9 => "13.9.1.10",
+            Schema::S17_7 => "18.2.0.2",
             Schema::S18 => "18.8.0.4",
             Schema::S40 => "21.6.0.2",
+            Schema::S45 => "23.2.0.3",
             Schema::S48 => "23.9.0.4",
             Schema::S51 => "24.5.0.0",
+            Schema::S52 => "24.9.0.3",
             Schema::S59 => "25.9.0.0",
             Schema::S60 => "26.0.0.0",
             Schema::S67 => "26.8.4.0",
@@ -80,11 +108,22 @@ impl Schema {
         self.number() >= 40
     }
 
-    /// The rows of `Versions`: an old profile went through the versions of the VM study one after another
-    /// (26.8.4 writes a row per step); 69 and newer as Viber 27.3 and 29.x on a new profile.
+    /// A string schema (before the integer steps): `Versions` has the five columns of Viber 13.9.
+    pub fn is_string(self) -> bool {
+        matches!(self, Schema::S13_4 | Schema::S13_9 | Schema::S17_7)
+    }
+
+    /// The rows of `Versions`: an old profile went through the versions of the study one after another
+    /// (Windows 13.9 -> 26.8, Linux 13.3 -> 24.9; 26.8.4 writes a row per step); 69 and newer as Viber 27.3
+    /// and 29.x on a new profile.
     fn versions(self) -> Vec<String> {
         let chain = [18, 40, 48, 51, 59, 60, 61, 62, 63, 64, 65, 66, 67];
+        let linux = ["13.4.0.0", "17.7.1.0", "40.0.0.0", "45.0.0.0", "52.0.0.0"];
         match self {
+            Schema::S13_4 | Schema::S17_7 | Schema::S45 | Schema::S52 => {
+                let last = linux.iter().position(|v| *v == format!("{}.0.0.0", self.name()) || *v == self.name());
+                linux[..=last.unwrap_or(0)].iter().map(|v| (*v).to_string()).collect()
+            }
             Schema::S69 => vec!["69.0.0.0".into()],
             Schema::S83 => vec!["69.0.0.0".into(), "83.0.0.0".into()],
             Schema::S85 => vec!["69.0.0.0".into(), "83.0.0.0".into(), "85.0.0.0".into()],
@@ -235,7 +274,7 @@ fn info(s: &str) -> String {
 /// The SQL that creates the history in the tables of `schema`.
 pub fn sql(schema: Schema) -> String {
     // Viber 13.9 keeps Versions in five columns, step 18 leaves two
-    let versions = if schema == Schema::S13_9 {
+    let versions = if schema.is_string() {
         "create table Versions(VersionID INTEGER PRIMARY KEY AUTOINCREMENT, VersionNumber VARCHAR(20),
                                TimeStamp LONGINT NOT NULL, Status SMALLINT NOT NULL, Title VARCHAR(200));"
     } else {
@@ -255,7 +294,7 @@ pub fn sql(schema: Schema) -> String {
         schema.viber_version()
     );
     for (i, v) in schema.versions().iter().enumerate() {
-        if schema == Schema::S13_9 {
+        if schema.is_string() {
             let _ = writeln!(
                 s,
                 "insert into Versions(VersionNumber, TimeStamp, Status, Title) values ('{v}', {i}, 3, 'Default version');"
