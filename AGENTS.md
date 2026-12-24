@@ -435,6 +435,10 @@ README.ru are short and point to the site.
 The development documentation (`specs/`, the constitution, this file, code
 comments, commit messages and PRs) is in English only (owner decision
 2026-12-23).
+The skills of Spec Kit (`/speckit-*`) are not in git (owner decision
+2026-12-24): catalogs of agents list every `SKILL.md` of a repository, and
+the repository has one skill, `skills/viberdb`. `specify init` (or a copy)
+puts them into `.claude/skills/` of a checkout; `.specify/` stays in git.
 
 Checks: `cargo test` (`tests/smoke.rs` runs on the local profile and does
 nothing where there is none; sessions that must not touch the real history
