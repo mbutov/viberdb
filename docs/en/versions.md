@@ -16,7 +16,7 @@ the codes on [the codes page](codes.md).
 | 25.9.0 | Windows | 59 | plain; a new profile SEE | described, not read yet |
 | 26.0.0 | Windows | 60 | plain; a new profile SEE | described, not read yet |
 | 26.8.4 | Windows | 67 | plain; a new profile SEE | described, not read yet |
-| 27.3.0 | Windows | 69 | plain; a new profile SEE | described, not read yet |
+| 27.3.0 | Windows | 69 | plain; a new profile SEE | read (plain; SEE not checked) |
 | 27.3.0.2 | Linux | 69 | SEE | read |
 | 29.7.0.15 | Linux | 83 | SEE | read |
 | 29.9.2 | macOS | the tables of 83 | SEE | read |
