@@ -208,6 +208,8 @@ fn viberdb(tmp: &Path, args: &[&str]) -> Command {
         .env("HOME", tmp)
         .env("XDG_CACHE_HOME", tmp.join("cache"))
         .env("XDG_CONFIG_HOME", tmp.join("config"))
+        // the same path on every platform (macOS keeps the config under ~/Library otherwise)
+        .env("VIBERDB_CONFIG", tmp.join("config/viberdb/config.toml"))
         .env("XDG_BIN_HOME", tmp.join("bin"))
         .env_remove("VIBERDB_MAX_AGE");
     c
