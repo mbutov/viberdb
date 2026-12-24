@@ -10,7 +10,8 @@ use std::process::{Command, Output};
 
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 
-/// The Viber profile of this machine, as the program looks for it.
+/// The Viber profile of this machine, as the program looks for it, with at least one account in it
+/// (a Viber that was never signed in, or whose data was wiped, has `config.db` and no account).
 fn have_profile() -> bool {
     let var = |n: &str| PathBuf::from(std::env::var(n).unwrap_or_default());
     let profile = if cfg!(windows) {
@@ -20,7 +21,9 @@ fn have_profile() -> bool {
     } else {
         var("HOME").join(".ViberPC")
     };
+    let account = |e: std::fs::DirEntry| e.path().join("viber.db").is_file();
     profile.join("config.db").is_file()
+        && std::fs::read_dir(&profile).is_ok_and(|mut d| d.any(|e| e.is_ok_and(account)))
 }
 
 fn run(cache: &Path, args: &[&str]) -> Output {
@@ -37,7 +40,7 @@ fn json_lines(cache: &Path, args: &[&str]) -> Vec<serde_json::Value> {
 #[test]
 fn info_chats_messages() {
     if !have_profile() {
-        eprintln!("no local Viber profile, skipped");
+        eprintln!("no local Viber profile with an account, skipped");
         return;
     }
     if std::env::var_os("VIBERDB_NO_SMOKE").is_some_and(|v| v == "1") {
