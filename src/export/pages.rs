@@ -152,7 +152,11 @@ fn message(it: &Item, group: bool, (reactions, months): (&Reactions, &Months)) -
     s += &marks(m);
     s += "</div>\n";
     s += &reply(m, months);
-    s += &attachment(it);
+    let file = attachment(it);
+    if file.is_empty() && !truthy(&m.text) && m.kind != "sticker" {
+        s += &format!("<div class=\"muted\">{}</div>\n", esc(&m.kind));
+    }
+    s += &file;
     let t = if truthy(&m.text) { plain(&m.text) } else { String::new() };
     if !t.is_empty() {
         s += &format!("<div class=\"x\">{}</div>\n", text(&t));
