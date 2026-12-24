@@ -27,6 +27,13 @@
 - Q: Where are the avatars of members and of the chat? -> A: a contact avatar is the file `<account>/Avatars/<Contact.DownloadID>` (JPEG without an extension), a group picture is `<account>/Icons/<ChatInfo.IconID>.jpg`, a one-to-one chat uses the avatar of the other person (checked on live profiles 2026-12-23; FR-017).
 - Q: Does Viber store the emoji of a sticker? -> A: no: the database has only the sticker number (`Messages.StickerID` in 27.x, `Events.Body` in 29.x), there are no emoji and no sticker tables; on the page a sticker is the mark "sticker", the number is in JSON Lines (checked on live profiles 2026-12-23; FR-018).
 
+### Session 2026-12-24 (decisions of the agent in the plan, for the owner to review)
+
+- Q: How are the pages split? -> A: always one page per month plus a chat page with the months; a chat id subdirectory per chat (research R2).
+- Q: Are reactions optional? -> A: no: always in the export, on the page and as records (research R1).
+- Q: Is `export` a tool of the MCP server? -> A: no: it writes files, as the other writing options (011).
+- Q: Can one export directory hold chats of several accounts? -> A: no: one account per export directory; another account is refused (data-model).
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - A chat that opens without viberdb (Priority: P1)

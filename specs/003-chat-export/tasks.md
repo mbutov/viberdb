@@ -1,0 +1,97 @@
+# Tasks: Chat export
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md),
+[data-model.md](./data-model.md), [contracts/cli.md](./contracts/cli.md),
+[contracts/export-dir.md](./contracts/export-dir.md), [quickstart.md](./quickstart.md)
+
+**Tests**: required (constitution VI): unit tests of escaping, names and update rules; end-to-end
+tests on the synthetic profiles of schemas 69, 83, 85; golden outputs of the summary and the JSON
+Lines; no real history.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can be done in parallel (other files, no open dependencies)
+- **[Story]**: the user story of spec.md (US1-US4)
+
+Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `llms.ru.txt`,
+`AGENTS.md`, `docs/{en,ru}/changes.md` under the next version) and golden outputs; before it
+`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `VIBERDB_NO_SMOKE=1 cargo test`.
+
+## Phase 1: Plan
+
+- [x] T001 plan.md, research.md, data-model.md, contracts/, quickstart.md, tasks.md
+
+## Phase 2: Shared pieces
+
+- [ ] T002 [P] Move the period rule of 002 FR-024/FR-033 (`Period` in `src/backup/history/merge.rs`)
+  into `src/history/deletions.rs` as a pure function over (chat, time) with unit tests; the backup
+  uses it, its tests stay green
+- [ ] T003 [P] `src/history/members.rs`: members of a chat with contact ids and names (from the
+  members map of `chats`); `chats` uses it; unit test on the synthetic history
+- [ ] T004 [P] The safe extension of `attachments --copy-to` (010 FR-012) as a function in
+  `src/history/files.rs`, used by `attachments` and the export; the copy name of R5 with unit tests
+  (`..`, `/`, control characters, a dangerous extension, no extension)
+- [ ] T005 `tests/architecture.rs`: the layer `export` (uses history, store, base)
+
+## Phase 3: User Story 1 - A chat that opens without viberdb (P1)
+
+**Goal**: `export CHAT -o DIR` writes a complete export of one chat.
+
+**Independent Test**: quickstart 1; `tests/export.rs` on the synthetic profiles.
+
+- [ ] T006 [US1] `src/export/dir.rs`: the checks of DIR (create private, not inside the profile,
+  empty / export of the same account / `--force`), `viberdb-export.json` read and write
+- [ ] T007 [P] [US1] `src/export/html.rs`: escaping of text and attribute values, the page frame with
+  the CSP of R4, `style.css`; unit tests with `<script>`, `"`, `'`, `javascript:` links
+- [ ] T008 [US1] `src/export/files.rs`: copies of attachments (file or thumbnail) and avatars under
+  the names of R5 through `*.part` and rename (R7); counts `files`, `already`, `missing`, `bytes`
+- [ ] T009 [US1] `src/export/mod.rs`: the run for one chat - messages with reactions from the source,
+  the records of data-model (`file_path`, `status`, `sticker_id`), `messages.jsonl`, `export.json`
+- [ ] T010 [US1] `src/export/pages.rs`: the chat page (picture, members, details, months), the pages
+  of months (messages, replies with anchors across months, reactions, marks, event lines, images and
+  videos in place), the table of contents
+- [ ] T011 [US1] `src/cmd/export.rs` and the CLI: options of contracts/cli.md, the summary record in
+  three formats, progress and warnings on stderr; `src/mcp` does not list it
+- [ ] T012 [US1] `tests/export.rs`: layout and permissions, JSON Lines equals `messages --reactions`
+  (SC-002), attachment states, the profile guard, the `--force` rule, SC-004 (hostile texts and file
+  names), golden summary and JSON Lines on schemas 69, 83, 85
+- [ ] T013 [US1] A browser check of the pages (headless Chrome when present, else skipped): no
+  requests, no script runs, images shown (R4); note the result for Firefox, Safari, Edge by hand
+
+## Phase 4: User Story 2 - Update the export (P2)
+
+**Goal**: a repeated run updates the export without copying again; deleted messages stay marked.
+
+**Independent Test**: quickstart 2; `tests/export.rs` update cases.
+
+- [ ] T014 [US2] `src/export/merge.rs`: previous `messages.jsonl` + source -> records (R6): new,
+  changed, unchanged, marked deleted under the period rule (T002), outside the period kept; unit tests
+  for each case of FR-021
+- [ ] T015 [US2] Files on update: a file that was `missing`/`thumbnail` and is now on disk is copied
+  and the mark goes; an existing copy of the same size is `already` and not written (SC-003)
+- [ ] T016 [US2] Interruption (R7, SC-006): stale `*.part` removed on start; a test interrupts the
+  writing at each stage (a hook in tests) and compares the result of the repeated run
+
+## Phase 5: User Story 3 and 4 - Period, several chats (P3)
+
+- [ ] T017 [P] [US3] `--since`, `--until`, `--deleted`: only the messages and files of the period;
+  a reply to a message outside the period shows the quote without a link; an empty period warns
+- [ ] T018 [P] [US4] Several chats in one run; adding a chat to an export keeps the others; the table
+  of contents lists all chats of the export; an export of another account is refused
+
+## Phase 6: Sources and documentation
+
+- [ ] T019 `--backup DIR`: history, files and avatars of the backup copy, its deletion marks
+  (FR-020); `--plain FILE`: no files, `no_profile`, a warning
+- [ ] T020 Documentation en and ru (the command, the export directory, privacy of the export),
+  `llms.txt`, `llms.ru.txt`, `AGENTS.md` (the layer), `changes.md`
+
+## Phase 7: Live checks (owner)
+
+- [ ] T021 Quickstart 1-4 on the work profile (read-only parts) and on the VM test chat; SC-001 in
+  Firefox, Chrome, Safari, Edge; SC-003 on a chat with about 1 GB of attachments; SC-005 timing
+
+## Dependencies
+
+T002-T005 before Phase 3; T006-T010 before T011-T013; Phase 3 before Phase 4; Phase 5 and T019 after
+Phase 4; T020 with the last code PR; T021 at the end.
