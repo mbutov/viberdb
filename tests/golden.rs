@@ -396,6 +396,40 @@ fn profile(dir: &Path, schema: Schema) -> PathBuf {
     profile
 }
 
+/// The JSON Lines of each chat of an export and its layout; with VIBERDB_EXPORT_KEEP=DIR the export is
+/// also copied there to look at it in a browser.
+#[cfg(target_os = "linux")]
+fn check_export(g: &mut Golden, exp: &Path) {
+    let mut chats: Vec<PathBuf> =
+        fs::read_dir(exp).unwrap().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    chats.sort();
+    for chat in &chats {
+        let id = chat.file_name().unwrap().to_string_lossy().to_string();
+        g.check(&format!("export-{id}.jsonl"), &fs::read_to_string(chat.join("messages.jsonl")).unwrap());
+        let mut names: Vec<String> =
+            walk(chat).iter().map(|p| p.strip_prefix(chat).unwrap().to_string_lossy().replace('\\', "/")).collect();
+        names.sort();
+        g.check(&format!("export-{id}.files"), &(names.join("\n") + "\n"));
+    }
+    if let Some(keep) = std::env::var_os("VIBERDB_EXPORT_KEEP") {
+        let _ = std::process::Command::new("cp").arg("-r").arg(exp).arg(keep).status();
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            out.extend(walk(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
 /// A profile of each schema: the cache, the files of messages, a backup copy and the commands that read it.
 #[cfg(target_os = "linux")]
 #[test]
@@ -409,6 +443,7 @@ fn profile_and_backup_of_each_schema() {
         let (p, b) = (prof.to_str().unwrap().to_string(), backup.to_str().unwrap().to_string());
         let out = d.path().join("out");
         let copy_to = out.to_str().unwrap().to_string();
+        let exp = d.path().join("export").to_str().unwrap().to_string();
         let cases: Vec<Case<'_>> = vec![
             ("info", ALL, vec!["info"]),
             ("chats", ALL, vec!["chats"]),
@@ -418,11 +453,14 @@ fn profile_and_backup_of_each_schema() {
             ("attachments-copy", ALL, vec!["attachments", "Alice", "--copy-to", &copy_to]),
             ("decrypt", &["text"], vec!["decrypt"]),
             ("events-end", &["json"], vec!["events"]),
+            ("export", ALL, vec!["export", "Alice", "Family", "-o", &exp]),
+            ("export-again", &["json"], vec!["export", "Alice", "-o", &exp]),
             ("backup", &["json"], vec!["backup", &b]),
             ("backup-again", &["text", "tsv"], vec!["backup", &b]),
             ("backup-check", ALL, vec!["backup", "--check", &b]),
         ];
         run_cases(&mut g, d.path(), &["--profile", &p], &cases);
+        check_export(&mut g, Path::new(&exp));
         let on_copy: Vec<Case<'_>> = vec![
             ("copy-info", ALL, vec!["info"]),
             ("copy-chats", ALL, vec!["chats", "--all"]),
