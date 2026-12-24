@@ -7,6 +7,9 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "build-support/winres.rs"]
+mod winres;
+
 /// The files outside the page directories.
 const FILES: [&str; 3] = ["llms.txt", "llms.ru.txt", "skills/viberdb/SKILL.md"];
 /// The directories whose pages (`*.md`) go in whole: a page added there goes in without a change here.
@@ -27,6 +30,23 @@ fn main() {
     }
     table += "]\n";
     fs::write(out.join("files.rs"), table).expect("OUT_DIR");
+    icon(&root, &out);
+}
+
+/// viberdb.exe gets the icon of viberdb (an MSVC target: its linker takes the `.res` file as it is).
+fn icon(root: &Path, out: &Path) {
+    let ico = root.join("assets/viberdb.ico");
+    println!("cargo:rerun-if-changed=assets/viberdb.ico");
+    println!("cargo:rerun-if-changed=build-support/winres.rs");
+    let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|v| v == "windows");
+    let msvc = env::var("CARGO_CFG_TARGET_ENV").is_ok_and(|v| v == "msvc");
+    if !(windows && msvc) {
+        return;
+    }
+    let res = winres::res_of_ico(&fs::read(&ico).expect("assets/viberdb.ico")).expect("an .ico file");
+    let path = out.join("viberdb.res");
+    fs::write(&path, res).expect("OUT_DIR");
+    println!("cargo:rustc-link-arg-bins={}", path.display());
 }
 
 /// The `*.md` pages of `dir`, sorted; the directory is watched, so a new page rebuilds the table.
