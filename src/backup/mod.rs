@@ -40,8 +40,15 @@ pub struct Options<'a> {
     pub refresh: bool,
     /// the cache directory of viberdb
     pub cache_dir: PathBuf,
-    /// backup copies to merge in (`--add`, spec 004)
-    pub add: &'a [PathBuf],
+    /// sources to merge in (`--add`, spec 004)
+    pub add: &'a [Source],
+}
+
+/// A source of `backup --add` (spec 004 FR-002): another backup copy, or histories ready to merge (the
+/// synced caches of a profile copy, a plain decrypted file) by the account they belong to.
+pub enum Source {
+    Copy(PathBuf),
+    Histories(Vec<(String, PathBuf)>),
 }
 
 /// The result of a run: a record per account for stdout, lines for stderr (warnings, problems of
@@ -168,7 +175,7 @@ struct Scope<'a> {
     dir: &'a Path,
     profile: &'a Profile,
     no_files: bool,
-    add: &'a [PathBuf],
+    add: &'a [Source],
 }
 
 /// What the run does for the account `acc` whose cache is synced (`d`), by the manifest `m`.
@@ -210,14 +217,22 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
     Ok(Plan { acc, d, entry, rebuild, copies, missing, schema, unsupported: false, sources })
 }
 
-/// The history of the account `id` in each added source (a backup copy, spec 004) with its fingerprint
+/// The history of the account `id` in each added source (spec 004) with its fingerprint
 /// `<path>|<size>|<mtime>`; a source without this account adds nothing to it.
-fn source_histories(add: &[PathBuf], id: &str) -> Result<Vec<(PathBuf, String)>> {
+fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String)>> {
     let mut out = Vec::new();
     for src in add {
-        let m = manifest::load(src)?;
-        let Some(e) = m.account(id).filter(|e| !e.history.is_empty()) else { continue };
-        let path = manifest::path_in(src, &e.history);
+        let path = match src {
+            Source::Copy(dir) => {
+                let m = manifest::load(dir)?;
+                let Some(e) = m.account(id).filter(|e| !e.history.is_empty()) else { continue };
+                manifest::path_in(dir, &e.history)
+            }
+            Source::Histories(list) => match list.iter().find(|(acc, _)| acc == id) {
+                Some((_, p)) => p.clone(),
+                None => continue,
+            },
+        };
         let meta = fs::metadata(&path).at(&path)?;
         let mtime =
             meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());

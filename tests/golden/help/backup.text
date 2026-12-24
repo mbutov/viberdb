@@ -10,7 +10,7 @@ Options:
       --force         take a non-empty directory that is not a backup yet (its other files are left alone)
       --check         check the copy against its manifest instead of updating it
       --repair        with --check: remove extra files and copy missing or damaged ones again from the machine
-      --add <SOURCE>  merge another backup copy into this one (repeatable): what it has and this one lacks is added, nothing is marked deleted for its absence there
+      --add <SOURCE>  merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
   -h, --help          Print help
 
 where the data is:

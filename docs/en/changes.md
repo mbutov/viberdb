@@ -5,9 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
-* `backup DIR --add SOURCE` merges another backup copy into the copy (an old one, another machine of
-  the number): it adds what the copy lacks and marks nothing deleted; the summary has `added_messages`
-  (spec 004).
+* `backup DIR --add SOURCE` merges a source into the copy - another backup copy, a profile copy (an
+  old one, another machine of the number) or a plain file: it adds what the copy lacks and marks
+  nothing deleted; the summary has `added_messages` (spec 004).
 * On schema 69 the `text` of a sticker is its number (`Messages.StickerID`), as on 83 and 85 (where
   Viber keeps it in `Events.Body`); `export` gives it as `sticker_id` (spec 003 FR-018).
 * `messages`, `search` and `export` show the calls of schema 69 (Viber 27.x and older: `Events.Type`

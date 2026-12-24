@@ -84,8 +84,9 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   for cron: the history of every account as a plain SQLite file
   `DIR/<phone>/history-<N>.db`, files of messages, thumbnails, avatars, the
   manifest `DIR/viberdb-backup.json`; messages deleted in Viber stay, marked.
-  `--add SOURCE` (spec 004) merges another backup copy: `history::add_source`,
-  the merge in mode `Source` (no deletion marks, origin 0).
+  `--add SOURCE` (spec 004) merges another backup copy, a profile copy (its
+  caches in `<cache>/sources/<md5 of the path>`) or a plain file (`--account`):
+  `history::add_source`, the merge in mode `Source` (no deletion marks, origin 0).
   A record per account on stdout. `backup --check [--repair] DIR` checks the
   copy against the manifest (paths of problems on stderr). The global
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,

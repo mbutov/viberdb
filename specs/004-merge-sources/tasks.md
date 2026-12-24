@@ -34,10 +34,13 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 4: Kinds of sources
 
-- [ ] T011 A profile copy as a source: its cache synced with its `machine-id` / the global options
+- [x] T011 A profile copy as a source: its cache synced with its `machine-id` / the global options
   (FR-018)
-- [ ] T012 A plain SQLite file as a source (one account)
+- [x] T012 A plain SQLite file as a source (one account)
 - [ ] T013 Schemas that differ (R4); accounts that differ (FR-004); no profile on the machine (FR-024)
+  Done in part: an older source schema is translated, a newer one refused; a source account is merged
+  only into the same account of the profile - an account the profile lacks is not added yet; FR-024
+  not done.
 
 ## Phase 5: Files and avatars
 
