@@ -112,6 +112,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
+| `export CHAT... -o DIR` | write chats into `DIR` as pages a browser opens without viberdb, with their files and JSON Lines ([export](#export-of-chats)) |
 | `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
 | `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section, `--lang ru` in Russian) from the binary, without network |
 | `mcp` | an MCP server for agents on stdin and stdout ([MCP server](#mcp-server)) |
@@ -249,6 +250,24 @@ was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; n
 A file is found by the stored path, then by its name in the download folders, then by its md5 among
 the downloads (only files of the same size are read), then as a thumbnail. Status `missing` means
 Viber never downloaded it on this machine: opening the message in Viber downloads it.
+
+### Export of chats
+
+```bash
+viberdb export Family "Cottage" -o ~/viber-export
+```
+
+`DIR/index.html` lists the chats; each chat is in `DIR/<chat id>/` with a page of the chat (members,
+details, months), a page per month with the messages, replies, reactions, photos and videos in place
+and links to the other files, `messages.jsonl` (the records of `messages --reactions --format json`
+with `file_path` and `status` of the attachment) and `export.json`. The copies of the files are
+named by the time and the token of the message, not by names from the conversation. The pages run no
+scripts and load nothing from the network; texts of messages are shown as text.
+
+The directory is private (0700). A repeated run into the same directory updates it: new messages are
+added, files already copied are not written again, other chats of the export stay as they are.
+`--since`, `--until` and `--deleted` limit the messages; a non-empty directory that is not an export
+needs `--force`; a directory inside the Viber profile is refused.
 
 ## Backup copy
 

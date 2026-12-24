@@ -104,6 +104,14 @@ impl Message {
         }
     }
 
+    /// The token of the message a reaction is for (its text is "reaction to message <token>").
+    pub fn reaction_to(&self) -> Option<i64> {
+        if self.kind != "reaction" {
+            return None;
+        }
+        text_of(&self.text).rsplit(' ').next()?.parse().ok()
+    }
+
     /// The key of a message in a backup copy: its token, or `c<chat>-<time>` for a message without one.
     pub fn key(&self) -> String {
         match self.token.as_i64().filter(|&t| t != 0) {

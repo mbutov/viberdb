@@ -59,6 +59,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   (`messages`, `first`, `last`) instead of messages.
 * `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files
   of a chat are on disk; copies them as `DIR/YYYY-MM/<time>_<sender>.<ext>`.
+* `export CHAT... -o DIR [--since] [--until] [--deleted] [--force]` - chats
+  into DIR (spec 003): `index.html`, per chat `<id>/` with pages by month,
+  `messages.jsonl`, `export.json`, `files/`; private, written through
+  `*.part`; a repeated run updates it; not inside the profile; not an MCP tool.
 * `sql QUERY` - one reading SQL statement on the decrypted copy: SELECT and
   reading pragmas; writes, ATTACH, VACUUM (INTO), setting pragmas and
   extensions are refused (exit code 1), see `read_only_sql` in `src/cmd/sql.rs`.
@@ -166,9 +170,10 @@ viber (schemas 69/83/85, table and column names, codes, SQL, migration) - base;
 store (profile, keys, SEE, WAL, live files, cache, deletion journal) - viber,
 base; history (typed records, CHAT, queries, following, files by given
 folders) - viber, base; backup (the backup copy) - history, store, viber,
-base; out (Record, Sink, text/tsv/json) - base; setup (install, upgrade, net,
-bundled docs) - base; cmd (one file per command) - backup, history, store,
-out, setup, viber, base; mcp (the MCP server) - cmd, out, setup, base; cli -
+base; export (the chat export, spec 003) - history, base; out (Record, Sink,
+text/tsv/json) - base; setup (install, upgrade, net, bundled docs) - base;
+cmd (one file per command) - backup, export, history, store, out, setup,
+viber, base; mcp (the MCP server) - cmd, out, setup, base; cli -
 mcp, cmd, out, setup, base; main.rs - cli.
 
 * A command is `cmd/<name>.rs`: `Params` (clap `Args`) and
@@ -296,6 +301,11 @@ Layers in detail:
   messages by given folders or by the files of a copy), `follow.rs` (`Cursor`:
   last EventID, 29.x last ReactionID, position in the deletion journal - all
   AUTOINCREMENT; what came after it; event records), `time.rs`.
+* `export/` - the chat export (spec `specs/003-chat-export`): `dir.rs` (where
+  it may be written, the marker `viberdb-export.json`, private files written
+  through `*.part`), `files.rs` (copy names of time and token, copies),
+  `html.rs` (escaping, the page frame with its Content-Security-Policy,
+  the style), `pages.rs` (table of contents, chat page, month pages).
 * `backup/` - the backup copy (spec `specs/002-backup`, research.md there),
   a layer above `store` and `history`: it syncs the caches, reads the history
   and its files and writes the copy; its functions return records and

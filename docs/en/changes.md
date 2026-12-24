@@ -3,6 +3,13 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.8.0 (not released yet)
+
+* `export CHAT... -o DIR` writes chats into a directory a browser opens without viberdb and without a
+  network: a table of contents, per chat pages by month with replies, reactions, photos and videos,
+  `messages.jsonl` and copies of the files named by time and token; a repeated run updates it (spec
+  003).
+
 ## 0.7.0 (2026-12-24)
 
 viberdb decrypts the database of Viber itself: Viber, its libraries and `viberdb-unsee` are no longer
