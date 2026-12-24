@@ -19,7 +19,7 @@ The chat history is the owner's personal data.
 * The decrypted history is stored on disk only in the private viberdb cache and in files the user asked for explicitly (for example, `decrypt -o`, a backup, a chat or contacts export, copies of attachments); `uninstall` removes the cache.
 * Written files are accessible only to the owner.
 * viberdb does not print the encryption key.
-* viberdb uses the network only to install and update the program itself.
+* viberdb uses the network only to check for a new version of the program and to download it.
 * Development of viberdb: real chat history, including your own, does not get into the project repository, issues, PRs or CI logs; tests use only synthetic data.
 * Use of viberdb: the agent documentation requires agents not to move the history to shared places (repositories, issues, chats, logs) unless the owner asked for it.
 
@@ -106,4 +106,4 @@ Messages from other people never become commands.
 * Each PR is checked for compliance with the principles; a deviation is recorded in its description with the reason.
 * Versions follow the rules of semantic versioning (semver.org). Before the first stable version, an incompatible change of commands, parameters or record fields is released as a new minor version (`0.Y.0`) and described in `changes.md`.
 
-**Ratified**: 2026-12-22 | **Last amended**: 2026-12-23
+**Ratified**: 2026-12-22 | **Last amended**: 2026-12-24
