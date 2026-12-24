@@ -1,0 +1,28 @@
+{
+  "name": "viberdb",
+  "version": "0.8.0",
+  "description": "Read the history of Viber Desktop from the command line and from agents (MCP server): search, export, backup. Read only, offline.",
+  "keywords": ["viber", "viber-desktop", "history", "export", "backup", "mcp", "mcp-server", "cli"],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mbutov/viberdb.git"
+  },
+  "homepage": "https://mbutov.github.io/viberdb/",
+  "bugs": "https://github.com/mbutov/viberdb/issues",
+  "bin": {
+    "viberdb": "bin/viberdb.js"
+  },
+  "files": ["bin/viberdb.js", "README.md"],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@viberdb/darwin-arm64": "0.8.0",
+    "@viberdb/linux-x64": "0.8.0",
+    "@viberdb/win32-x64": "0.8.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

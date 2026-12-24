@@ -55,6 +55,18 @@ viberdb uninstall        # удаляет команду и кэш с расши
 
 После работы без установки удалите и кэш: `./viberdb uninstall && rm viberdb`.
 
+С Node.js 18 или новее бинарник принесёт npm (пакет [`viberdb`](https://www.npmjs.com/package/viberdb)
+запускает бинарник своей платформы, который приходит необязательной зависимостью; при установке ничего не
+запускается):
+
+```bash
+npx viberdb info                 # один раз, без установки
+npm install -g viberdb           # командой viberdb; обновление: npm update -g viberdb
+```
+
+viberdb из npm обновляет npm: `viberdb upgrade` говорит об этом и ничего не меняет, а строка о новой
+версии называет `npx viberdb@latest` и `npm update -g viberdb`.
+
 ### Новые версии
 
 Раз в 7 дней команда запускает в фоне проверку нового релиза: спрашивает у GitHub, куда ведёт

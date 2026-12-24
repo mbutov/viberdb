@@ -5,6 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* viberdb on npm: `npx viberdb <command>` and `npm install -g viberdb` (the package `viberdb` runs the
+  binary of the platform from `@viberdb/<os>-<cpu>`); `upgrade` of a viberdb from npm defers to npm, and
+  the line about a new version names the npm update (spec 019, #155).
 * `backup DIR --follow` keeps the backup copy up to date until stopped: after Viber writes, at most
   once per `--every` seconds (default 60), so a message deleted soon after it came stays in the copy;
   Ctrl+C or SIGTERM writes what is not in the copy yet and stops (spec 018, #174).

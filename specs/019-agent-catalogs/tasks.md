@@ -1,0 +1,25 @@
+# Tasks: The skill, the MCP server and the npm package in the catalogs of agents
+
+## Phase 1: npm (US2, FR-003, FR-007, part of FR-008)
+
+- [x] T001 `npm/viberdb`: the launcher (plain JS, no dependencies, no install script), the optional
+  dependencies `@viberdb/<os>-<cpu>`, README
+- [x] T002 `npm/platform.mjs`: the package of one platform from a release binary
+- [x] T003 `release.yml`: the job `npm` (trusted publishing, the platform packages first, versions
+  checked against the tag)
+- [x] T004 `npm/check.mjs` in CI on Linux, macOS, Windows: packed, installed, `npx viberdb --version`,
+  `upgrade` defers to npm
+- [x] T005 `setup::from_npm` (`VIBERDB_NPM`, `node_modules`): `upgrade` refuses, the notice names npm
+- [x] T006 `tests/release.rs`: the npm package has the version of the crate
+- [x] T007 Docs en/ru (installation), `llms.txt`, `llms.ru.txt`, `changes.md`, `AGENTS.md`
+- [ ] T008 Live: the first release publishes the four packages; `npx viberdb@0.8.0 --version` on
+  Linux, macOS, Windows
+
+## Phase 2: the catalogs (US1, US3, FR-001, FR-002, FR-004-FR-006, FR-009)
+
+- [ ] T009 `skills/viberdb/SKILL.md` (bundled into the binary), `install --skill`, `install --mcp AGENT`,
+  `uninstall` removes them, `upgrade` refreshes the skill
+- [ ] T010 `server.json` and `mcp-publisher login github-oidc` in `release.yml`
+- [ ] T011 `.claude-plugin/marketplace.json`, `plugin.json`, `gemini-extension.json`, `context7.json`
+- [ ] T012 `viberdb.mcpb` in the release
+- [ ] T013 The version check of all of them in `tests/release.rs` and `release.yml`; README badges

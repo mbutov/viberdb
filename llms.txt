@@ -23,6 +23,8 @@ Ask the user before downloading or installing anything.
   this documentation (`viberdb docs`, `viberdb docs --full`, in Russian with `--lang ru`) and keeps a
   decrypted copy per account in its cache (`~/.cache/viberdb`, macOS `~/Library/Caches/viberdb`,
   Windows `%LOCALAPPDATA%\viberdb`).
+- With Node.js 18+: `npx -y viberdb <command>` (the npm package brings the binary of the platform);
+  it is updated by npm (`npx viberdb@latest`, `npm update -g viberdb`), not by `viberdb upgrade`.
 - Other architectures: `cargo install --git https://github.com/mbutov/viberdb`.
 
 ## Rules
@@ -43,7 +45,8 @@ Ask the user before downloading or installing anything.
   reading the copy) means the answer came from the previous copy; run the command again for the
   newest data.
 - When stderr or `info` (`update.newer`) says a newer viberdb is out, tell the user once and suggest
-  `viberdb upgrade`; do not upgrade without their consent.
+  the update it names (`viberdb upgrade`, or npm for a viberdb from npm); do not upgrade without their
+  consent.
 - When viberdb fails or behaves wrongly (a crash, a wrong or missing record, an error that `info` and
   `--refresh` do not explain, the documentation does not match), report it as an issue on
   <https://github.com/mbutov/viberdb/issues>: tell the user what you found and file it with their
