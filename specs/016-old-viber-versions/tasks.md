@@ -53,9 +53,19 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 - [x] T012 `viber/migrate.rs`: an old schema goes to 83 with the 69 -> 83 migration, no steps of our own
   (R5, revised); the backup keeps an old profile and follows its updates; tests on synthetic databases
-- [ ] T013 SC-002 in the VM: our migration against Viber's on the kept profiles of each version
+- [x] T013 SC-002 in the VM: our migration against Viber's on the kept profiles of each version.
+  Done 2026-12-25 with the build of #197: one backup copy updated from the kept profiles 13.9.1.10,
+  18.8.0.4, 21.6.0.2, 23.9.0, 24.5.0, 25.9.0, 26.0.0, 26.8.4, 27.3.0 in turn, then from a copy of the 27.3.0
+  profile that Viber 29.11 translated itself (69 -> 86, no new activation): the schema of the copy went
+  13 -> 18 -> 40 -> 48 -> 51 -> 59 -> 60 -> 67 -> 69 -> 86, 105 message rows before and after the
+  translation, none marked deleted, `backup --check` 0 problems; the copy shows the 95 messages the
+  profile shows
 
 ## Phase 7: Live checks
 
-- [ ] T014 SC-001 in the VM: `chats` and `messages` on the kept profiles of each version
-  (`viberpc-backups`), counts against Viber
+- [x] T014 SC-001 in the VM: `chats` and `messages` on the kept profiles of each version
+  (`viberpc-backups`), counts against Viber. Done 2026-12-25: on every kept profile (plain 13.9.1.10 ..
+  27.3.0, the 29.11 translation, a new SEE profile of 21.6 with the SID key, a reserve-0 profile of 27.3,
+  a re-encrypted 85) every chat reads, messages = message events + the call - the edits shown by their
+  original (the edit, the delete, the file and the photo of the study each version), reactions = the
+  reaction events; `contacts`, `search`, `attachments`, `export`, `backup` succeed
