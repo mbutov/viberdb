@@ -5,6 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* On Windows viberdb tries the SID of the current user as the key of the username scheme: profiles
+  made by Windows Viber 21.6-26.0 keep this key after updates to 29.x and opened before only with
+  `--user <SID>` (#153, spec 016 FR-010).
 * `export CHAT... -o DIR` writes chats into a directory a browser opens without viberdb and without a
   network: a table of contents, per chat pages by month with replies, reactions, photos and videos,
   `messages.jsonl` and copies of the files named by time and token; a repeated run updates it (spec
