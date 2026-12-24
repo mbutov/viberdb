@@ -53,6 +53,12 @@ key = hex( "aes128:" + reversed(login name) )     # "alice" -> "aes128:ecila"
 The login name is the owner of the profile directory, `--user` or `$USER`.
 It opened a profile created by a 2025 build of Viber.
 
+On Windows the same formula takes the SID of the Windows user instead of the
+login name (`S-1-5-21-...`; `whoami /user` prints it): a new profile of Viber
+21.6-26.0 gets this key, and the database keeps it after updates to 27.x and
+29.x (checked with a profile of 21.6 updated to 27.3 and 29.9.2). viberdb does
+not take the SID by itself yet: give it with `--user S-1-5-21-...`.
+
 ## Encryption of the pages
 
 * The AES key is the hexkey as bytes: without a prefix AES-128 with its first
