@@ -10,9 +10,14 @@ use ureq::ResponseExt;
 use crate::base::error::{Error, IoContext, Result};
 
 pub fn agent() -> ureq::Agent {
+    agent_within(Duration::from_secs(60))
+}
+
+/// An agent whose connection and reads give up after `limit`.
+fn agent_within(limit: Duration) -> ureq::Agent {
     ureq::Agent::config_builder()
-        .timeout_connect(Some(Duration::from_secs(60)))
-        .timeout_per_read(Some(Duration::from_secs(60)))
+        .timeout_connect(Some(limit))
+        .timeout_per_read(Some(limit))
         .user_agent(concat!("viberdb/", env!("CARGO_PKG_VERSION")))
         .build()
         .into()
@@ -42,5 +47,11 @@ pub fn text(url: &str) -> Result<String> {
 /// Where `url` leads after its redirects (e.g. releases/latest to releases/tag/<tag>).
 pub fn final_url(url: &str) -> Result<String> {
     let resp = agent().head(url).call().map_err(|e| Error::Msg(format!("{url}: {e}")))?;
+    Ok(resp.get_uri().to_string())
+}
+
+/// final_url() that gives up after `limit` (the background check for a new release).
+pub fn final_url_within(url: &str, limit: Duration) -> Result<String> {
+    let resp = agent_within(limit).head(url).call().map_err(|e| Error::Msg(format!("{url}: {e}")))?;
     Ok(resp.get_uri().to_string())
 }

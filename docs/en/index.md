@@ -55,6 +55,31 @@ viberdb uninstall        # removes the command and the cache with the decrypted 
 
 After using it without installation, remove the cache too: `./viberdb uninstall && rm viberdb`.
 
+### New versions
+
+Once in 7 days a command starts a check for a new release in the background: it asks GitHub where
+`releases/latest` leads, as `upgrade` does, and sends nothing about the user or the history. The
+command itself does not wait for it. When a newer release is out, the next commands print one line on
+stderr until you upgrade:
+
+```text
+viberdb: version 0.9.0 is out (this is 0.8.0); update: viberdb upgrade
+```
+
+`info` shows the check in `update`: whether it is on, the period, the config file, the newest release
+seen. The period is set in `config.toml` (`~/.config/viberdb/` or `$XDG_CONFIG_HOME/viberdb/` on Linux,
+`~/Library/Application Support/viberdb/` on macOS, `%APPDATA%\viberdb\` on Windows; `VIBERDB_CONFIG`
+names another file); viberdb does not create the file:
+
+```toml
+[update]
+# days between the checks; 0 turns the check off
+check_days = 7
+```
+
+`VIBERDB_NO_UPDATE_CHECK=1` turns the check off whatever the config says. `docs`, `install`, `upgrade`
+and `uninstall` neither check nor print the line.
+
 On other architectures build it: `cargo install --git https://github.com/mbutov/viberdb`
 (Rust 1.89 or newer and a C compiler).
 
@@ -451,7 +476,8 @@ printed or stored. `viberdb uninstall` removes the cache.
 A backup copy (`backup DIR`) holds the history unencrypted as well, private to the user;
 `uninstall` does not touch it.
 
-viberdb talks to the network only to download its own releases (`upgrade`).
+viberdb goes to the network only to check for a new version of itself and to download it
+([new versions](#new-versions), `upgrade`).
 
 ## Troubleshooting
 

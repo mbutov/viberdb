@@ -58,9 +58,30 @@ pub fn run(ctx: &Ctx, sink: &mut dyn Sink) -> Result<Status> {
             info.insert("error".into(), Value::from(e.to_string()));
         }
     }
+    info.insert("update".into(), update());
     let failed = info.contains_key("error");
     sink.object(&Info(info))?;
     Ok(if failed { Status::Failed } else { Status::Ok })
+}
+
+/// The check for a new release (spec 017 FR-003, FR-008): on or off, its period, the config, the newest
+/// release the last check saw and whether it is newer than this binary.
+fn update() -> Value {
+    use crate::setup::update::{Mark, enabled};
+    let (cfg, _) = crate::base::config::load();
+    let mark = Mark::load();
+    let checked = mark
+        .checked
+        .and_then(|t| chrono::DateTime::from_timestamp(t, 0))
+        .map(|t| t.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M:%S").to_string());
+    serde_json::json!({
+        "check": enabled(&cfg),
+        "check_days": cfg.check_days,
+        "config": show(&cfg.path),
+        "checked": checked,
+        "latest": mark.latest,
+        "newer": mark.newer().is_some(),
+    })
 }
 
 /// The backup copy, the plain copy or the profile with its accounts.

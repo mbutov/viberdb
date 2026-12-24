@@ -237,6 +237,8 @@ Layers in detail:
     Unix-only code (file modes, the passwd owner) is under `cfg(unix)`; on
     Windows the files of the user are private by their ACL.
   * `interrupt.rs` - Ctrl+C removes a half-written file (`decrypt -o`).
+  * `config.rs` - `config.toml` (spec 017): its path, the part of TOML the
+    settings need; keys it does not know are left alone.
   * `json.rs` - values as text (`plain`, `truthy`), names without bidi
     marks; `hash.rs` - hex, md5 and sha256 of files; `sqlite.rs` - read-only
     connections, column values as JSON and text, one read transaction.
@@ -346,6 +348,11 @@ Layers in detail:
   command puts records and notes) and `Out`, the sink of the CLI: JSON Lines,
   TSV quoted like a CSV writer, text.
 * `setup/` - `install`, `upgrade`, `uninstall`; `net.rs` - HTTPS;
+  `update.rs` - the background check for a new release (spec 017): the mark
+  `<cache>/update.json`, when a check is due, the line for stderr; the CLI
+  starts `viberdb __check-update` detached; `.cargo/config.toml` sets
+  `VIBERDB_NO_UPDATE_CHECK=1` for the processes cargo runs, so tests make no
+  requests;
   `files.rs` (with `build.rs`) - the files the binary carries (`llms.txt`,
   `llms.ru.txt`, `docs/en/*.md`, `docs/ru/*.md`), a text by its path: the
   only way to them, string constants now, an archive may replace them;
