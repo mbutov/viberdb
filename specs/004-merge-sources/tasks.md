@@ -15,13 +15,14 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 2: US1 - an old backup copy and the profile (P1)
 
-- [ ] T002 `cmd/backup.rs`: `--add SOURCE...` (repeatable); the run updates from the profile first,
+- [x] T002 `cmd/backup.rs`: `--add SOURCE...` (repeatable); the run updates from the profile first,
   then merges each source; the summary has a row per source
-- [ ] T003 `backup/sources.rs`: recognize a backup copy (R3); its accounts and their histories
-- [ ] T004 `backup/history/merge.rs`: the mode "source" (R1): no deletion marks for absence (FR-007),
+  Done with `added_messages` in the row of the account instead of a row per source.
+- [x] T003 `backup/sources.rs`: recognize a backup copy (R3); its accounts and their histories
+- [x] T004 `backup/history/merge.rs`: the mode "source" (R1): no deletion marks for absence (FR-007),
   carried messages with origin 0 (FR-023); later profile updates never mark them (002 FR-024)
-- [ ] T005 FR-015: a source with the same fingerprint is skipped; adding it again changes nothing
-- [ ] T006 Tests: old copy + profile after a reinstall (US1 scenarios), a source message the profile
+- [x] T005 FR-015: a source with the same fingerprint is skipped; adding it again changes nothing
+- [x] T006 Tests: old copy + profile after a reinstall (US1 scenarios), a source message the profile
   never had, the same source twice
 
 ## Phase 3: Content rules

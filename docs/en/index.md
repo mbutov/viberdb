@@ -315,6 +315,13 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
 * Without viberdb: `sqlite3 DIR/<phone>/history-<N>.db`; `README.txt` in the copy explains it.
 * Each run copies the whole history file when the profile changed (about the size of the database);
   keep a series of copies by date with snapshots, restic, borg or similar over `DIR`.
+* `--add SOURCE` (repeatable) merges another backup copy into this one in the same run: an old copy
+  made before a reinstall, or the copy of another machine of the same number. What the source has and
+  this copy lacks is added (`added_messages`); nothing is marked deleted because the source lacks it,
+  and a later run from the profile does not mark the added messages deleted either. Each account goes
+  into the history of the same account. The same source again changes nothing. A source with a newer
+  schema than the copy is refused. For now a source is a backup copy; a profile copy and a plain file
+  come later.
 
 ## Working with an agent
 

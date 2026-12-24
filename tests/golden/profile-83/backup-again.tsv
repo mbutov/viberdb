@@ -1,2 +1,2 @@
-account	path	state	messages	new_messages	files	missing_files	deleted	bytes
-375000000001	<TMP>/backup/375000000001/history-1.db	<NOW>	23	0	0	2	0	0
+account	path	state	messages	new_messages	added_messages	files	missing_files	deleted	bytes
+375000000001	<TMP>/backup/375000000001/history-1.db	<NOW>	23	0	0	0	2	0	0

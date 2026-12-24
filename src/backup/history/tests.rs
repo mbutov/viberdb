@@ -402,3 +402,34 @@ fn ids_taken_in_the_profile_become_negative_and_stay() {
     let mut ids = Ids::new([1, 2, 3].into_iter().collect());
     assert_eq!((ids.take(7), ids.take(2), ids.take(3), ids.take(-1)), (7, -1, -2, -3));
 }
+
+/// Spec 004: a source (another machine of the account) has a message this profile never had, and lacks one
+/// this profile has. Added to the history, it brings its message as not seen in the profile and marks
+/// nothing; a later update from the profile does not mark the added message deleted.
+#[test]
+fn an_added_source_brings_its_messages_and_marks_nothing() {
+    both(|split, name| {
+        let profile = first();
+        let mut other = first();
+        // the other machine lacks message 3 and has message 10, unknown here
+        other.messages.retain(|m| m.0 != 3);
+        other.messages.push((10, 6, 0, 10, 2, 110, 1, "from the laptop"));
+        let source = run(split, None, &other);
+        let copy = run(split, None, &profile);
+        let added = add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!((added.messages, added.total), (1, 10), "{name}");
+        let chat = texts(&copy.history, 10);
+        assert!(chat.contains(&("from the laptop".to_string(), String::new())), "{name}: {chat:?}");
+        assert!(chat.contains(&("secret".to_string(), String::new())), "{name}: the absence there is no deletion");
+        let con = Connection::open(&copy.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from ViberdbDeleted").unwrap(), 0, "{name}");
+        assert_eq!(count(&con, "select count(*) from ViberdbOrigin where Profile = 0").unwrap(), 1, "{name}");
+        drop(con);
+        // the next update from the profile: the message of the laptop stays, unmarked
+        let next = run(split, Some(&copy.history), &profile);
+        assert_eq!((next.built.messages, next.built.deleted), (10, 0), "{name}");
+        // the same source again adds nothing
+        let again = add_source(&next.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!((again.messages, again.total), (0, 10), "{name}");
+    });
+}

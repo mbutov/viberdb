@@ -15,7 +15,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
-use self::merge::{load_messages, merge};
+use self::merge::{Mode, load_messages, merge};
 use crate::base::error::Result;
 use crate::base::sqlite;
 use crate::viber::merge as sql;
@@ -181,7 +181,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
-        let merged = merge(&con, phone, now_ms).and_then(|n| {
+        let merged = merge(&con, phone, now_ms, Mode::Previous).and_then(|(n, _)| {
             if let Meeting::ProfileUp = how {
                 keep_indexes(&con)?;
             }
@@ -214,6 +214,67 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         schema: schema_version(&con, "main"),
         viber_version: viber_version(&con, "main"),
     })
+}
+
+/// What adding a source to a history did (spec 004).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Added {
+    /// messages the source brought
+    pub messages: i64,
+    /// messages in the history after it
+    pub total: i64,
+}
+
+/// Merges the history of the same account from `source` (a history of a backup copy, spec 004) into
+/// `history`, a history being built: what the source has and the history lacks is carried over as not seen
+/// in the profile; nothing is marked deleted for its absence from the source (FR-007, FR-023). A source of
+/// an older schema is translated up in a temporary copy; a newer one is refused.
+pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Result<Added> {
+    let con = Connection::open(history)?;
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
+    con.execute_batch(TABLES)?;
+    let mine = schema_version(&con, "main");
+    let theirs = describe(source)?.0;
+    let mut attached = source.to_path_buf();
+    match meeting(theirs, mine)? {
+        Meeting::Same => {}
+        Meeting::ProfileUp => {
+            // the source is older: translated in a copy, the source itself is never written
+            attached = history.with_extension("source.part");
+            std::fs::copy(source, &attached).map_err(|e| format!("{}: {e}", attached.display()))?;
+            let c = Connection::open(&attached)?;
+            c.execute_batch(TABLES)?;
+            crate::viber::migrate::to_83(&c)?;
+            mark_translated(&c, theirs)?;
+        }
+        Meeting::HistoryUp => {
+            return crate::base::error::fail(format!(
+                "{}: the source has a newer schema ({}) than the copy ({}); update the copy from a newer profile first",
+                source.display(),
+                theirs.unwrap_or_default(),
+                mine.unwrap_or_default()
+            ));
+        }
+    }
+    con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
+    con.execute_batch("begin")?;
+    let messages = match merge(&con, phone, now_ms, Mode::Source) {
+        Ok((_, carried)) => {
+            con.execute_batch("commit")?;
+            carried
+        }
+        Err(e) => {
+            let _ = con.execute_batch("rollback");
+            let _ = con.execute_batch("detach database old");
+            return Err(e);
+        }
+    };
+    con.execute_batch("detach database old")?;
+    if attached != source {
+        let _ = std::fs::remove_file(&attached);
+    }
+    let total = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
+    Ok(Added { messages, total })
 }
 
 /// The indexes of the previous history on the tables a translation made anew (a profile older than the
