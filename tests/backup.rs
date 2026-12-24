@@ -789,7 +789,7 @@ const PROFILE_83_ANEW: &str = "
 fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
     let mut v = Viber::with_history(COPY_69_FK);
     let r = &v.backup(&[])[0];
-    assert_eq!(r["messages"].as_i64(), Some(4), "in 27.x a call is not a message");
+    assert_eq!(r["messages"].as_i64(), Some(5), "in 27.x a call is a message too (spec 016 T015)");
     v.replace(PROFILE_83_ANEW);
     let r = &v.backup(&[])[0];
     assert_eq!(

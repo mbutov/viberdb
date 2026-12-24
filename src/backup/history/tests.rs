@@ -1,7 +1,7 @@
 use super::*;
 use crate::base::json::field;
 use crate::history::{Data, Query};
-use crate::viber::codes::{COMMUNITY, DELETED_FOR_EVERYONE, PIN};
+use crate::viber::codes::{CALL, COMMUNITY, DELETED_FOR_EVERYONE, PIN};
 use serde_json::{Map, Value};
 
 const T0: i64 = 1_765_000_000_000;
@@ -41,6 +41,7 @@ fn make(path: &Path, split: bool, h: &Hist) {
                                  ChatID INT, ContactID INT, Token INT);
              create table Messages(EventID INTEGER PRIMARY KEY, Type INT, Body TEXT, Info TEXT, PayloadPath TEXT,
                                    ThumbnailPath TEXT);
+             create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
              create trigger remove_event after delete on Events begin
                  delete from Messages where EventID = old.EventID; end;",
         )
@@ -72,7 +73,15 @@ fn make(path: &Path, split: bool, h: &Hist) {
     for (id, min, dir, chat, contact, token, code, body) in &h.messages {
         let ts = T0 + min * MIN;
         let body = (code != &DELETED_FOR_EVERYONE).then_some(*body);
-        if split {
+        if split && *code == CALL {
+            // 27.x: a call is an event of type 1 with a row of Calls
+            con.execute(
+                "insert into Events values (?1, ?2, ?3, 1, ?4, ?5, ?6)",
+                rusqlite::params![id, ts, dir, chat, contact, token],
+            )
+            .unwrap();
+            con.execute("insert into Calls values (?1, 1, 0, 2)", [id]).unwrap();
+        } else if split {
             con.execute(
                 "insert into Events values (?1, ?2, ?3, 0, ?4, ?5, ?6)",
                 rusqlite::params![id, ts, dir, chat, contact, token],
@@ -233,6 +242,24 @@ fn deleted_messages_stay_with_a_mark() {
             NOW,
             "{name}: the first time it was noticed"
         );
+    });
+}
+
+#[test]
+fn a_call_deleted_in_viber_stays_with_a_mark() {
+    both(|split, name| {
+        let mut with_call = first();
+        with_call.messages.push((11, 6, 0, 10, 2, 111, CALL, ""));
+        let one = run(split, None, &with_call);
+        assert_eq!(one.built.messages, 10, "{name}: the call is counted");
+        let two = run(split, Some(&one.history), &first());
+        assert_eq!((two.built.messages, two.built.deleted), (10, 1), "{name}");
+        let calls: Vec<_> = records(&two.history, 10, false)
+            .into_iter()
+            .filter(|m| field(m, "type") == "call")
+            .map(|m| field(&m, "deleted_for").to_string())
+            .collect();
+        assert_eq!(calls, vec!["me".to_string()], "{name}: the call is kept, marked");
     });
 }
 

@@ -13,6 +13,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `messages`, `search` and `export` show the calls of schema 69 (Viber 27.x and older: `Events.Type`
   1 with a row of `Calls`) as records of type `call`, as on 83 and 85; they were left out (spec 016
   FR-011).
+* A backup copy of schema 69 keeps the calls as messages: they count in `messages` of the summary and
+  `info`, and a call deleted in Viber stays in the copy marked "deleted in Viber"; before, it was lost
+  from the copy at the next `backup` (spec 016 T015).
 * On Windows viberdb tries the SID of the current user as the key of the username scheme: profiles
   made by Windows Viber 21.6-26.0 keep this key after updates to 29.x and opened before only with
   `--user <SID>` (#153, spec 016 FR-010).
