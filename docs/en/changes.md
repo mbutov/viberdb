@@ -5,6 +5,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.8.0 (not released yet)
 
+* Once in 7 days a command checks for a new release in the background and the next commands print one
+  line on stderr while it is newer; `info` shows the check in `update`; the period is
+  `[update] check_days` of the new `config.toml` (0: off), `VIBERDB_NO_UPDATE_CHECK=1` turns it off
+  (spec 017, #151).
 * viberdb reads an open `viber.db` (old Viber, a profile the server never had encrypted) and one Viber
   encrypted in place with page reserve 0; it finds the format by itself and `info` shows `db_format`
   and `page_reserve`. For such databases the decrypted copy finds the changed pages by their hashes

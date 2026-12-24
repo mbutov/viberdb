@@ -3,6 +3,7 @@
 pub mod bundle;
 pub mod files;
 pub mod net;
+pub mod update;
 
 use std::env;
 use std::fs::{self};

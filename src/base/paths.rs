@@ -5,6 +5,14 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::base::platform::home;
 
+/// ~/.cache/viberdb, ~/Library/Caches/viberdb on macOS, %LOCALAPPDATA%\viberdb (or $XDG_CACHE_HOME/viberdb).
+pub fn cache_dir() -> PathBuf {
+    match std::env::var_os("XDG_CACHE_HOME").filter(|v| !v.is_empty()) {
+        Some(x) => PathBuf::from(x).join("viberdb"),
+        None => crate::base::platform::cache_base().join("viberdb"),
+    }
+}
+
 /// Unix permissions of a file or directory; on Windows the files of the user are private by default.
 pub fn chmod(path: &Path, mode: u32) -> std::io::Result<()> {
     #[cfg(unix)]

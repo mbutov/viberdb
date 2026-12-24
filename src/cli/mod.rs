@@ -41,6 +41,9 @@ enum Sub {
     Cmd(Box<Command>),
     /// serve the reading commands as tools of an MCP server on stdin and stdout, for agents
     Mcp(mcp::Params),
+    /// the background check for a new release, started by other commands (spec 017)
+    #[command(name = "__check-update", hide = true)]
+    CheckUpdate,
 }
 
 #[expect(clippy::print_stdout, reason = "the entry of the program prints --version")]
@@ -60,7 +63,14 @@ pub fn main() -> ExitCode {
     }
     let cmd = match a.cmd {
         Some(Sub::Cmd(cmd)) => *cmd,
-        Some(Sub::Mcp(_)) => return serve(a.src),
+        Some(Sub::Mcp(_)) => {
+            let _ = update_check(None);
+            return serve(a.src);
+        }
+        Some(Sub::CheckUpdate) => {
+            let _ = setup::update::check(chrono::Utc::now().timestamp());
+            return ExitCode::SUCCESS;
+        }
         None => {
             let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
             let _ = e.print();
@@ -68,6 +78,12 @@ pub fn main() -> ExitCode {
         }
     };
     let mut out = Out::new(a.format, Box::new(io::stdout()), Box::new(io::stderr()), platform::stdout_closed);
+    // the commands that install, upgrade or print the docs neither check nor suggest (spec 017)
+    if !matches!(cmd.name(), "docs" | "install" | "upgrade" | "uninstall") {
+        for line in update_check(Some(cmd.name())) {
+            out.note(&line);
+        }
+    }
     let checked = cmd.check(a.src.plain.is_some(), a.src.backup.is_some());
     let ctx = Ctx { source: a.src.spec() };
     let r = checked.and_then(|()| cmd.run(&ctx, &mut out)).and_then(|status| {
@@ -83,6 +99,38 @@ pub fn main() -> ExitCode {
             out.note(&format!("viberdb: {e}"));
             ExitCode::from(1)
         }
+    }
+}
+
+/// The lines for stderr about the check for a new release (a config viberdb cannot read, a newer
+/// release), and the check started in the background when it is due. `command` is None for the MCP
+/// server, which prints nothing.
+fn update_check(command: Option<&str>) -> Vec<String> {
+    use setup::update::{Mark, due, notice};
+    let (cfg, warning) = crate::base::config::load();
+    let mark = Mark::load();
+    if due(&cfg, &mark, chrono::Utc::now().timestamp()) {
+        start_check();
+    }
+    if command.is_none() {
+        return Vec::new();
+    }
+    warning.into_iter().chain(notice(&cfg, &mark)).collect()
+}
+
+/// `viberdb __check-update` as a detached process: no console, no output, not in the process group of the
+/// terminal (Ctrl+C on the command does not stop it). Nobody waits for it but a thread of this process.
+fn start_check() {
+    use std::process::{Command, Stdio};
+    let Ok(exe) = std::env::current_exe() else { return };
+    let mut c = Command::new(exe);
+    c.arg("__check-update").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut c, 0);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
+    if let Ok(mut child) = c.spawn() {
+        std::thread::spawn(move || child.wait());
     }
 }
 

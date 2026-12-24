@@ -67,6 +67,19 @@ pub fn default_profile() -> PathBuf {
     return home().join(os::PROFILE);
 }
 
+/// Where the settings of the user go: $XDG_CONFIG_HOME or ~/.config, ~/Library/Application Support,
+/// %APPDATA%.
+pub fn config_base() -> PathBuf {
+    #[cfg(windows)]
+    return env_dir("APPDATA", "AppData/Roaming");
+    #[cfg(target_os = "macos")]
+    return home().join("Library/Application Support");
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map_or_else(|| home().join(".config"), PathBuf::from);
+}
+
 /// Where the cache directory goes: ~/.cache, ~/Library/Caches, %LOCALAPPDATA%.
 pub fn cache_base() -> PathBuf {
     #[cfg(windows)]
