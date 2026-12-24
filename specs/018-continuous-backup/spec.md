@@ -10,11 +10,11 @@
 
 ## Clarifications
 
-### Open questions for the owner
+### Session 2026-12-24 (the owner)
 
-- Q1: The resident process. The constitution says "a new dependency, process or cache appears only if a requirement cannot be met without it". A message that lives in Viber shorter than the period of cron does not get into the copy (the deletion journal of the cache keeps no text, research of this spec), so the requirement "every message that lived a minute is in the copy" needs a process that follows Viber. Is this reason enough, or is a line in the constitution needed?
-- Q2: The name of the command that registers the service: `viberdb install --service backup DIR`, `viberdb backup DIR --install`, or a separate `viberdb service install`.
-- Q3: Does the service start at logon (only while the user is logged in, as Viber itself) or at boot (Linux `loginctl enable-linger`)? The proposal: at logon; Viber Desktop runs only in a session anyway.
+- Q: Is the requirement (a message that lived a minute is in the copy, the deletion journal keeps no text) reason enough for a resident process under the constitution ("a new dependency, process or cache appears only if a requirement cannot be met without it")? -> A: Yes, the reason in this spec is enough; the constitution stays as it is.
+- Q: The command that registers the service? -> A: `viberdb install --service backup DIR`; `uninstall` removes the service too. The continuous mode works without a service as well: `viberdb backup DIR --follow` from the command line (FR-001, FR-009).
+- Q: Start at logon or at boot? -> A: At logon (FR-005).
 
 ## Research
 
@@ -49,8 +49,8 @@ The owner runs one command; the continuous backup starts with every session, wit
 
 **Acceptance Scenarios**:
 
-1. **Given** no service, **When** the owner registers it with DIR, **Then** viberdb writes the service definition for the platform, starts it, and prints what it wrote and how to stop it.
-2. **Given** a registered service, **When** the owner runs `viberdb uninstall` or the command to remove the service, **Then** the service is stopped and its definition removed.
+1. **Given** no service, **When** the owner runs `viberdb install --service backup DIR`, **Then** viberdb writes the service definition for the platform, starts it, and prints what it wrote and how to stop it.
+2. **Given** a registered service, **When** the owner runs `viberdb uninstall`, **Then** the service is stopped and its definition removed.
 3. **Given** a registered service, **When** `viberdb info` runs, **Then** it shows the service, its directory and whether it runs.
 
 ### Edge Cases
@@ -70,9 +70,10 @@ The owner runs one command; the continuous backup starts with every session, wit
 - **FR-002**: The copy MUST be updated at most once per a minimum interval (default 60 s) and at least within that interval after the live files changed; a message that stayed in Viber at least that long MUST be in the copy.
 - **FR-003**: When stopped by a signal or the end of the session, the process MUST finish the update in progress or leave the copy as it was before it; it MUST NOT leave a half-written history (spec 002 FR-009).
 - **FR-004**: Only one writer per copy: the process MUST hold the lock of the copy while it updates it, and `backup DIR` from elsewhere MUST wait for it or report it busy.
-- **FR-005**: viberdb MUST register the continuous backup as a user service without admin rights: a systemd user unit (Linux), a LaunchAgent (macOS), a task at logon (Windows); and remove it on request and in `uninstall`.
+- **FR-005**: `viberdb install --service backup DIR` MUST register the continuous backup as a user service without admin rights that starts at logon: a systemd user unit (Linux, no linger), a LaunchAgent (macOS), a task at logon (Windows); `uninstall` MUST stop and remove it.
 - **FR-006**: The directory, the minimum interval and whether the service runs MUST be settings in `config.toml` (spec 017), table `[backup]`; the service runs `viberdb backup --follow` with them.
 - **FR-007**: The process MUST write its messages (updates, errors) where the platform keeps the logs of user services (the journal, `~/Library/Logs`, a file next to the cache on Windows) and nothing else; it MUST NOT print message texts.
+- **FR-009**: `backup DIR --follow` MUST work the same without a service: run from a terminal it follows Viber until Ctrl+C, with its messages on stderr; the service only starts this command.
 - **FR-008**: The documentation (en, ru), `llms.txt`, `llms.ru.txt` MUST describe `--follow`, the service, its settings, how to stop and remove it.
 
 ### Key Entities
