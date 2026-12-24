@@ -242,6 +242,88 @@ fn plain_copy_of_each_schema() {
     }
 }
 
+/// The schemas of Viber 13.9-26.8 (spec 016 FR-004, FR-008): every reading command prints what it prints on
+/// schema 69 - the history tables are the same, the columns that differ are not read; `info` names the schema.
+#[test]
+fn old_schemas_read_like_69() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    let plain = db.to_str().unwrap().to_string();
+    let cases: Vec<Case<'_>> =
+        [listing_cases(), search_cases(), error_cases()].concat().into_iter().filter(|c| c.0 != "info").collect();
+    let outputs = |schema: Schema| -> Vec<String> {
+        let _ = fs::remove_file(&db);
+        history::write(&db, schema);
+        let mut out = Vec::new();
+        for (name, formats, args) in &cases {
+            for f in *formats {
+                let all = [&["--plain", plain.as_str(), "--format", f][..], args.as_slice()].concat();
+                out.push(format!("{name}.{f}\n{}", output(&mut viberdb(d.path(), &all))));
+            }
+        }
+        out
+    };
+    let of_69 = outputs(Schema::S69);
+    for schema in Schema::OLD {
+        let got = outputs(schema);
+        for (a, b) in got.iter().zip(&of_69) {
+            assert_eq!(a, b, "schema {}", schema.name());
+        }
+        let mut g = Golden::new(&format!("old-{}", schema.name()), d.path());
+        run_cases(&mut g, d.path(), &["--plain", &plain], &[("info", ALL, vec!["info"])]);
+        g.finish();
+    }
+}
+
+/// A profile of each old schema in each format it occurs in (plain; SEE with a reserve of 12 and 0 from Viber
+/// 21.6, schema 40): it reads like a profile of 69, `info` names the schema and the format, and its backup
+/// copy reads like the profile (spec 016 FR-005, FR-008).
+#[cfg(target_os = "linux")]
+#[test]
+fn profiles_of_old_schemas_in_their_formats() {
+    let json = |d: &Path, global: &[&str], args: &[&str]| -> Vec<u8> {
+        let r = viberdb(d, &[global, &["--format", "json"], args].concat()).output().unwrap();
+        assert!(r.status.success(), "{args:?}: {}", String::from_utf8_lossy(&r.stderr));
+        r.stdout
+    };
+    for format in [Format::Plain, Format::See, Format::See0] {
+        let d69 = tempfile::tempdir().unwrap();
+        let p69 = profile_as(d69.path(), Schema::S69, format).to_str().unwrap().to_string();
+        let reads = |d: &Path, p: &str| -> Vec<Vec<u8>> {
+            [&["chats", "--all"][..], &["messages", "Alice", "--reactions"], &["search", "e"], &["contacts"]]
+                .iter()
+                .map(|args| json(d, &["--profile", p], args))
+                .collect()
+        };
+        let of_69 = reads(d69.path(), &p69);
+        for schema in Schema::OLD.into_iter().filter(|s| format == Format::Plain || s.can_be_encrypted()) {
+            let d = tempfile::tempdir().unwrap();
+            let p = profile_as(d.path(), schema, format).to_str().unwrap().to_string();
+            let name = schema.name();
+            assert_eq!(reads(d.path(), &p), of_69, "schema {name}");
+            let info: serde_json::Value =
+                serde_json::from_slice(&json(d.path(), &["--profile", &p], &["info"])).unwrap();
+            let (db_format, reserve) = match format {
+                Format::Plain => ("plain", 0),
+                Format::See => ("see", 12),
+                Format::See0 => ("see", 0),
+            };
+            let shown = name.parse::<i64>().map_or_else(|_| serde_json::json!(name), |n| serde_json::json!(n));
+            assert_eq!((&info["schema_version"], info["schema_described"].as_bool()), (&shown, Some(true)), "{info}");
+            assert_eq!((info["db_format"].as_str(), info["page_reserve"].as_i64()), (Some(db_format), Some(reserve)));
+            let copy = d.path().join("copy");
+            fs::create_dir_all(&copy).unwrap();
+            let copy = copy.to_str().unwrap();
+            json(d.path(), &["--profile", &p], &["backup", copy]);
+            let on_copy: Vec<Vec<u8>> = [&["chats", "--all"][..], &["messages", "Alice", "--reactions"]]
+                .iter()
+                .map(|args| json(d.path(), &["--backup", copy], args))
+                .collect();
+            assert_eq!(on_copy, of_69[..2], "the backup copy of schema {name}");
+        }
+    }
+}
+
 /// The listing commands on a plain copy.
 fn listing_cases() -> Vec<Case<'static>> {
     vec![

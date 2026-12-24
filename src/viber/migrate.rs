@@ -173,9 +173,24 @@ UPDATE sqlite_sequence SET seq = max(seq, coalesce((SELECT seq FROM sqlite_seque
  WHERE name = 'vdb_events83';
 DROP TABLE Events;
 ALTER TABLE vdb_events83 RENAME TO Events;
-WITH RECURSIVE step(n) AS (SELECT 70 UNION ALL SELECT n + 1 FROM step WHERE n < 83)
-INSERT INTO Versions (VersionNumber, TimeStamp) SELECT n || '.0.0.0', CAST(strftime('%s', 'now') AS INTEGER) FROM step;
 "#;
+
+/// A row of Versions for each step after the schema of the database up to 83, as Viber writes them.
+fn steps_after(from: i64) -> String {
+    format!(
+        "WITH RECURSIVE step(n) AS (SELECT {from} UNION ALL SELECT n + 1 FROM step WHERE n < 83)
+         INSERT INTO Versions (VersionNumber, TimeStamp)
+         SELECT n || '.0.0.0', CAST(strftime('%s', 'now') AS INTEGER) FROM step;"
+    )
+}
+
+/// Viber 13.9 keeps Versions in five columns (an id, the number, the time, a status, a title), from step 18
+/// in two: the number and the time are kept, the rest goes, as in Viber's step 18.
+const VERSIONS_IN_TWO_COLUMNS: &str = "
+CREATE TABLE vdb_versions (VersionNumber VARCHAR(20), TimeStamp LONGINT DEFAULT 0);
+INSERT INTO vdb_versions (VersionNumber, TimeStamp) SELECT VersionNumber, TimeStamp FROM Versions ORDER BY rowid;
+DROP TABLE Versions;
+ALTER TABLE vdb_versions RENAME TO Versions;";
 
 fn columns(con: &Connection, table: &str) -> Result<Vec<String>> {
     let mut st = con.prepare(&format!("pragma main.table_info(\"{table}\")"))?;
@@ -194,6 +209,9 @@ fn complete(con: &Connection) -> Result<()> {
          CREATE TABLE IF NOT EXISTS UploadFile (EventID INTEGER);
          CREATE TABLE IF NOT EXISTS Versions (VersionNumber TEXT, TimeStamp INTEGER);",
     )?;
+    if columns(con, "Versions")?.iter().any(|c| c == "Status") {
+        con.execute_batch(VERSIONS_IN_TWO_COLUMNS)?;
+    }
     let have = columns(con, "Events")?;
     for (c, ty) in EVENT_COLUMNS {
         if !have.iter().any(|h| h == c) {
@@ -209,7 +227,9 @@ fn complete(con: &Connection) -> Result<()> {
     Ok(())
 }
 
-/// Translates the main database of `con` from schema 69 into schema 83 in one transaction. Views and
+/// Translates the main database of `con` from schema 69, or an older one of the same tables (13.9.0.2 up to
+/// 69, spec 016 FR-005), into schema 83 in one transaction. Viber's own steps before 69 also fix data and
+/// delete rows; the translation leaves the data as it is, so a backup keeps what those steps would drop. Views and
 /// triggers go first: they name the tables that are replaced. Foreign keys are off, as Viber has them:
 /// the bundled SQLite turns them on, and with them dropping Events would fail on the transfers that
 /// refer to it (or delete the metadata that cascades).
@@ -224,8 +244,10 @@ pub fn to_83(con: &Connection) -> Result<()> {
         for (kind, name) in &objects {
             con.execute_batch(&format!("DROP {kind} main.\"{}\"", name.replace('"', "\"\"")))?;
         }
+        let from = super::schema::version(con, "main").map_or(70, |v| (v + 1).max(18));
         complete(con)?;
         con.execute_batch(TRANSLATE)?;
+        con.execute_batch(&steps_after(from))?;
         Ok(())
     })();
     match done {
@@ -358,6 +380,57 @@ pub mod tests {
             got,
             ["text", "sticker", "voice", "text", "formatted", "call", "call", "reaction", "reaction", "photo"]
         );
+    }
+
+    /// SCHEMA_69 as Viber 13.9 keeps it (spec 016): Versions in five columns with the string schema, Messages
+    /// without the columns of step 51, Contact with the columns steps 24 and 63 drop.
+    fn schema_13_9() -> String {
+        SCHEMA_69
+            .replace(
+                "CREATE TABLE Versions(VersionNumber TEXT, TimeStamp INTEGER);",
+                "CREATE TABLE Versions(VersionID INTEGER PRIMARY KEY AUTOINCREMENT, VersionNumber VARCHAR(20),
+                     TimeStamp LONGINT NOT NULL, Status SMALLINT NOT NULL, Title VARCHAR(200));",
+            )
+            .replace(
+                "INSERT INTO Versions VALUES ('69.0.0.0', 1);",
+                "INSERT INTO Versions VALUES (1, '13.9.0.2', 1, 3, 'v');",
+            )
+            .replace(", SelfReaction TEXT, PrevSelfReaction TEXT)", ")")
+            .replace(", SelfReaction)", ", PrevReaction)")
+            .replace("MID TEXT);", "MID TEXT, ViberContact SMALLINT, EncryptedNumber TEXT, VID TEXT);")
+            .replace("'+375000000001', 'mid-me')", "'+375000000001', 'mid-me', 1, null, null)")
+            .replace("'+375000000002', 'mid-a')", "'+375000000002', 'mid-a', 1, 'enc', 'vid')")
+    }
+
+    #[test]
+    fn an_older_schema_becomes_83_like_69() {
+        let d = tempfile::tempdir().unwrap();
+        let messages = |sql: &str| -> (Vec<String>, Vec<String>) {
+            let db = d.path().join(format!("{}.db", sql.len()));
+            let con = Connection::open(&db).unwrap();
+            con.execute_batch(sql).unwrap();
+            to_83(&con).unwrap();
+            let versions: Vec<String> = {
+                let mut st = con.prepare("select VersionNumber from Versions order by rowid").unwrap();
+                st.query_map([], |r| r.get(0)).unwrap().map(|x| x.unwrap()).collect()
+            };
+            drop(con);
+            let mut got = Vec::new();
+            Data::open(&db, Some("375000000001"))
+                .unwrap()
+                .messages(&Query { reactions: true, ..Default::default() }, |m| {
+                    got.push(format!("{}:{}:{}", m.kind, m.text, m.time));
+                    Ok(())
+                })
+                .unwrap();
+            (got, versions)
+        };
+        let (of_69, v69) = messages(SCHEMA_69);
+        let (of_13_9, v13) = messages(&schema_13_9());
+        assert_eq!(of_13_9, of_69, "the same messages");
+        assert_eq!((v69.first().map(String::as_str), v69.len()), (Some("69.0.0.0"), 1 + 14));
+        let steps: Vec<String> = (18..=83).map(|n| format!("{n}.0.0.0")).collect();
+        assert_eq!(v13, [vec!["13.9.0.2".to_string()], steps].concat(), "the string schema, then every step");
     }
 
     #[test]

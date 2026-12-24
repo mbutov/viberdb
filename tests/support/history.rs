@@ -1,6 +1,7 @@
 //! Synthetic Viber histories for the tests: the same contacts, chats, messages, edits and reactions in the
 //! tables of each schema docs/en/schema.md describes - 69 (Viber 27.x: Events + Messages, reactions as
-//! Events.Type 3) and 83, 85 (Viber 29.x: message fields in Events, reactions in Reactions).
+//! Events.Type 3), the older schemas of Viber 13.9-26.8 with the same tables of the history (spec 016), and
+//! 83, 85 (Viber 29.x: message fields in Events, reactions in Reactions).
 //!
 //! A new schema starts here (constitution VI): its tables, then the golden outputs of tests/golden.rs.
 #![allow(dead_code, reason = "each test crate uses a part")]
@@ -10,6 +11,14 @@ use std::fmt::Write as _;
 /// A schema of the account database (the last row of `Versions`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Schema {
+    S13_9,
+    S18,
+    S40,
+    S48,
+    S51,
+    S59,
+    S60,
+    S67,
     S69,
     S83,
     S85,
@@ -17,27 +26,72 @@ pub enum Schema {
 
 impl Schema {
     pub const ALL: [Schema; 3] = [Schema::S69, Schema::S83, Schema::S85];
+    /// The schemas older than 69 that Windows Viber 13.9-26.8 leave (docs/en/versions.md).
+    pub const OLD: [Schema; 8] =
+        [Schema::S13_9, Schema::S18, Schema::S40, Schema::S48, Schema::S51, Schema::S59, Schema::S60, Schema::S67];
 
+    /// The place of the schema among the steps (`13.9.0.2` -> 13, as viberdb ranks it).
     pub fn number(self) -> i64 {
         match self {
+            Schema::S13_9 => 13,
+            Schema::S18 => 18,
+            Schema::S40 => 40,
+            Schema::S48 => 48,
+            Schema::S51 => 51,
+            Schema::S59 => 59,
+            Schema::S60 => 60,
+            Schema::S67 => 67,
             Schema::S69 => 69,
             Schema::S83 => 83,
             Schema::S85 => 85,
         }
     }
 
+    /// The schema as `Versions` has it and `info` shows it.
+    pub fn name(self) -> String {
+        if self == Schema::S13_9 { "13.9.0.2".into() } else { self.number().to_string() }
+    }
+
     /// The Viber that wrote the database last (`Settings.ViberVersion`).
     pub fn viber_version(self) -> &'static str {
         match self {
+            Schema::S13_9 => "13.9.1.10",
+            Schema::S18 => "18.8.0.4",
+            Schema::S40 => "21.6.0.2",
+            Schema::S48 => "23.9.0.4",
+            Schema::S51 => "24.5.0.0",
+            Schema::S59 => "25.9.0.0",
+            Schema::S60 => "26.0.0.0",
+            Schema::S67 => "26.8.4.0",
             Schema::S69 => "27.3.0.2",
             Schema::S83 => "29.7.0.15",
             Schema::S85 => "29.9.2.0",
         }
     }
 
-    /// Viber 27.x: Events + Messages, reactions are events.
+    /// Viber 27.x and older: Events + Messages, reactions are events.
     pub fn is_27(self) -> bool {
-        self == Schema::S69
+        !matches!(self, Schema::S83 | Schema::S85)
+    }
+
+    /// Whether an encrypted database of this schema exists: a new profile is encrypted from Viber 21.6
+    /// (schema 40); Viber 13.9 and 18.8 have no encryption.
+    pub fn can_be_encrypted(self) -> bool {
+        self.number() >= 40
+    }
+
+    /// The rows of `Versions`: an old profile went through the versions of the VM study one after another
+    /// (26.8.4 writes a row per step); 69 and newer as Viber 27.3 and 29.x on a new profile.
+    fn versions(self) -> Vec<String> {
+        let chain = [18, 40, 48, 51, 59, 60, 61, 62, 63, 64, 65, 66, 67];
+        match self {
+            Schema::S69 => vec!["69.0.0.0".into()],
+            Schema::S83 => vec!["69.0.0.0".into(), "83.0.0.0".into()],
+            Schema::S85 => vec!["69.0.0.0".into(), "83.0.0.0".into(), "85.0.0.0".into()],
+            old => std::iter::once("13.9.0.2".to_string())
+                .chain(chain.iter().filter(|&&n| n <= old.number()).map(|n| format!("{n}.0.0.0")))
+                .collect(),
+        }
     }
 }
 
@@ -180,11 +234,18 @@ fn info(s: &str) -> String {
 
 /// The SQL that creates the history in the tables of `schema`.
 pub fn sql(schema: Schema) -> String {
+    // Viber 13.9 keeps Versions in five columns, step 18 leaves two
+    let versions = if schema == Schema::S13_9 {
+        "create table Versions(VersionID INTEGER PRIMARY KEY AUTOINCREMENT, VersionNumber VARCHAR(20),
+                               TimeStamp LONGINT NOT NULL, Status SMALLINT NOT NULL, Title VARCHAR(200));"
+    } else {
+        "create table Versions(VersionNumber TEXT, TimeStamp INT);"
+    };
     let mut s = format!(
         "create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
          create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Flags INTEGER);
          create table ChatRelation(ChatID INTEGER, ContactID INTEGER);
-         create table Versions(VersionNumber TEXT, TimeStamp INT);
+         {versions}
          create table Settings(Title TEXT, Value TEXT);
          insert into Contact(ContactID, Name, ClientName, Number) values {CONTACTS};
          update Contact set MID = 'mid-' || ContactID;
@@ -193,13 +254,24 @@ pub fn sql(schema: Schema) -> String {
          insert into Settings values ('ViberVersion', '{}');\n",
         schema.viber_version()
     );
-    let versions: &[i64] = match schema {
-        Schema::S69 => &[69],
-        Schema::S83 => &[69, 83],
-        Schema::S85 => &[69, 83, 85],
-    };
-    for (i, v) in versions.iter().enumerate() {
-        let _ = writeln!(s, "insert into Versions values ('{v}.0.0.0', {i});");
+    for (i, v) in schema.versions().iter().enumerate() {
+        if schema == Schema::S13_9 {
+            let _ = writeln!(
+                s,
+                "insert into Versions(VersionNumber, TimeStamp, Status, Title) values ('{v}', {i}, 3, 'Default version');"
+            );
+        } else {
+            let _ = writeln!(s, "insert into Versions values ('{v}', {i});");
+        }
+    }
+    // the columns of Contact the steps 24 (ViberContact) and 63 (EncryptedNumber, VID) drop
+    if schema.number() < 24 {
+        s.push_str("alter table Contact add column ViberContact SMALLINT NOT NULL DEFAULT 0;\n");
+        s.push_str("update Contact set ViberContact = 1 where Name <> '';\n");
+    }
+    if schema.number() < 63 {
+        s.push_str("alter table Contact add column EncryptedNumber TEXT;\nalter table Contact add column VID TEXT;\n");
+        s.push_str("update Contact set EncryptedNumber = 'enc-' || ContactID, VID = 'vid-' || ContactID where ContactID > 1;\n");
     }
     if schema.is_27() {
         tables_27(&mut s);

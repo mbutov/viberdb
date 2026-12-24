@@ -13,6 +13,8 @@ on:
   # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
   pull_request:
     paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs', 'npm/**', 'mcpb/**']
+  # the binaries of any branch on demand (live checks in a VM): `gh workflow run release.yml --ref BRANCH`
+  workflow_dispatch:
 
 permissions:
   contents: read
