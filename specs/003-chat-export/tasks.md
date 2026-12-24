@@ -84,9 +84,9 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 5: User Story 3 and 4 - Period, several chats (P3)
 
-- [ ] T017 [P] [US3] `--since`, `--until`, `--deleted`: only the messages and files of the period;
+- [x] T017 [P] [US3] `--since`, `--until`, `--deleted`: only the messages and files of the period;
   a reply to a message outside the period shows the quote without a link; an empty period warns
-- [ ] T018 [P] [US4] Several chats in one run; adding a chat to an export keeps the others; the table
+- [x] T018 [P] [US4] Several chats in one run; adding a chat to an export keeps the others; the table
   of contents lists all chats of the export; an export of another account is refused
 
 ## Phase 6: Sources and documentation

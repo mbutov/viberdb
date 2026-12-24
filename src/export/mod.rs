@@ -75,9 +75,9 @@ pub fn run(src: &Source<'_>, chats: &[Chat], o: &Options<'_>, note: &mut dyn FnM
     let mut sum = Summary { path: dir.clone(), chats: chats.len(), ..Default::default() };
     let period = source_period(src, chats)?;
     for chat in chats {
-        let listed = export_chat(src, (chat, &period), o, &dir, &mut sum)?;
+        let (listed, found) = export_chat(src, (chat, &period), o, &dir, &mut sum)?;
         note(&format!("{}: {} messages", chat.name, listed.messages));
-        if listed.messages == 0 {
+        if found == 0 {
             note(&format!("viberdb: no messages of {} in the period", chat.name));
         }
         match marker.chats.iter_mut().find(|c| c.id == listed.id) {
@@ -133,14 +133,15 @@ fn source_period(src: &Source<'_>, chats: &[Chat]) -> Result<Period> {
     Ok(period)
 }
 
-/// One chat: copies, `messages.jsonl`, pages, `export.json`. Returns its entry of the table of contents.
+/// One chat: copies, `messages.jsonl`, pages, `export.json`. Returns its entry of the table of contents and the
+/// number of messages the source has for this run.
 fn export_chat(
     src: &Source<'_>,
     (chat, period): (&Chat, &Period),
     o: &Options<'_>,
     dir: &Path,
     sum: &mut Summary,
-) -> Result<Listed> {
+) -> Result<(Listed, usize)> {
     let rel = chat.id.to_string();
     let chat_dir = dir.join(&rel);
     let mut counts = Counts::default();
@@ -148,6 +149,7 @@ fn export_chat(
     for m in read_messages(src, chat, o)? {
         items.push(item(src, m, &chat_dir, &rel, &mut counts)?);
     }
+    let found = items.iter().filter(|it| it.m.kind != "reaction").count();
     let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now };
     let items = merge::combine(merge::previous(&chat_dir.join("messages.jsonl"))?, items, &rule);
     let mut lines = String::new();
@@ -171,15 +173,18 @@ fn export_chat(
         "messages": shown.len(), "files": {"copied_now": counts.files, "already": counts.already, "missing": counts.missing}});
     dir::write(&chat_dir.join("export.json"), (serde_json::to_string_pretty(&info)? + "\n").as_bytes())?;
     add(sum, &counts, shown.len(), (&first, &last));
-    Ok(Listed {
-        id: chat.id,
-        name: chat.name.clone(),
-        kind: chat.kind.into(),
-        messages: shown.len(),
-        first,
-        last,
-        avatar: String::new(),
-    })
+    Ok((
+        Listed {
+            id: chat.id,
+            name: chat.name.clone(),
+            kind: chat.kind.into(),
+            messages: shown.len(),
+            first,
+            last,
+            avatar: String::new(),
+        },
+        found,
+    ))
 }
 
 fn add(sum: &mut Summary, c: &Counts, messages: usize, (first, last): (&str, &str)) {
