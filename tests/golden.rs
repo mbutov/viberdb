@@ -378,6 +378,7 @@ fn profile(dir: &Path, schema: Schema) -> PathBuf {
 
 /// The format of viber.db (spec 016): SEE with a reserve of 12, SEE with reserve 0 (converted in place
 /// from an open database), open.
+#[cfg(target_os = "linux")]
 #[derive(Clone, Copy, PartialEq)]
 enum Format {
     See,
@@ -385,6 +386,7 @@ enum Format {
     Plain,
 }
 
+#[cfg(target_os = "linux")]
 fn profile_as(dir: &Path, schema: Schema, format: Format) -> PathBuf {
     let profile = dir.join("ViberPC");
     let account = profile.join(PHONE);
@@ -413,6 +415,7 @@ fn profile_as(dir: &Path, schema: Schema, format: Format) -> PathBuf {
 }
 
 /// An open schema 69 database and one encrypted with reserve 0 read as the usual one (spec 016 T009).
+#[cfg(target_os = "linux")]
 #[test]
 fn profiles_of_schema_69_in_old_formats() {
     for (format, name) in [(Format::Plain, "plain"), (Format::See0, "see0")] {
