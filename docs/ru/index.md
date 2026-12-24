@@ -332,7 +332,7 @@ viberdb backup --check /backup/viber             # цела ли копия? --r
 ## Работа с агентом
 
 viberdb сделан и для агентов: вывод - JSON Lines, ошибки - в stderr, а
-[`llms.txt`](https://mbutov.github.io/viberdb/llms.txt) описывает его кратко.
+[`llms.txt`](https://mbutov.github.io/viberdb/ru/llms.txt) описывает его кратко.
 
 !!! example "Напишите агенту"
     "Найди в Viber, что сантехник писал про цену на прошлой неделе."
