@@ -1,0 +1,51 @@
+# Tasks: One history from several sources
+
+**Input**: [spec.md](./spec.md), [plan.md](./plan.md), [research.md](./research.md)
+
+**Tests**: required (constitution VI): every merge rule of the spec has a synthetic case in
+`tests/backup.rs` or `src/backup/history/tests.rs`; golden summaries; no real history.
+
+Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `llms.ru.txt`,
+`AGENTS.md`, `changes.md`); before it `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+`VIBERDB_NO_SMOKE=1 cargo test`.
+
+## Phase 1: Plan
+
+- [x] T001 plan.md, research.md, tasks.md
+
+## Phase 2: US1 - an old backup copy and the profile (P1)
+
+- [ ] T002 `cmd/backup.rs`: `--add SOURCE...` (repeatable); the run updates from the profile first,
+  then merges each source; the summary has a row per source
+- [ ] T003 `backup/sources.rs`: recognize a backup copy (R3); its accounts and their histories
+- [ ] T004 `backup/history/merge.rs`: the mode "source" (R1): no deletion marks for absence (FR-007),
+  carried messages with origin 0 (FR-023); later profile updates never mark them (002 FR-024)
+- [ ] T005 FR-015: a source with the same fingerprint is skipped; adding it again changes nothing
+- [ ] T006 Tests: old copy + profile after a reinstall (US1 scenarios), a source message the profile
+  never had, the same source twice
+
+## Phase 3: Content rules
+
+- [ ] T007 `backup/history/edits.rs`: which version wins (R2) with unit tests for FR-008, FR-009
+- [ ] T008 Content for deleted-for-everyone and marked messages from a source (FR-009); the mark stays
+- [ ] T009 Times (FR-010): the first time stays, a difference over a minute warns with the token
+- [ ] T010 Reactions (FR-026)
+
+## Phase 4: Kinds of sources
+
+- [ ] T011 A profile copy as a source: its cache synced with its `machine-id` / the global options
+  (FR-018)
+- [ ] T012 A plain SQLite file as a source (one account)
+- [ ] T013 Schemas that differ (R4); accounts that differ (FR-004); no profile on the machine (FR-024)
+
+## Phase 5: Files and avatars
+
+- [ ] T014 Files of source messages by the `attachments` rules, stored once by md5 (FR-011)
+- [ ] T015 Avatars from sources (FR-025); the membership log of a source backup
+
+## Phase 6: Documentation and live checks
+
+- [ ] T016 Docs (en, ru): `backup --add`, what a source may be, the rules in short; `llms.txt`,
+  `llms.ru.txt`, `AGENTS.md`, `changes.md`
+- [ ] T017 Live (owner): a backup of the work computer + `--add` a copy of the laptop profile (one
+  number): common messages once, messages of one machine added, no deletion marks from the laptop
