@@ -15,12 +15,14 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 2: The SID key (FR-010, US1)
 
-- [ ] T002 `base/platform.rs`: the string SID of the current user on Windows (R1), None elsewhere;
+- [x] T002 `base/platform.rs`: the string SID of the current user on Windows (R1), None elsewhere;
   `windows-sys` features
-- [ ] T003 `store/keys.rs`: the username candidates on Windows - the SID of the current user, then the
+- [x] T003 `store/keys.rs`: the username candidates on Windows - the SID of the current user, then the
   name; `--user` takes a SID or a name; unit test with a known SID and its hexkey
-- [ ] T004 Docs (keys, versions, the home page sentence of #157): the SID is taken by itself; live
+- [x] T004 Docs (keys, versions, the home page sentence of #157): the SID is taken by itself; live
   check in the VM on the kept 21.6 profile updated to 29.9.2 without `--user`
+  Done in #164; checked 2026-12-24: the build opens the profile without options, 0.7.0 does not.
+  `--user` took a SID already (any string); no change was needed there.
 
 ## Phase 3: Calls of schema 69 (FR-011)
 
