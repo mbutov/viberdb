@@ -90,6 +90,15 @@ fn period_of(mine: &[Msg], new: &Side) -> Period {
     p
 }
 
+/// What the attached `old` history is: the previous history of the copy, or a source added with
+/// `backup --add` (spec 004): a source never marks anything deleted, and what it brings was not seen in
+/// the profile (FR-007, FR-023).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mode {
+    Previous,
+    Source,
+}
+
 /// What decides the fate of the messages of the previous history.
 struct Judge {
     /// the messages of the profile by their key: (EventID, code)
@@ -100,10 +109,11 @@ struct Judge {
     /// messages of the previous history no profile had (translated from another one)
     unseen: HashSet<i64>,
     now_ms: i64,
+    mode: Mode,
 }
 
 impl Judge {
-    fn new(con: &Connection, mine: &[Msg], new: &Side, now_ms: i64) -> Result<Judge> {
+    fn new(con: &Connection, mine: &[Msg], new: &Side, (now_ms, mode): (i64, Mode)) -> Result<Judge> {
         let marks: HashMap<i64, Mark> = if has_table(con, "old", "ViberdbDeleted")? {
             let mut st = con.prepare("select EventID, Noticed, DeletedFor from old.ViberdbDeleted")?;
             st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?
@@ -121,6 +131,7 @@ impl Judge {
             marks,
             unseen,
             now_ms,
+            mode,
         })
     }
 
@@ -139,6 +150,8 @@ impl Judge {
         let mark = match fate {
             Fate::Kept => None,
             _ if mark.is_some() => mark,
+            // the absence from an added source means nothing (004 FR-007)
+            _ if self.mode == Mode::Source => None,
             _ => {
                 let seen = !self.unseen.contains(&m.id);
                 (self.period.contains(chat, m.ts) && seen && m.code != Some(DELETED_FOR_EVERYONE))
@@ -217,9 +230,10 @@ fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i
     Ok(picked)
 }
 
-/// Merges the previous history (attached as `old`) into the new one (main, the profile): research R4 - R6.
-/// Returns the messages of the profile the previous history did not have.
-pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
+/// Merges the history attached as `old` (the previous history, or an added source: `mode`) into `main`:
+/// research R4 - R6 of 002, R1 of 004. Returns the messages of `main` that `old` did not have, and the
+/// messages carried over from `old`.
+pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64, mode: Mode) -> Result<(i64, i64)> {
     let lay = Generation::of(con, "main")?;
     if Generation::of(con, "old")? != lay {
         return crate::base::error::fail(
@@ -234,13 +248,32 @@ pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64) -> Result<i64> {
     let before: HashSet<Key> = theirs.iter().map(|m| m.key(map.chat(m.chat))).collect();
     let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
 
-    let judge = Judge::new(con, &mine, &new, now_ms)?;
+    let judge = Judge::new(con, &mine, &new, (now_ms, mode))?;
     let mut event_ids = Ids::new(ids(con, sql::EVENT_IDS)?);
     let fates: Vec<Fated> = theirs.iter().map(|m| judge.fate(m, map.chat(m.chat), &mut event_ids)).collect();
     let picked = pick(con, lay, &fates, &mut event_ids)?;
     copy_rows(con, lay, &map, &picked)?;
     carry_viberdb_tables(con, &fates, &picked)?;
-    record_member_changes(con, &old, &new, &map, now_ms)?;
+    let carried = count_of(fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_))).count());
+    match mode {
+        Mode::Previous => record_member_changes(con, &old, &new, &map, now_ms)?,
+        Mode::Source => mark_from_source(con, &fates)?,
+    }
     drop_maps(con)?;
-    Ok(new_messages)
+    Ok((new_messages, carried))
+}
+
+/// The messages a source brought were not seen in the profile (004 FR-023): a later update from the
+/// profile never marks them deleted for their absence there.
+fn mark_from_source(con: &Connection, fates: &[Fated]) -> Result<()> {
+    let mut update = con.prepare("update main.ViberdbOrigin set Profile = 0 where EventID = ?1")?;
+    let mut insert =
+        con.prepare("insert or ignore into main.ViberdbOrigin (EventID, Token, Profile) values (?1, ?2, 0)")?;
+    for f in fates {
+        if let Fate::CarriedOver(to) = f.fate {
+            update.execute([to])?;
+            insert.execute(rusqlite::params![to, f.token])?;
+        }
+    }
+    Ok(())
 }

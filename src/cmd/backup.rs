@@ -24,6 +24,10 @@ pub struct Params {
     /// with --check: remove extra files and copy missing or damaged ones again from the machine
     #[arg(long, requires = "check")]
     pub repair: bool,
+    /// merge another backup copy into this one (repeatable): what it has and this one lacks is added,
+    /// nothing is marked deleted for its absence there
+    #[arg(long = "add", value_name = "SOURCE", conflicts_with = "check")]
+    pub add: Vec<String>,
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
@@ -33,6 +37,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         backup::check(&dir, p.repair)?
     } else {
         let prof = ctx.profile()?;
+        let add = sources(&p.add, &dir)?;
         let opts = backup::Options {
             dir: &dir,
             no_files: p.no_files,
@@ -41,6 +46,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             key: ctx.key()?,
             refresh: s.refresh,
             cache_dir: crate::store::cache::default_dir(),
+            add: &add,
         };
         backup::run(&prof, &opts)?
     };
@@ -51,4 +57,25 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         sink.record(&Row { json: r.clone(), text: backup::row_text(r) })?;
     }
     Ok(if outcome.failed { Status::Failed } else { Status::Ok })
+}
+
+/// The sources of `--add`: backup copies other than DIR (spec 004; a profile copy and a plain file come
+/// later).
+fn sources(add: &[String], dir: &std::path::Path) -> Result<Vec<std::path::PathBuf>> {
+    let mut out = Vec::new();
+    for a in add {
+        let src = abspath(paths::expand_user(a));
+        if !backup::manifest::exists(&src) {
+            return crate::base::error::fail(format!(
+                "{}: not a backup copy of viberdb; --add takes a backup copy for now",
+                src.display()
+            ));
+        }
+        let same = |p: &std::path::Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        if same(&src) == same(dir) {
+            return crate::base::error::fail(format!("{} is the copy itself", src.display()));
+        }
+        out.push(src);
+    }
+    Ok(out)
 }

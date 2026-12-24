@@ -40,6 +40,8 @@ pub struct Options<'a> {
     pub refresh: bool,
     /// the cache directory of viberdb
     pub cache_dir: PathBuf,
+    /// backup copies to merge in (`--add`, spec 004)
+    pub add: &'a [PathBuf],
 }
 
 /// The result of a run: a record per account for stdout, lines for stderr (warnings, problems of
@@ -129,6 +131,8 @@ struct Plan<'a> {
     schema: Option<i64>,
     /// the profile is in a schema newer than viberdb knows: its history is only kept aside (FR-026)
     unsupported: bool,
+    /// the histories of this account in the added sources, with their fingerprints (spec 004)
+    sources: Vec<(PathBuf, String)>,
 }
 
 /// The size of a file, 0 when it is not there.
@@ -164,11 +168,12 @@ struct Scope<'a> {
     dir: &'a Path,
     profile: &'a Profile,
     no_files: bool,
+    add: &'a [PathBuf],
 }
 
 /// What the run does for the account `acc` whose cache is synced (`d`), by the manifest `m`.
 fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted) -> Result<Plan<'a>> {
-    let Scope { dir, profile, no_files } = *scope;
+    let Scope { dir, profile, no_files, add } = *scope;
     let mut entry = m.account(&acc.id).cloned().unwrap_or_else(|| AccountEntry::new(&acc.id));
     entry.nick = acc.nick.clone();
     entry.default = acc.default;
@@ -179,7 +184,8 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
     if schema.is_some_and(|s| s > newest) {
         let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
         let rebuild = (!saved).then_some(fingerprint);
-        return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true });
+        let sources = Vec::new();
+        return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true, sources });
     }
     if schema.is_some_and(|s| !crate::viber::schema::KNOWN.contains(&s)) {
         return fail(format!(
@@ -189,14 +195,35 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
         ));
     }
     let have_history = !entry.history.is_empty() && manifest::path_in(dir, &entry.history).is_file();
-    let same = have_history && entry.fingerprint == fingerprint && entry.history_format == history::FORMAT;
+    let sources = source_histories(add, &acc.id)?;
+    let fps: Vec<String> = sources.iter().map(|(_, fp)| fp.clone()).collect();
+    let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
+    let same =
+        have_history && entry.fingerprint == fingerprint && entry.history_format == history::FORMAT && added_before;
     let (mut copies, mut missing) = (Vec::new(), 0);
     if !no_files {
         let data = Data::open(&d.cache.db, Some(&acc.id))?;
         (copies, missing) = plan_message_files(profile, acc, &data, &entry)?;
         copies.extend(plan_avatars(acc, &data, &entry)?);
     }
-    Ok(Plan { acc, d, entry, rebuild: (!same).then_some(fingerprint), copies, missing, schema, unsupported: false })
+    let rebuild = (!same).then_some(fingerprint);
+    Ok(Plan { acc, d, entry, rebuild, copies, missing, schema, unsupported: false, sources })
+}
+
+/// The history of the account `id` in each added source (a backup copy, spec 004) with its fingerprint
+/// `<path>|<size>|<mtime>`; a source without this account adds nothing to it.
+fn source_histories(add: &[PathBuf], id: &str) -> Result<Vec<(PathBuf, String)>> {
+    let mut out = Vec::new();
+    for src in add {
+        let m = manifest::load(src)?;
+        let Some(e) = m.account(id).filter(|e| !e.history.is_empty()) else { continue };
+        let path = manifest::path_in(src, &e.history);
+        let meta = fs::metadata(&path).at(&path)?;
+        let mtime =
+            meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
+        out.push((path.clone(), format!("{}|{}|{mtime}", show(&path), meta.len())));
+    }
+    Ok(out)
 }
 
 /// Fails before anything is written when DIR has not room for what the plans write (FR-013).
@@ -230,6 +257,8 @@ fn account_dir(dir: &Path, id: &str) -> Result<PathBuf> {
 #[derive(Default)]
 struct Done {
     new_messages: i64,
+    /// messages the added sources brought (spec 004)
+    added: i64,
     files: i64,
     missing: i64,
     bytes: u64,
@@ -244,7 +273,16 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let part = adir.join(format!(".{name}.part"));
     crate::store::cache::copy_to(&p.d.cache, &part)?;
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
-    let built = history::build(&part, old.as_deref(), &p.acc.id, chrono::Utc::now().timestamp_millis())?;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut built = history::build(&part, old.as_deref(), &p.acc.id, now_ms)?;
+    for (src, fp) in &p.sources {
+        let added = history::add_source(&part, src, &p.acc.id, now_ms)?;
+        done.added += added.messages;
+        built.messages = added.total;
+        if !p.entry.sources.contains(fp) {
+            p.entry.sources.push(fp.clone());
+        }
+    }
     // with write access: Windows flushes only a file opened for writing
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
     // a history that changes its schema is kept as it was (FR-025)
@@ -332,6 +370,7 @@ fn summary(dir: &Path, p: &Plan<'_>, done: &Done) -> Map<String, Value> {
     r.insert("state".into(), p.d.report.synced.clone().into());
     r.insert("messages".into(), p.entry.messages.into());
     r.insert("new_messages".into(), done.new_messages.into());
+    r.insert("added_messages".into(), done.added.into());
     r.insert("files".into(), done.files.into());
     r.insert("missing_files".into(), done.missing.into());
     r.insert("deleted".into(), p.entry.deleted.into());
@@ -348,7 +387,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let accs = accounts(profile, o.account)?;
     let caches = sync_caches(profile, o, &accs, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
-    let scope = Scope { dir: &dir, profile, no_files: o.no_files };
+    let scope = Scope { dir: &dir, profile, no_files: o.no_files, add: o.add };
     let mut plans = accs.iter().zip(&caches).map(|(acc, d)| plan(&scope, &m, acc, d)).collect::<Result<Vec<_>>>()?;
     check_space(&dir, &plans)?;
     let mut dones = Vec::new();
@@ -500,8 +539,12 @@ pub fn row_text(r: &Map<String, Value>) -> String {
             f("restored")
         );
     }
+    let added = match f("added_messages").as_str() {
+        "" | "0" => String::new(),
+        n => format!(", {n} from added sources"),
+    };
     format!(
-        "{}: {} messages ({} new, {} deleted in Viber), {} files copied, {} missing, {} bytes written; {}",
+        "{}: {} messages ({} new{added}, {} deleted in Viber), {} files copied, {} missing, {} bytes written; {}",
         f("account"),
         f("messages"),
         f("new_messages"),

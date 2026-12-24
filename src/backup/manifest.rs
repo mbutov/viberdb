@@ -66,6 +66,9 @@ pub struct AccountEntry {
     pub schema_changes: Vec<Kept>,
     pub unsupported: Vec<Kept>,
     pub files: Vec<FileEntry>,
+    /// the sources added with `backup --add` (spec 004): `<path>|<size>|<mtime>` of the history taken
+    /// from each, so that the same source again changes nothing (FR-015)
+    pub sources: Vec<String>,
 }
 
 /// A history kept as it was: the one before a change of the schema (`from` -> `to`), or the profile in a
@@ -211,6 +214,7 @@ impl AccountEntry {
         m.insert("schema_changes".into(), self.schema_changes.iter().map(|k| k.to_json(true)).collect());
         m.insert("unsupported".into(), self.unsupported.iter().map(|k| k.to_json(false)).collect());
         m.insert("files".into(), self.files.iter().map(FileEntry::to_json).collect());
+        m.insert("sources".into(), self.sources.iter().map(|s| Value::from(s.clone())).collect());
         Value::Object(m)
     }
 
@@ -237,6 +241,7 @@ impl AccountEntry {
             schema_changes: list("schema_changes").iter().map(|k| Kept::from_json(k, true)).collect(),
             unsupported: list("unsupported").iter().map(|k| Kept::from_json(k, false)).collect(),
             files: list("files").iter().map(FileEntry::from_json).collect(),
+            sources: list("sources").iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
         }
     }
 }
