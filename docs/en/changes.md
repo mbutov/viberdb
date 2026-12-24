@@ -3,6 +3,10 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.9.0 (not released yet)
+
+* `backup` of an open database (a profile of Viber 13.9-27.3 never encrypted) or of one encrypted with reserve 0 failed with "unexpected end of file"; it works now.
+
 ## 0.8.0 (2026-12-24)
 
 * `viberdb.exe` has the icon of viberdb (Explorer, the task bar, the Task Manager).
