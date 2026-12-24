@@ -23,15 +23,19 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 2: Shared pieces
 
-- [ ] T002 [P] Move the period rule of 002 FR-024/FR-033 (`Period` in `src/backup/history/merge.rs`)
+- [x] T002 [P] Move the period rule of 002 FR-024/FR-033 (`Period` in `src/backup/history/merge.rs`)
   into `src/history/deletions.rs` as a pure function over (chat, time) with unit tests; the backup
   uses it, its tests stay green
-- [ ] T003 [P] `src/history/members.rs`: members of a chat with contact ids and names (from the
+  (#159)
+- [x] T003 [P] `src/history/members.rs`: members of a chat with contact ids and names (from the
   members map of `chats`); `chats` uses it; unit test on the synthetic history
-- [ ] T004 [P] The safe extension of `attachments --copy-to` (010 FR-012) as a function in
+  Done without a new module: `Chat.others` and `Data::contact_name` give the members.
+- [x] T004 [P] The safe extension of `attachments --copy-to` (010 FR-012) as a function in
   `src/history/files.rs`, used by `attachments` and the export; the copy name of R5 with unit tests
   (`..`, `/`, control characters, a dangerous extension, no extension)
-- [ ] T005 `tests/architecture.rs`: the layer `export` (uses history, store, base)
+  The safe extension is `base::paths::extension`; the copy name is `export::files::copy_name`, active
+  extensions (html, svg, js, ...) get `.txt`.
+- [x] T005 `tests/architecture.rs`: the layer `export` (uses history, store, base)
 
 ## Phase 3: User Story 1 - A chat that opens without viberdb (P1)
 
@@ -39,22 +43,26 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 **Independent Test**: quickstart 1; `tests/export.rs` on the synthetic profiles.
 
-- [ ] T006 [US1] `src/export/dir.rs`: the checks of DIR (create private, not inside the profile,
+- [x] T006 [US1] `src/export/dir.rs`: the checks of DIR (create private, not inside the profile,
   empty / export of the same account / `--force`), `viberdb-export.json` read and write
-- [ ] T007 [P] [US1] `src/export/html.rs`: escaping of text and attribute values, the page frame with
+- [x] T007 [P] [US1] `src/export/html.rs`: escaping of text and attribute values, the page frame with
   the CSP of R4, `style.css`; unit tests with `<script>`, `"`, `'`, `javascript:` links
-- [ ] T008 [US1] `src/export/files.rs`: copies of attachments (file or thumbnail) and avatars under
+- [x] T008 [US1] `src/export/files.rs`: copies of attachments (file or thumbnail) and avatars under
   the names of R5 through `*.part` and rename (R7); counts `files`, `already`, `missing`, `bytes`
-- [ ] T009 [US1] `src/export/mod.rs`: the run for one chat - messages with reactions from the source,
+- [x] T009 [US1] `src/export/mod.rs`: the run for one chat - messages with reactions from the source,
   the records of data-model (`file_path`, `status`, `sticker_id`), `messages.jsonl`, `export.json`
-- [ ] T010 [US1] `src/export/pages.rs`: the chat page (picture, members, details, months), the pages
+  Without `sticker_id` (T023).
+- [x] T010 [US1] `src/export/pages.rs`: the chat page (picture, members, details, months), the pages
   of months (messages, replies with anchors across months, reactions, marks, event lines, images and
   videos in place), the table of contents
-- [ ] T011 [US1] `src/cmd/export.rs` and the CLI: options of contracts/cli.md, the summary record in
+  Without avatars (T022): the pages show initials.
+- [x] T011 [US1] `src/cmd/export.rs` and the CLI: options of contracts/cli.md, the summary record in
   three formats, progress and warnings on stderr; `src/mcp` does not list it
-- [ ] T012 [US1] `tests/export.rs`: layout and permissions, JSON Lines equals `messages --reactions`
+- [x] T012 [US1] `tests/export.rs`: layout and permissions, JSON Lines equals `messages --reactions`
   (SC-002), attachment states, the profile guard, the `--force` rule, SC-004 (hostile texts and file
   names), golden summary and JSON Lines on schemas 69, 83, 85
+  Unit tests in `src/export/` and golden outputs `tests/golden/profile-{69,83}/export*` (summary, JSON
+  Lines, file list).
 - [ ] T013 [US1] A browser check of the pages (headless Chrome when present, else skipped): no
   requests, no script runs, images shown (R4); note the result for Firefox, Safari, Edge by hand
 
@@ -85,6 +93,13 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   (FR-020); `--plain FILE`: no files, `no_profile`, a warning
 - [ ] T020 Documentation en and ru (the command, the export directory, privacy of the export),
   `llms.txt`, `llms.ru.txt`, `AGENTS.md` (the layer), `changes.md`
+
+## Phase 6a: Left from US1
+
+- [ ] T022 [US1] Avatars (FR-017): the chat picture and the members' avatars into `<id>/avatars/`,
+  shown on the pages instead of the initials; from a backup copy with `--backup`
+- [ ] T023 [US1] `sticker_id` (FR-018): the sticker number in the record (27.x `Messages.StickerID`,
+  29.x `Events.Body`), read in `src/viber/sql.rs`
 
 ## Phase 7: Live checks (owner)
 
