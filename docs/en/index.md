@@ -265,7 +265,9 @@ named by the time and the token of the message, not by names from the conversati
 scripts and load nothing from the network; texts of messages are shown as text.
 
 The directory is private (0700). A repeated run into the same directory updates it: new messages are
-added, files already copied are not written again, other chats of the export stay as they are.
+added, files already copied are not written again, other chats of the export stay as they are; a
+message Viber no longer has stays with the mark "deleted in Viber" and the time it was noticed (only
+inside the period the source covers, as in the [backup copy](#backup-copy)).
 `--since`, `--until` and `--deleted` limit the messages; a non-empty directory that is not an export
 needs `--force`; a directory inside the Viber profile is refused.
 

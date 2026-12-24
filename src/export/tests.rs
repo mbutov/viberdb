@@ -111,3 +111,35 @@ fn the_export_is_private() {
     assert_eq!(mode(&out.join("10/messages.jsonl")), 0o600);
     assert_eq!(mode(&out.join("index.html")), 0o600);
 }
+
+#[test]
+fn a_repeated_run_keeps_what_viber_lost() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    run_once(&data, &att, None, &options(&out, false)).unwrap();
+    // Viber downloads the missing file, and the photo is deleted for me (a message in the middle: the oldest
+    // one would move the start of the source, and an older message is not counted as deleted)
+    fs::write(d.path().join("ViberDownloads").join("b.html"), "<p>x</p>").unwrap();
+    drop(data);
+    let db = d.path().join("h.db");
+    rusqlite::Connection::open(&db).unwrap().execute("delete from Events where Token = 1001", []).unwrap();
+    let data = Data::open(&db, None).unwrap();
+    fs::write(out.join("10").join("stale.jpg.part"), "half").unwrap();
+    let s = run_once(&data, &att, None, &options(&out, false)).unwrap();
+    assert_eq!((s.messages, s.files.files, s.files.already, s.files.missing), (3, 1, 0, 0), "{s:?}");
+    let lines: Vec<Value> = fs::read_to_string(out.join("10/messages.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let photo = lines.iter().find(|l| l["token"] == 1001).unwrap();
+    assert_eq!(photo["deleted_for"], "me", "{photo}");
+    assert_eq!(photo["deleted_in_viber"], "2026-12-24 12:00:00");
+    assert_eq!(photo["status"], "file", "the copy of a deleted message stays");
+    assert!(lines.iter().find(|l| l["token"] == 1000).unwrap().get("deleted_for").is_none());
+    let html = lines.iter().find(|l| l["token"] == 1002).unwrap();
+    assert_eq!(html["status"], "file");
+    assert!(html["file_path"].as_str().unwrap().ends_with(".html.txt"), "an active file is not a page: {html}");
+    assert!(!out.join("10").join("stale.jpg.part").exists(), "an interrupted run leaves nothing behind");
+}

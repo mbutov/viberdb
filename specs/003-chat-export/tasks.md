@@ -72,12 +72,12 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 **Independent Test**: quickstart 2; `tests/export.rs` update cases.
 
-- [ ] T014 [US2] `src/export/merge.rs`: previous `messages.jsonl` + source -> records (R6): new,
+- [x] T014 [US2] `src/export/merge.rs`: previous `messages.jsonl` + source -> records (R6): new,
   changed, unchanged, marked deleted under the period rule (T002), outside the period kept; unit tests
   for each case of FR-021
-- [ ] T015 [US2] Files on update: a file that was `missing`/`thumbnail` and is now on disk is copied
+- [x] T015 [US2] Files on update: a file that was `missing`/`thumbnail` and is now on disk is copied
   and the mark goes; an existing copy of the same size is `already` and not written (SC-003)
-- [ ] T016 [US2] Interruption (R7, SC-006): stale `*.part` removed on start; a test interrupts the
+- [x] T016 [US2] Interruption (R7, SC-006): stale `*.part` removed on start; a test interrupts the
   writing at each stage (a hook in tests) and compares the result of the repeated run
 
 ## Phase 5: User Story 3 and 4 - Period, several chats (P3)
