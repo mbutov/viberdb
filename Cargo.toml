@@ -29,7 +29,14 @@ libc = "0.2.192"
 
 # Ctrl+C during decrypt -o (already in the tree through tempfile), free space for backup
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem", "Win32_System_Console"] }
+windows-sys = { version = "0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Authorization",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Threading",
+] }
 
 [profile.release]
 lto = true

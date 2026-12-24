@@ -1,6 +1,9 @@
 //! What differs between the platforms: where the Viber profile and the cache are, where the machine
 //! id comes from, the names of release files.
-#![allow(unsafe_code, reason = "the host name, free space and a closed stdout come from the C library")]
+#![allow(
+    unsafe_code,
+    reason = "the host name, free space, a closed stdout and the SID of the user come from the C library and the Windows API"
+)]
 
 use std::env;
 use std::fs;
@@ -135,6 +138,49 @@ pub fn free_space(dir: &Path) -> Option<u64> {
     // SAFETY: a NUL-terminated wide path and one out pointer; the other two may be null
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut()) };
     (ok != 0).then_some(free)
+}
+
+/// The SID of the user this process runs as, in its string form (`S-1-5-21-...`): the input of the key of
+/// Windows Viber 21.6-26.0 profiles (spec 016 FR-010). None outside Windows or when it cannot be read.
+#[cfg(windows)]
+pub fn user_sid() -> Option<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, LocalFree};
+    use windows_sys::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows_sys::Win32::Security::{GetTokenInformation, TOKEN_QUERY, TOKEN_USER, TokenUser};
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: the pseudo handle of this process and one out pointer for the token
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
+        return None;
+    }
+    // TOKEN_USER is a pointer to the SID followed by the SID itself: ask for the size first
+    let mut len = 0u32;
+    // SAFETY: a size query with a null buffer; it fails with the needed length in `len`
+    unsafe { GetTokenInformation(token, TokenUser, std::ptr::null_mut(), 0, &mut len) };
+    let mut buf = vec![0u64; (len as usize).div_ceil(8).max(1)];
+    // SAFETY: a buffer of at least `len` bytes, aligned for TOKEN_USER
+    let ok = unsafe { GetTokenInformation(token, TokenUser, buf.as_mut_ptr().cast(), len, &mut len) };
+    let mut out = None;
+    if ok != 0 {
+        // SAFETY: the call filled the buffer with a TOKEN_USER
+        let sid = unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid };
+        let mut text: *mut u16 = std::ptr::null_mut();
+        // SAFETY: a SID from the token and one out pointer; the string is freed with LocalFree below
+        if unsafe { ConvertSidToStringSidW(sid, &mut text) } != 0 && !text.is_null() {
+            // SAFETY: a NUL-terminated wide string from the call
+            let n = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();
+            out = Some(String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(text, n) }));
+            unsafe { LocalFree(text.cast()) };
+        }
+    }
+    // SAFETY: the token handle opened above
+    unsafe { CloseHandle(token) };
+    out
+}
+
+#[cfg(not(windows))]
+pub fn user_sid() -> Option<String> {
+    None
 }
 
 /// IOPlatformUUID from `ioreg -rd1 -c IOPlatformExpertDevice`, as printed (upper case, dashes).

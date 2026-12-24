@@ -90,7 +90,10 @@ impl Session {
 /// The first key candidate (`--key`, machine-id, username) that opens page 1 of viber.db. Page 1 is read
 /// again once before giving up: Viber may have been writing it.
 pub fn find_key(profile: &Profile, account: &Account, explicit: Option<&str>) -> Result<(&'static str, Key)> {
-    let users = [profile.owner(), env::var("USER").unwrap_or_default()];
+    // the SID of the current Windows user: the key of profiles made by Windows Viber 21.6-26.0, which they
+    // keep after updates (spec 016 FR-010)
+    let sid = crate::base::platform::user_sid().unwrap_or_default();
+    let users = [profile.owner(), env::var("USER").unwrap_or_default(), sid];
     let ts = account.timestamp_text();
     let candidates = keys::candidates(&profile.machine_id(), ts.as_deref(), &users, explicit);
     for attempt in 0..2 {
