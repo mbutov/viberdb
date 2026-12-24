@@ -42,6 +42,13 @@ Ask the user before downloading or installing anything.
   decrypted. "...; the data may lag behind" on stderr (Viber kept writing, or another viberdb kept
   reading the copy) means the answer came from the previous copy; run the command again for the
   newest data.
+- When viberdb fails or behaves wrongly (a crash, a wrong or missing record, an error that `info` and
+  `--refresh` do not explain, the documentation does not match), report it as an issue on
+  <https://github.com/mbutov/viberdb/issues>: tell the user what you found and file it with their
+  consent (`gh issue create`, or give them the text). Put in the viberdb version (`viberdb
+  --version`), the OS, the Viber version and schema from `info`, the command and the error; never the
+  text of messages, names, phone numbers or files from the history - describe the record by its
+  type, codes and dates instead.
 
 ## Commands
 

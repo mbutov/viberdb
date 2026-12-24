@@ -312,7 +312,10 @@ The agent should keep to these rules (they are in `llms.txt` and `AGENTS.md`):
 * the history is private: no whole chats in shared places, no decrypted copies in git;
 * `viberdb uninstall` only when the user asks: it deletes the cache with the decrypted history;
 * `watch` only when the user asked to follow Viber, reporting only what they asked for, and stopped
-  when the task is over.
+  when the task is over;
+* a bug of viberdb is reported as an [issue](https://github.com/mbutov/viberdb/issues) with the
+  user's consent: the version, the OS, the Viber version and schema, the command and the error, but
+  no text of messages, names or phone numbers.
 
 ## MCP server
 
