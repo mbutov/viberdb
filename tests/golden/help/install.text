@@ -1,10 +1,16 @@
 copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
 
-Usage: viberdb install [OPTIONS]
+Usage: viberdb install [OPTIONS] [BACKUP_DIR]
+
+Arguments:
+  [BACKUP_DIR]  with --service backup: the backup directory; it must exist
 
 Options:
-      --dir <DIR>  directory for the command (default $XDG_BIN_HOME or ~/.local/bin)
-  -h, --help       Print help
+      --dir <DIR>        directory for the command (default $XDG_BIN_HOME or ~/.local/bin)
+      --service <KIND>   also register a user service started at logon: `backup` keeps the copy in BACKUP_DIR up to date [possible values: backup]
+      --every <SECONDS>  with --service backup: the least seconds between two updates of the copy, 1-3600 (default 60)
+      --dry-run          with --service: print the settings and the service definition, change nothing
+  -h, --help             Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

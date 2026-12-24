@@ -12,8 +12,9 @@ use crate::out::{Row, Sink};
 
 #[derive(Args)]
 pub struct Params {
-    /// the backup directory; it must exist
-    pub dir: String,
+    /// the backup directory; it must exist (with --follow: else `[backup] dir` of config.toml)
+    #[arg(required_unless_present = "follow")]
+    pub dir: Option<String>,
     /// only the history, no files of messages, thumbnails or avatars
     #[arg(long)]
     pub no_files: bool,
@@ -33,16 +34,20 @@ pub struct Params {
     /// keep the copy up to date until stopped (Ctrl+C): update it after Viber writes, at most once per --every
     #[arg(long, conflicts_with_all = ["check", "add"])]
     pub follow: bool,
-    /// with --follow: the least number of seconds between two updates of the copy, 1-3600
-    #[arg(long, value_name = "SECONDS", default_value_t = 60, requires = "follow")]
-    pub every: u64,
+    /// with --follow: the least number of seconds between two updates of the copy, 1-3600 (default
+    /// `[backup] every` of config.toml, else 60)
+    #[arg(long, value_name = "SECONDS", requires = "follow")]
+    pub every: Option<u64>,
+    /// write what would go to stdout and stderr into this file instead (appended; for a service)
+    #[arg(long, value_name = "FILE", requires = "follow")]
+    pub log: Option<String>,
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    let dir = abspath(paths::expand_user(&p.dir));
     if p.follow {
-        return super::backup_follow::run(ctx, p, &dir, sink);
+        return super::backup_follow::run(ctx, p, sink);
     }
+    let dir = abspath(paths::expand_user(p.dir.as_deref().unwrap_or_default()));
     let outcome = if p.check { backup::check(&dir, p.repair)? } else { update(ctx, p, &dir)? };
     print(&outcome, sink, |_| true)?;
     Ok(if outcome.failed { Status::Failed } else { Status::Ok })

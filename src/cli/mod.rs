@@ -1,6 +1,7 @@
 //! The command line: argv parsed by clap, the global options, stdout and stderr, exit codes. The only
 //! layer that prints.
 
+mod log;
 mod source;
 
 use std::io;
@@ -77,7 +78,17 @@ pub fn main() -> ExitCode {
             return ExitCode::from(1);
         }
     };
-    let mut out = Out::new(a.format, Box::new(io::stdout()), Box::new(io::stderr()), platform::stdout_closed);
+    let (stdout, stderr): (Box<dyn io::Write>, Box<dyn io::Write>) = match cmd.log_file() {
+        None => (Box::new(io::stdout()), Box::new(io::stderr())),
+        Some(f) => match log::open(f) {
+            Ok(pair) => pair,
+            Err(e) => {
+                let _ = io::Write::write_fmt(&mut io::stderr(), format_args!("viberdb: {e}\n"));
+                return ExitCode::from(1);
+            }
+        },
+    };
+    let mut out = Out::new(a.format, stdout, stderr, platform::stdout_closed);
     // the commands that install, upgrade or print the docs neither check nor suggest (spec 017)
     if !matches!(cmd.name(), "docs" | "install" | "upgrade" | "uninstall") {
         for line in update_check(Some(cmd.name())) {

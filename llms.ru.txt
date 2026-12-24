@@ -117,6 +117,8 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   `backup DIR --follow [--every SECONDS]` держит копию свежей, пока его не остановят (Ctrl+C, SIGTERM):
   после записи Viber, не чаще раза в `--every` (по умолчанию 60 с); запускайте, только если пользователь
   попросил.
+  `install --service backup DIR [--every S] [--dry-run]` регистрирует его службой пользователя при
+  входе (`uninstall --service` удаляет; `info` показывает `service`); только по просьбе пользователя.
   `backup DIR --add SOURCE` сливает в копию другую резервную копию, копию профиля или обычный файл (с
   `--account`).
 - `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - этот текст (или базу для `sql` целиком:

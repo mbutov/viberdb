@@ -140,6 +140,14 @@ impl Command {
         }
     }
 
+    /// The file that takes stdout and stderr instead (`backup --follow --log FILE`).
+    pub fn log_file(&self) -> Option<&str> {
+        match self {
+            Command::Backup(p) => p.log.as_deref(),
+            _ => None,
+        }
+    }
+
     pub fn accepts(&self) -> Accepts {
         accepts(self.name())
     }

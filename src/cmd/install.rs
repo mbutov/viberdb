@@ -3,16 +3,29 @@
 use clap::Args;
 
 use super::Status;
+use crate::base::config;
 use crate::base::error::Result;
 use crate::base::paths::show;
 use crate::out::Sink;
-use crate::setup::{self, bundle};
+use crate::setup::{self, bundle, service};
 
 #[derive(Args)]
 pub struct Params {
     /// directory for the command (default $XDG_BIN_HOME or ~/.local/bin)
     #[arg(long, value_name = "DIR")]
     pub dir: Option<String>,
+    /// also register a user service started at logon: `backup` keeps the copy in BACKUP_DIR up to date
+    #[arg(long, value_name = "KIND", value_parser = ["backup"], requires = "backup_dir")]
+    pub service: Option<String>,
+    /// with --service backup: the backup directory; it must exist
+    #[arg(requires = "service")]
+    pub backup_dir: Option<String>,
+    /// with --service backup: the least seconds between two updates of the copy, 1-3600 (default 60)
+    #[arg(long, value_name = "SECONDS", requires = "service")]
+    pub every: Option<u64>,
+    /// with --service: print the settings and the service definition, change nothing
+    #[arg(long, requires = "service")]
+    pub dry_run: bool,
 }
 
 #[derive(Args)]
@@ -33,10 +46,19 @@ pub struct UninstallParams {
     /// keep ~/.cache/viberdb
     #[arg(long)]
     pub keep_cache: bool,
+    /// only stop and remove the service of `install --service` (and `[backup]` of config.toml)
+    #[arg(long)]
+    pub service: bool,
 }
 
 pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let bin = setup::bin_dir(p.dir.as_deref());
+    let service = p.backup_dir.as_deref().map(|d| backup_service(d, p.every)).transpose()?;
+    if p.dry_run
+        && let Some(s) = &service
+    {
+        return dry_run(s, &bin, sink);
+    }
     let got = setup::install(&setup::current_exe()?, &bin)?;
     let data = bundle::data_dir();
     bundle::write_data(&data)?;
@@ -46,6 +68,9 @@ pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         sink.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
     }
     sink.line(&format!("its files (documentation) in {}", show(&data)))?;
+    if let Some(s) = &service {
+        register(s, &got.path, sink)?;
+    }
     if !setup::in_path(&bin) {
         sink.note(&format!(
             "note: {} is not in PATH: add it to the shell settings or run {}",
@@ -77,6 +102,16 @@ pub fn upgrade(p: &UpgradeParams, sink: &mut dyn Sink) -> Result<Status> {
 }
 
 pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
+    let gone = unregister()?;
+    if let Some(f) = &gone {
+        sink.line(&format!("stopped the service and removed {}", show(f)))?;
+    }
+    if p.service {
+        if gone.is_none() {
+            sink.line("no service to remove")?;
+        }
+        return Ok(Status::Ok);
+    }
     let bin = setup::bin_dir(p.dir.as_deref());
     let mut removed = setup::uninstall(&bin, &crate::store::cache::default_dir(), p.keep_cache)?;
     removed.extend(bundle::remove_data(&bundle::data_dir())?);
@@ -91,4 +126,78 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
         sink.note(&format!("this binary stays: {}", show(&exe)));
     }
     Ok(Status::Ok)
+}
+
+/// The settings of the backup service: the directory (it must exist) and the pace.
+struct BackupService {
+    dir: std::path::PathBuf,
+    every: u64,
+}
+
+fn backup_service(dir: &str, every: Option<u64>) -> Result<BackupService> {
+    let dir = crate::base::paths::abspath(crate::base::paths::expand_user(dir));
+    if !dir.is_dir() {
+        return crate::base::error::fail(format!(
+            "{} does not exist or is not a directory; create it first",
+            show(&dir)
+        ));
+    }
+    let every = every.unwrap_or(60);
+    if !(1..=3600).contains(&every) {
+        return crate::base::error::fail("--every must be between 1 and 3600 seconds");
+    }
+    Ok(BackupService { dir, every })
+}
+
+/// The table `[backup]` of config.toml for the service.
+fn entries(s: &BackupService) -> Vec<(&'static str, String)> {
+    vec![("dir", config::quoted(&s.dir.to_string_lossy())), ("every", s.every.to_string())]
+}
+
+fn dry_run(s: &BackupService, bin: &std::path::Path, sink: &mut dyn Sink) -> Result<Status> {
+    let os = service::Os::this();
+    let exe = bin.join(if cfg!(windows) { "viberdb.exe" } else { "viberdb" });
+    let svc = service::definition(os, &service::spec(&exe));
+    sink.line(&format!("# {}", show(&config::path())))?;
+    sink.line(config::with_table("", "backup", &entries(s)).trim_end())?;
+    sink.line(&format!("# {}", show(&svc.file)))?;
+    let text = if os == service::Os::Windows {
+        let units: Vec<u16> = svc.content[2..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&units)
+    } else {
+        String::from_utf8_lossy(&svc.content).into_owned()
+    };
+    sink.line(text.trim_end())?;
+    sink.line("# then")?;
+    for cmd in &svc.start {
+        sink.line(&cmd.join(" "))?;
+    }
+    Ok(Status::Ok)
+}
+
+/// Writes the settings and the definition and starts the service with the installed binary.
+fn register(s: &BackupService, exe: &std::path::Path, sink: &mut dyn Sink) -> Result<()> {
+    let cfg = config::set_table("backup", &entries(s))?;
+    let os = service::Os::this();
+    let svc = service::definition(os, &service::spec(exe));
+    service::register(&svc, os)?;
+    sink.line(&format!("the service keeps the backup in {} up to date (at most every {} s)", show(&s.dir), s.every))?;
+    sink.line(&format!("settings: [backup] of {}; service: {}", show(&cfg), show(&svc.file)))?;
+    let log = match service::log_file(os) {
+        Some(f) => show(&f),
+        None => format!("journalctl --user -u {}", service::NAME),
+    };
+    sink.line(&format!("log: {log}; stop and remove it: viberdb uninstall --service"))?;
+    Ok(())
+}
+
+/// Stops and removes the service and `[backup]` of the config; the definition removed, if there was one.
+fn unregister() -> Result<Option<std::path::PathBuf>> {
+    let os = service::Os::this();
+    let file = service::file(os);
+    if !service::unregister(os)? {
+        return Ok(None);
+    }
+    config::set_table("backup", &[])?;
+    Ok(Some(file))
 }

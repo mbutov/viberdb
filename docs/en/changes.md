@@ -8,6 +8,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup DIR --follow` keeps the backup copy up to date until stopped: after Viber writes, at most
   once per `--every` seconds (default 60), so a message deleted soon after it came stays in the copy;
   Ctrl+C or SIGTERM writes what is not in the copy yet and stops (spec 018, #174).
+* `install --service backup DIR` runs it as a user service started at logon (systemd user unit,
+  LaunchAgent, task at logon), with `dir` and `every` in `[backup]` of `config.toml`;
+  `uninstall --service` removes it, `info` shows `service` (spec 018).
 * Once in 7 days a command checks for a new release in the background and the next commands print one
   line on stderr while it is newer; `info` shows the check in `update`; the period is
   `[update] check_days` of the new `config.toml` (0: off), `VIBERDB_NO_UPDATE_CHECK=1` turns it off

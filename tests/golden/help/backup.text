@@ -1,9 +1,9 @@
 make or update the backup copy of the history in DIR (for cron), or check it
 
-Usage: viberdb backup [OPTIONS] <DIR>
+Usage: viberdb backup [OPTIONS] [DIR]
 
 Arguments:
-  <DIR>  the backup directory; it must exist
+  [DIR]  the backup directory; it must exist (with --follow: else `[backup] dir` of config.toml)
 
 Options:
       --no-files         only the history, no files of messages, thumbnails or avatars
@@ -12,7 +12,8 @@ Options:
       --repair           with --check: remove extra files and copy missing or damaged ones again from the machine
       --add <SOURCE>     merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence
       --follow           keep the copy up to date until stopped (Ctrl+C): update it after Viber writes, at most once per --every
-      --every <SECONDS>  with --follow: the least number of seconds between two updates of the copy, 1-3600 [default: 60]
+      --every <SECONDS>  with --follow: the least number of seconds between two updates of the copy, 1-3600 (default `[backup] every` of config.toml, else 60)
+      --log <FILE>       write what would go to stdout and stderr into this file instead (appended; for a service)
   -h, --help             Print help
 
 where the data is:

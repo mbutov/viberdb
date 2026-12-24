@@ -230,7 +230,9 @@ fn only_the_viber_layer_names_viber_tables() {
         }
         for lit in &s.strings {
             let words: Vec<&str> = lit.split(|c: char| !c.is_alphanumeric() && c != '_').collect();
-            if let Some(t) = VIBER_TABLES.iter().find(|t| words.contains(t)) {
+            // an XML element of the same name (the task definition of Windows has <Settings>) is not a table
+            let as_tag = |t: &str| lit.matches(t).count() == lit.matches(&format!("<{t}>")).count() * 2;
+            if let Some(t) = VIBER_TABLES.iter().find(|t| words.contains(t) && !as_tag(t)) {
                 wrong.push(format!("{rel}: {t} in {lit}"));
             }
         }
