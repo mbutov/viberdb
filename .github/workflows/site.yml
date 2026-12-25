@@ -1,6 +1,9 @@
 # The documentation site https://mbutov.github.io/viberdb/ (Zensical): English at the root, Russian under
 # /ru/; the newest release at the root, master under /dev/ (both languages); llms.txt and llms-full.txt.
 # A pull request that changes the site only builds it (strict); master and releases publish it.
+# The site without a release: run the workflow with `site_from_master` - when the program has not changed
+# since the newest release (src/, build.rs, Cargo.toml, Cargo.lock), the tag `site` moves to master and the
+# root is built from it until the next release; otherwise the run fails and asks for a release.
 name: site
 
 on:
@@ -13,6 +16,11 @@ on:
     workflows: [release]
     types: [completed]
   workflow_dispatch:
+    inputs:
+      site_from_master:
+        description: publish master at the root without a release (only when the program has not changed)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -24,6 +32,8 @@ concurrency:
 jobs:
   site:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag `site`
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,9 +73,26 @@ jobs:
           # the newest published release X.Y.Z that already has the site; until there is one, master is the root
           TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \
             --json tagName -q '.[].tagName' | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-          if [ -n "$TAG" ] && git cat-file -e "$TAG:zensical.en.toml" 2>/dev/null; then
-            echo "release: $TAG"
-            git worktree add -q "$RUNNER_TEMP/release" "$TAG"
+          # the same program as the release: only the documentation differs
+          PROGRAM="src build.rs Cargo.toml Cargo.lock"
+          same_program() { git merge-base --is-ancestor "$TAG" "$1" && git diff --quiet "$TAG" "$1" -- $PROGRAM; }
+          if [ "${{ inputs.site_from_master }}" = true ]; then
+            if [ -z "$TAG" ] || ! same_program HEAD; then
+              echo "::error::the program changed since the release $TAG: release a version to publish the site"
+              git diff --stat "$TAG" HEAD -- $PROGRAM || true
+              exit 1
+            fi
+            git tag -f site HEAD
+            git push -f origin refs/tags/site
+          fi
+          git fetch -q -f origin refs/tags/site:refs/tags/site 2>/dev/null || true
+          ROOT=$TAG
+          if [ -n "$TAG" ] && git rev-parse -q --verify refs/tags/site >/dev/null && same_program site; then
+            ROOT=site
+          fi
+          if [ -n "$TAG" ] && git cat-file -e "$ROOT:zensical.en.toml" 2>/dev/null; then
+            echo "root: $ROOT (release $TAG)"
+            git worktree add -q "$RUNNER_TEMP/release" "$ROOT"
             build "$RUNNER_TEMP/release" "$URL" public
           else
             echo "no release with the site yet ($TAG): master at the root"
