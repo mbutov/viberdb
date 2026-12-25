@@ -1,3 +1,8 @@
+---
+title: "Read, search, export and back up the Viber Desktop history"
+description: "Read, search, export and back up the local history of Viber Desktop (Linux, macOS, Windows) from the command line or an AI agent: open the encrypted viber.db, move the history to a new computer."
+---
+
 # viberdb { .viberdb-logo }
 
 Read-only command line access to the local history of Viber Desktop on Linux, macOS (Apple Silicon)

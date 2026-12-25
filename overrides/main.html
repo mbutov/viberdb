@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{#- What search engines and AI services read about viberdb: the program as structured data on the home page. -#}
+{% block extrahead %}
+  {% if page and page.url == "" %}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "viberdb",
+    "description": {{ config.site_description | tojson }},
+    "applicationCategory": "UtilitiesApplication",
+    "applicationSubCategory": "Command line tool",
+    "operatingSystem": "Linux, macOS, Windows",
+    "url": {{ config.site_url | tojson }},
+    "downloadUrl": "https://github.com/mbutov/viberdb/releases/latest",
+    "codeRepository": "https://github.com/mbutov/viberdb",
+    "license": "https://opensource.org/licenses/MIT",
+    "isAccessibleForFree": true,
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"},
+    "author": {"@type": "Person", "name": "Maxim Butov", "url": "https://mbutov.github.io/"},
+    "inLanguage": {{ config.theme.language | tojson }}
+  }
+  </script>
+  {% endif %}
+{% endblock %}
