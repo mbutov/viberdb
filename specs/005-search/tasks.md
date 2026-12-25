@@ -122,7 +122,9 @@ records, FR-017).
   time went into sorting every whole row of the history and into counting the messages of every chat for
   their names. After the two-pass search (this change): 20 of 20 within 1 s, median 0.37 s, at most
   0.62 s; SC-003: the four heavy expressions that are allowed take 0.29-0.38 s, `(\w+\s?)*$` is refused (it
-  matches an empty text). The laptop (29.x) is left: about the same number of rows.
+  matches an empty text). The laptop (29.7, schema 83, 130 866 events; i7-7500U, 4 threads) 2026-12-25 with
+  the same build: 20 of 20 within 1 s, median 0.42 s, at most 0.80 s (`--fuzzy`); the four heavy expressions
+  0.33-0.45 s.
 - [ ] T031 "In the address book" = non-empty `Contact.Name` (R12): compare with the address book of
   the phone for 10 contacts and 10 group members without a name
 - [x] T032 `forwarded`: the ~900 forwarded messages of the history and a fresh forward in a test chat,

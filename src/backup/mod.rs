@@ -401,8 +401,9 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, &p.forget)?;
     forget_files(p, &built.dropped);
-    if let Some(total) = add_sources(&part, p, now_ms, done)? {
-        built.messages = total;
+    if let Some(added) = add_sources(&part, p, now_ms, done)? {
+        built.messages = added.total;
+        built.schema = added.schema;
     }
     if p.forget != history::Forget::Nothing {
         // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003)
@@ -410,24 +411,8 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     }
     // with write access: Windows flushes only a file opened for writing
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
-    // a history that changes its schema is kept as it was (FR-025)
-    if let Some(old) = &old
-        && p.entry.schema_version.is_some()
-        && built.schema != p.entry.schema_version
-    {
-        let from = p.entry.schema_version.unwrap_or_default();
-        let rel = format!("{}/previous/history-{from}-{}.db", p.acc.id, chrono::Utc::now().format("%Y%m%d-%H%M%S"));
-        let (size, md5) = copy_file(old, &manifest::path_in(dir, &rel))?;
-        done.bytes += size;
-        p.entry.schema_changes.push(Kept {
-            time: now_local(),
-            from: Some(from),
-            to: built.schema,
-            path: rel,
-            size,
-            md5,
-            ..Kept::default()
-        });
+    if let Some(old) = &old {
+        done.bytes += keep_previous(dir, &mut p.entry, old, built.schema)?;
     }
     let target = adir.join(&name);
     fs::rename(&part, &target).at(&target)?;
@@ -451,10 +436,30 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     Ok(())
 }
 
-/// Merges the added sources (spec 004) into the history being built at `part`; the messages in it after
-/// them, None without sources.
-fn add_sources(part: &Path, p: &mut Plan<'_>, now_ms: i64, done: &mut Done) -> Result<Option<i64>> {
-    let mut total = None;
+/// A history that changes its schema (to `schema`) is kept as it was (FR-025): `old`, the previous history
+/// of `entry`, copied aside and written down; the bytes written.
+fn keep_previous(dir: &Path, entry: &mut AccountEntry, old: &Path, schema: Option<i64>) -> Result<u64> {
+    let Some(from) = entry.schema_version.filter(|_| schema != entry.schema_version) else {
+        return Ok(0);
+    };
+    let rel = format!("{}/previous/history-{from}-{}.db", entry.id, chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let (size, md5) = copy_file(old, &manifest::path_in(dir, &rel))?;
+    entry.schema_changes.push(Kept {
+        time: now_local(),
+        from: Some(from),
+        to: schema,
+        path: rel,
+        size,
+        md5,
+        ..Kept::default()
+    });
+    Ok(size)
+}
+
+/// Merges the added sources (spec 004) into the history being built at `part`; what the last one left
+/// (the messages and the schema of the history), None without sources.
+fn add_sources(part: &Path, p: &mut Plan<'_>, now_ms: i64, done: &mut Done) -> Result<Option<history::Added>> {
+    let mut last = None;
     for (src, fp) in &p.sources {
         let added = history::add_source(part, src, &p.acc.id, now_ms)?;
         done.added += added.messages;
@@ -465,12 +470,12 @@ fn add_sources(part: &Path, p: &mut Plan<'_>, now_ms: i64, done: &mut Done) -> R
                 show(src)
             ));
         }
-        total = Some(added.total);
         if !p.entry.sources.contains(fp) {
             p.entry.sources.push(fp.clone());
         }
+        last = Some(added);
     }
-    Ok(total)
+    Ok(last)
 }
 
 /// The history of a profile in a schema viberdb does not know, kept aside as it is (FR-026).

@@ -106,8 +106,10 @@ In the PR of Phase 3: the pages link each other.
   and no error on each. On the work computer samples 2, 4, 6-10 give rows; on the small test profiles the
   samples that name the chat ids, tokens and words of the example data of the page (1, 3, 5, 6, 8, 9)
   give none, and there are no calls (7).
-- [ ] T020 `search --type service` on the laptop (29.7): the group service messages 66, 69, 77 are
+- [x] T020 `search --type service` on the laptop (29.7): the group service messages 66, 69, 77 are
   there; `search --deleted` has only code 72 (and marked messages of a backup copy)
+  Done 2026-12-25 on the laptop (29.7, schema 83): `search --type service` gives 82 messages, by code 66: 34,
+  67: 1, 69: 18, 77: 29 (every row of 66, 69, 77 of Events); `search --deleted` gives 59, all of code 72.
 - [x] T021 `viberdb info --plain` on the copies of the Windows research profile (`13.9.0.2`, 40, 67,
   69): `schema_version` is `"13.9.0.2"`, 40, 67, 69, `schema_described` true
   Done 2026-12-25 on the kept profiles of the study in the VM (spec 016 T014): `info` gives
