@@ -43,6 +43,10 @@ pub struct Options<'a> {
     pub cache_dir: PathBuf,
     /// sources to merge in (`--add`, spec 004)
     pub add: &'a [Source],
+    /// what the owner deleted: kept everywhere (`keep_own`, the default), or let go everywhere, or in the
+    /// chats named (ids or names) - `[backup] keep_own_deletions`, `forget_own_deletions_in` (spec 020)
+    pub keep_own: bool,
+    pub forget_in: &'a [String],
 }
 
 /// A source of `backup --add` (spec 004 FR-002): another backup copy, or histories ready to merge (the
@@ -141,6 +145,10 @@ struct Plan<'a> {
     unsupported: bool,
     /// the histories of this account in the added sources, with their fingerprints (spec 004)
     sources: Vec<(PathBuf, String)>,
+    /// where the deletions of the owner leave the copy (spec 020)
+    forget: history::Forget,
+    /// files of messages the owner deleted that leave the copy after the commit
+    gone_files: Vec<String>,
 }
 
 /// The size of a file, 0 when it is not there.
@@ -177,11 +185,19 @@ struct Scope<'a> {
     profile: &'a Profile,
     no_files: bool,
     add: &'a [Source],
+    keep_own: bool,
+    forget_in: &'a [String],
 }
 
 /// What the run does for the account `acc` whose cache is synced (`d`), by the manifest `m`.
-fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted) -> Result<Plan<'a>> {
-    let Scope { dir, profile, no_files, add } = *scope;
+fn plan<'a>(
+    scope: &Scope<'_>,
+    m: &Manifest,
+    acc: &'a Account,
+    d: &'a Decrypted,
+    notes: &mut Vec<String>,
+) -> Result<Plan<'a>> {
+    let Scope { dir, profile, no_files, add, .. } = *scope;
     let mut entry = m.account(&acc.id).cloned().unwrap_or_else(|| AccountEntry::new(&acc.id));
     entry.nick = acc.nick.clone();
     entry.default = acc.default;
@@ -192,7 +208,21 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
         let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
         let rebuild = (!saved).then_some(fingerprint);
         let sources = Vec::new();
-        return Ok(Plan { acc, d, entry, rebuild, copies: Vec::new(), missing: 0, schema, unsupported: true, sources });
+        let forget = history::Forget::Nothing;
+        let gone_files = Vec::new();
+        return Ok(Plan {
+            acc,
+            d,
+            entry,
+            rebuild,
+            copies: Vec::new(),
+            missing: 0,
+            schema,
+            unsupported: true,
+            sources,
+            forget,
+            gone_files,
+        });
     }
     if schema.is_some_and(|s| crate::viber::schema::family(s).is_none()) {
         return fail(format!(
@@ -211,27 +241,85 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
         && (entry.fingerprint == fingerprint
             || (!entry.content.is_empty()
                 && Data::open(&d.cache.db, Some(&acc.id))?.content_fingerprint()? == entry.content));
-    let (mut copies, mut missing) = (Vec::new(), 0);
-    if !no_files {
-        let data = Data::open(&d.cache.db, Some(&acc.id))?;
-        let lacking;
-        (copies, lacking) = plan_message_files(profile, acc, &data, &entry)?;
-        copies.extend(plan_avatars(acc, &data, &entry)?);
-        let dirs: Vec<&Path> =
-            add.iter().filter_map(|s| if let Source::Copy(d) = s { Some(d.as_path()) } else { None }).collect();
-        let from_sources = plan_source_files(&dirs, &acc.id, &entry, &copies)?;
-        // a file the machine lacks and a source has is not missing (004 FR-011)
-        missing = count_of_missing(&lacking, &from_sources);
-        copies.extend(from_sources);
-    }
+    let (copies, missing) = if no_files { (Vec::new(), 0) } else { plan_files(profile, add, acc, d, &entry)? };
     let rebuild = (!same).then_some(fingerprint);
-    Ok(Plan { acc, d, entry, rebuild, copies, missing, schema, unsupported: false, sources })
+    let forget = own_policy(scope, acc, d, notes)?;
+    Ok(Plan {
+        acc,
+        d,
+        entry,
+        rebuild,
+        copies,
+        missing,
+        schema,
+        unsupported: false,
+        sources,
+        forget,
+        gone_files: Vec::new(),
+    })
 }
 
 /// The files of messages neither on the machine nor in a source.
 fn count_of_missing(lacking: &std::collections::HashSet<String>, from_sources: &[Copy]) -> i64 {
     let found = from_sources.iter().filter(|c| c.entry.kind == "file" && lacking.contains(&c.entry.key)).count();
     i64::try_from(lacking.len().saturating_sub(found)).unwrap_or(i64::MAX)
+}
+
+/// The files to copy for the account: of its messages and avatars on the machine, then of the source copies
+/// (004 FR-011); and the files of messages neither has.
+fn plan_files(
+    profile: &Profile,
+    add: &[Source],
+    acc: &Account,
+    d: &Decrypted,
+    entry: &AccountEntry,
+) -> Result<(Vec<Copy>, i64)> {
+    let data = Data::open(&d.cache.db, Some(&acc.id))?;
+    let (mut copies, lacking) = plan_message_files(profile, acc, &data, entry)?;
+    copies.extend(plan_avatars(acc, &data, entry)?);
+    let dirs: Vec<&Path> =
+        add.iter().filter_map(|s| if let Source::Copy(d) = s { Some(d.as_path()) } else { None }).collect();
+    let from_sources = plan_source_files(&dirs, &acc.id, entry, &copies)?;
+    // a file the machine lacks and a source has is not missing (004 FR-011)
+    let missing = count_of_missing(&lacking, &from_sources);
+    copies.extend(from_sources);
+    Ok((copies, missing))
+}
+
+/// Where the deletions of the owner leave the copy for the account (spec 020): the chats of
+/// `forget_own_deletions_in` by id or name on its synced cache; a name that fits no chat is a warning.
+fn own_policy(scope: &Scope<'_>, acc: &Account, d: &Decrypted, notes: &mut Vec<String>) -> Result<history::Forget> {
+    if !scope.keep_own {
+        return Ok(history::Forget::All);
+    }
+    if scope.forget_in.is_empty() {
+        return Ok(history::Forget::Nothing);
+    }
+    let data = Data::open(&d.cache.db, Some(&acc.id))?;
+    let mut chats = std::collections::HashSet::new();
+    for spec in scope.forget_in {
+        match data.resolve_chat(spec) {
+            Ok(c) => {
+                chats.insert(c.id);
+            }
+            Err(e) => notes.push(format!("viberdb: account {}: forget_own_deletions_in: {e}", acc.id)),
+        }
+    }
+    Ok(history::Forget::Chats(chats))
+}
+
+/// The file entries of the messages the owner deleted that left the history: out of the manifest, their
+/// files removed after the commit.
+fn forget_files(p: &mut Plan<'_>, dropped: &[i64]) {
+    if dropped.is_empty() {
+        return;
+    }
+    let dropped: std::collections::HashSet<i64> = dropped.iter().copied().collect();
+    let (gone, kept): (Vec<FileEntry>, Vec<FileEntry>) = std::mem::take(&mut p.entry.files)
+        .into_iter()
+        .partition(|f| f.token.as_i64().is_some_and(|t| dropped.contains(&t)));
+    p.entry.files = kept;
+    p.gone_files.extend(gone.into_iter().map(|f| f.path));
 }
 
 /// The history of the account `id` in each added source (spec 004) with its fingerprint
@@ -310,9 +398,14 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint()?;
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut built = history::build(&part, old.as_deref(), &p.acc.id, now_ms)?;
+    let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, &p.forget)?;
+    forget_files(p, &built.dropped);
     if let Some(total) = add_sources(&part, p, now_ms, done)? {
         built.messages = total;
+    }
+    if p.forget != history::Forget::Nothing {
+        // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003)
+        rusqlite::Connection::open(&part)?.execute_batch("VACUUM")?;
     }
     // with write access: Windows flushes only a file opened for writing
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
@@ -449,8 +542,10 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     };
     let caches = sync_caches(profile, o, &accs, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
-    let scope = Scope { dir: &dir, profile, no_files: o.no_files, add: o.add };
-    let mut plans = accs.iter().zip(&caches).map(|(acc, d)| plan(&scope, &m, acc, d)).collect::<Result<Vec<_>>>()?;
+    let scope =
+        Scope { dir: &dir, profile, no_files: o.no_files, add: o.add, keep_own: o.keep_own, forget_in: o.forget_in };
+    let mut plans =
+        accs.iter().zip(&caches).map(|(acc, d)| plan(&scope, &m, acc, d, &mut notes)).collect::<Result<Vec<_>>>()?;
     check_space(&dir, &plans)?;
     let mut dones = Vec::new();
     let mut failed = false;
@@ -463,6 +558,11 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let only = only_sources::run(&dir, &mut m, &accs, o, &mut notes)?;
     if before.as_ref().is_none_or(|b| b.accounts != m.accounts) {
         commit(&dir, &mut m, &plans)?;
+        for p in &plans {
+            for f in &p.gone_files {
+                let _ = fs::remove_file(manifest::path_in(&dir, f));
+            }
+        }
         for o in &only {
             remove_old_generations(&dir, &o.entry);
         }

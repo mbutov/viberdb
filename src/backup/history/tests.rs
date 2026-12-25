@@ -557,3 +557,48 @@ fn the_journal_of_a_source_is_merged_without_repeats() {
         assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 3, "{name}: two of its own, one new");
     });
 }
+
+#[test]
+fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
+    // spec 020: Alice's "hi" deleted for everyone by her, the owner's own "hello" deleted for everyone by the
+    // owner, Alice's "secret" deleted for the owner (the row is gone)
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        later.messages.retain(|m| m.5 != 103);
+        later.messages[0] = (1, 0, 0, 10, 2, 101, DELETED_FOR_EVERYONE, "");
+        later.messages[1] = (2, 1, 1, 10, 1, 102, DELETED_FOR_EVERYONE, "");
+        let build_with = |previous: &Path, forget: &Forget| {
+            let dir = tempfile::tempdir().unwrap();
+            let history = dir.path().join("h.db");
+            make(&history, split, &later);
+            let built = build_forgetting(&history, Some(previous), "375000000001", NOW, forget).unwrap();
+            (dir, history, built)
+        };
+        let (_d, kept, built) = build_with(&one.history, &Forget::Nothing);
+        assert!(built.dropped.is_empty(), "{name}");
+        let all = texts(&kept, 10);
+        assert!(all.contains(&("hi".into(), "everyone".into())) && all.contains(&("hello".into(), "everyone".into())));
+        assert!(all.contains(&("secret".into(), "me".into())), "{name}: {all:?}");
+
+        let (_d, gone, built) = build_with(&one.history, &Forget::All);
+        let mut dropped = built.dropped.clone();
+        dropped.sort_unstable();
+        assert_eq!(dropped, [102, 103], "{name}");
+        let left = texts(&gone, 10);
+        assert!(left.contains(&("hi".into(), "everyone".into())), "{name}: what others deleted stays: {left:?}");
+        assert!(!left.iter().any(|(t, _)| t == "hello" || t == "secret"), "{name}: {left:?}");
+        assert_eq!(built.deleted, 1, "{name}");
+
+        // only in the chats listed: chat 10 is not, so everything stays
+        let (_d, _, built) = build_with(&one.history, &Forget::Chats([20].into()));
+        assert!(built.dropped.is_empty(), "{name}");
+
+        // what an earlier run kept marked leaves at the next run with the policy
+        let (_d2, again, built) = build_with(&kept, &Forget::All);
+        let mut dropped = built.dropped.clone();
+        dropped.sort_unstable();
+        assert_eq!(dropped, [102, 103], "{name}");
+        assert!(!texts(&again, 10).iter().any(|(t, _)| t == "hello" || t == "secret"), "{name}");
+    });
+}

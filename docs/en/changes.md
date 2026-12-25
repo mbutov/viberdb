@@ -31,6 +31,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   FR-011).
 * `backup --add`: the journal of members of a source copy no longer repeats the events the copy has (spec
   004 FR-025).
+* `backup`: `[backup] keep_own_deletions = "none"` or `forget_own_deletions_in = [chats]` in `config.toml`
+  lets what the owner deleted leave the copy at the next run, with its files and without a byte of its
+  text; what others deleted stays (spec 020).
 
 ## 0.8.0 (2026-12-24)
 

@@ -15,6 +15,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+pub use self::merge::Forget;
 use self::merge::{Mode, load_messages, merge};
 use crate::base::error::Result;
 use crate::base::sqlite;
@@ -44,6 +45,8 @@ pub struct Built {
     pub deleted: i64,
     pub schema: Option<i64>,
     pub viber_version: Option<String>,
+    /// tokens of the messages the owner deleted that left the history (spec 020)
+    pub dropped: Vec<i64>,
 }
 
 /// The schema and the Viber version of a database file.
@@ -153,8 +156,15 @@ fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
 /// Turns `work`, a page copy of the cache of the account `phone`, into the history of the copy, with the
 /// previous history `old` (if any) carried over; `now_ms` is the time deletions are noticed at. When the
 /// schemas differ, the older side is translated first; the history never goes to an older schema.
+#[cfg(test)]
 pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Result<Built> {
+    build_forgetting(work, old, phone, now_ms, &Forget::Nothing)
+}
+
+/// `build`, with the deletions of the owner leaving the history where `forget` says (spec 020).
+pub fn build_forgetting(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64, forget: &Forget) -> Result<Built> {
     let con = Connection::open(work)?;
+    let mut dropped = Vec::new();
     // as Viber: no foreign keys (the bundled SQLite turns them on); rows are carried over in any order,
     // and a cascade must not delete anything
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
@@ -181,7 +191,8 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
-        let merged = merge(&con, phone, now_ms, Mode::Previous).and_then(|m| {
+        let merged = merge(&con, phone, (now_ms, Mode::Previous, forget)).and_then(|m| {
+            dropped = m.dropped;
             let n = m.new_messages;
             if let Meeting::ProfileUp = how {
                 keep_indexes(&con)?;
@@ -214,6 +225,7 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         deleted: count(&con, "select count(*) from ViberdbDeleted")?,
         schema: schema_version(&con, "main"),
         viber_version: viber_version(&con, "main"),
+        dropped,
     })
 }
 
@@ -246,6 +258,7 @@ fn holds(con: &Connection) -> Result<Built> {
         deleted: count(con, "select count(*) from ViberdbDeleted")?,
         schema: schema_version(con, "main"),
         viber_version: viber_version(con, "main"),
+        dropped: Vec::new(),
     })
 }
 
@@ -287,7 +300,7 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
     }
     con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
     con.execute_batch("begin")?;
-    let (messages, apart) = match merge(&con, phone, now_ms, Mode::Source) {
+    let (messages, apart) = match merge(&con, phone, (now_ms, Mode::Source, &Forget::Nothing)) {
         Ok(m) => {
             con.execute_batch("commit")?;
             (m.carried, m.apart)

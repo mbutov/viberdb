@@ -22,11 +22,23 @@ pub struct Config {
     pub backup_dir: Option<PathBuf>,
     /// `[backup] every`: the least seconds between two updates of the copy
     pub backup_every: Option<u64>,
+    /// `[backup] keep_own_deletions`: `all` (true, the default) keeps what the owner deleted in the copy,
+    /// marked; `none` lets it leave (spec 020 FR-002)
+    pub keep_own_deletions: bool,
+    /// `[backup] forget_own_deletions_in`: chats (ids or names) where the owner's deletions leave the copy
+    pub forget_own_deletions_in: Vec<String>,
 }
 
 impl Config {
     pub fn defaults(path: PathBuf) -> Config {
-        Config { path, check_days: DEFAULT_CHECK_DAYS, backup_dir: None, backup_every: None }
+        Config {
+            path,
+            check_days: DEFAULT_CHECK_DAYS,
+            backup_dir: None,
+            backup_every: None,
+            keep_own_deletions: true,
+            forget_own_deletions_in: Vec::new(),
+        }
     }
 }
 
@@ -132,7 +144,9 @@ enum Value {
     Int(i64),
     Str(String),
     Bool(bool),
-    /// an array, a date, an inline table: fine for a key viberdb does not know
+    /// a one-line array of strings and integers (as text)
+    List(Vec<String>),
+    /// a date, an inline table, another array: fine for a key viberdb does not know
     Other,
 }
 
@@ -173,6 +187,15 @@ fn parse(text: &str) -> Result<Config, String> {
                 Value::Int(n) if n > 0 => c.backup_every = u64::try_from(n).ok(),
                 _ => return Err(at("every must be a number of seconds")),
             },
+            ("backup", "keep_own_deletions") => match value {
+                Value::Str(v) if v == "all" => c.keep_own_deletions = true,
+                Value::Str(v) if v == "none" => c.keep_own_deletions = false,
+                _ => return Err(at("keep_own_deletions must be \"all\" or \"none\"")),
+            },
+            ("backup", "forget_own_deletions_in") => match value {
+                Value::List(chats) => c.forget_own_deletions_in = chats,
+                _ => return Err(at("forget_own_deletions_in must be a list of chats: [\"Name\", 123]")),
+            },
             _ => {}
         }
     }
@@ -204,6 +227,9 @@ fn value_of(v: &str) -> Result<Value, String> {
         }
         return Err("a string without its closing quote".into());
     }
+    if let Some(list) = v.strip_prefix('[') {
+        return Ok(list_of(list).map_or(Value::Other, Value::List));
+    }
     let v = v.split('#').next().unwrap_or("").trim();
     Ok(match v {
         "" => return Err("no value".into()),
@@ -211,6 +237,44 @@ fn value_of(v: &str) -> Result<Value, String> {
         "false" => Value::Bool(false),
         _ => v.replace('_', "").parse::<i64>().map_or(Value::Other, Value::Int),
     })
+}
+
+/// The items of a one-line array after its `[`: quoted strings (no escapes but `\"` and `\\`) and integers;
+/// None for anything else (a nested array, a table, an unclosed array).
+fn list_of(rest: &str) -> Option<Vec<String>> {
+    let mut out = Vec::new();
+    let mut chars = rest.chars().peekable();
+    loop {
+        while chars.peek().is_some_and(|c| c.is_whitespace() || *c == ',') {
+            chars.next();
+        }
+        match chars.next()? {
+            ']' => {
+                let tail: String = chars.collect();
+                let tail = tail.trim();
+                return (tail.is_empty() || tail.starts_with('#')).then_some(out);
+            }
+            '"' => {
+                let mut item = String::new();
+                loop {
+                    match chars.next()? {
+                        '"' => break,
+                        '\\' => item.push(chars.next().filter(|c| matches!(c, '"' | '\\'))?),
+                        c => item.push(c),
+                    }
+                }
+                out.push(item);
+            }
+            c if c.is_ascii_digit() || c == '-' => {
+                let mut item = c.to_string();
+                while chars.peek().is_some_and(char::is_ascii_digit) {
+                    item.extend(chars.next());
+                }
+                out.push(item);
+            }
+            _ => return None,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -231,6 +295,23 @@ mod tests {
         let text = "[backup]\ndir = \"/backup/viber # not a comment\"\nlist = [1, 2]\nwhen = 2026-12-24\n\
                     [update]\ncheck_days = 14\n[future.table]\nx = { a = 1 }\n";
         assert_eq!(parse(text).unwrap().check_days, 14);
+    }
+
+    #[test]
+    fn what_the_owner_deleted() {
+        let c = parse("").unwrap();
+        assert!(c.keep_own_deletions && c.forget_own_deletions_in.is_empty(), "the default keeps everything");
+        let c = parse("[backup]\nkeep_own_deletions = \"none\"\nforget_own_deletions_in = [\"Family\", 42, \"a \\\"b\\\"\"] # x\n")
+            .unwrap();
+        assert!(!c.keep_own_deletions);
+        assert_eq!(c.forget_own_deletions_in, ["Family", "42", "a \"b\""]);
+        assert_eq!(
+            parse("[backup]\nforget_own_deletions_in = []").unwrap().forget_own_deletions_in,
+            Vec::<String>::new()
+        );
+        assert!(parse("[backup]\nkeep_own_deletions = \"some\"").unwrap_err().contains("\"all\" or \"none\""));
+        assert!(parse("[backup]\nforget_own_deletions_in = [[1]]").unwrap_err().contains("a list of chats"));
+        assert!(parse("[other]\nlist = [[1], {a = 1}]").is_ok(), "an array viberdb does not read elsewhere");
     }
 
     #[test]

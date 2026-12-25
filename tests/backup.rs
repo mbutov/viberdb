@@ -1163,3 +1163,61 @@ fn files_a_source_copy_has_come_from_it() {
     let again = v.backup(&["--add", old.to_str().unwrap()]);
     assert_eq!(again[0]["files"].as_i64(), Some(0), "{again:?}");
 }
+
+/// Every file under `dir` whose bytes hold `text`.
+fn files_holding(dir: &Path, text: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    for p in snapshot(dir).keys() {
+        let bytes = fs::read(p).unwrap();
+        if bytes.windows(text.len()).any(|w| w == text.as_bytes()) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+#[test]
+fn what_the_owner_deleted_leaves_no_byte_in_the_copy() {
+    // spec 020 SC-001: the owner's own message deleted for them, Alice's deleted for everyone by her
+    let v = Viber::with_history(&format!(
+        "{HISTORY}
+         insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body) values
+             (5, 1765000240000, 1, 10, 1, 1004, 1, 'MARKER-own-7f3a'),
+             (6, 1765000300000, 0, 10, 2, 1005, 1, 'MARKER-theirs-91bc');"
+    ));
+    let config = v.dir.path().join("config.toml");
+    let run = |v: &Viber, cfg: &str| {
+        fs::write(&config, cfg).unwrap();
+        let profile = v.profile.to_str().unwrap().to_string();
+        let r = Command::new(BIN)
+            .args(["--profile", &profile, "--format", "json", "backup", v.backup_dir().to_str().unwrap()])
+            .env("XDG_CACHE_HOME", v.cache())
+            .env("VIBERDB_CONFIG", &config)
+            .output()
+            .unwrap();
+        assert!(r.status.success(), "{}", String::from_utf8_lossy(&r.stderr));
+    };
+    let none = "[backup]\nkeep_own_deletions = \"none\"\n";
+    let mut v = v;
+    run(&v, none);
+    assert!(!files_holding(&v.backup_dir(), "MARKER-own-7f3a").is_empty(), "kept while it is in Viber");
+    v.writes(
+        "delete from Events where Token = 1004; update Events set MessageType = 72, Body = null where Token = 1005;",
+    );
+    run(&v, none);
+    assert_eq!(files_holding(&v.backup_dir(), "MARKER-own-7f3a"), Vec::<PathBuf>::new(), "no byte of it is left");
+    let kept: Vec<String> = v
+        .on_copy(&["--format", "json", "messages", "Alice"])
+        .iter()
+        .map(|m| {
+            format!(
+                "{}|{}",
+                m["text"].as_str().unwrap_or(""),
+                m.get("deleted_for").and_then(Value::as_str).unwrap_or("-")
+            )
+        })
+        .collect();
+    assert!(kept.contains(&"MARKER-theirs-91bc|everyone".to_string()), "what Alice deleted stays: {kept:?}");
+    assert!(!kept.iter().any(|k| k.starts_with("MARKER-own")), "{kept:?}");
+    assert_eq!(check(&v, false), (0, vec![]));
+}

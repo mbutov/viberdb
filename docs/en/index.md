@@ -388,6 +388,20 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   the profile is not a deletion (a profile restored in part after reinstalling), nor is a post the
   cleanup of a community removed. Reactions are those of the profile. Changes of the members of chats
   are written to `ViberdbMembers`. See [the viberdb tables](schema.md#viberdb-tables-in-a-backup-copy).
+* What the owner deleted (a message deleted for themselves, a cleared chat, their own message deleted
+  for everyone) stays too, unless `config.toml` says otherwise; a message someone else deleted for
+  everyone always stays:
+
+  ```toml
+  [backup]
+  # "all" (the default) keeps what the owner deleted, marked; "none" lets it leave the copy
+  keep_own_deletions = "none"
+  # or only in these chats (ids or names), whatever keep_own_deletions says
+  forget_own_deletions_in = ["Family", 123]
+  ```
+
+  At the next run such a message leaves the history with its marks, reactions and copied files, also
+  when an earlier run kept it; the history is then written compactly, so no free page holds its text.
 * When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
   translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in
   `unsupported/` and the run fails with code 1: upgrade viberdb.
