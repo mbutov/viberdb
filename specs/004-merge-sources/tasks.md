@@ -27,9 +27,11 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 3: Content rules
 
-- [ ] T007 `backup/history/edits.rs`: which version wins (R2) with unit tests for FR-008, FR-009
-  In part (2026-12-25): a message the history saw in the profile is never changed by a source (R2); the
-  comparison of edits between two sources (a message only sources had) is not done.
+- [x] T007 Which version wins (R2) with unit tests for FR-008, FR-009
+  A message the history saw in the profile is never changed by a source (R2). A message only sources had
+  takes the content of a source with a later edit (the latest edit event naming its token; edited beats
+  unedited, a tie keeps the history), and stays one no profile showed (2026-12-25, `Judge::later_edit` in
+  `merge.rs`, `viber::merge::edit_times`; test `a_later_edit_of_a_source_wins_on_a_message_only_sources_had`).
 - [x] T008 Content for deleted-for-everyone and marked messages from a source (FR-009); the mark stays
 - [x] T009 Times (FR-010): the first time stays, a difference over a minute warns with the token
 - [x] T010 Reactions (FR-026)
