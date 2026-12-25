@@ -548,10 +548,12 @@ not open by itself):
 4. Start Viber: it opens the file and encrypts it with the key of the new machine.
 
 Checked with Windows Viber 29.9.2 on an activated profile (2026-12-24): the history was kept and the
-file was encrypted with the machine-id key on the first start. Received files are not in the database:
-copy `ViberDownloads` too. Not checked yet: another machine (the check put the file back into the same
-profile), and a database of a newer Viber put under an older one. Keep
-the copy from step 3 until the history looks right.
+file was encrypted with the machine-id key on the first start. Checked from another machine and an
+older Viber (2026-12-25): the history of macOS Viber 29.9.2 (schema 85) put into an activated Windows
+profile of Viber 29.11 of the same account: Viber updated it to schema 86 and encrypted it with the key
+of the Windows machine, every message was there. Received files are not in the database: copy
+`ViberDownloads` too. Not checked: a database of a newer Viber put under an older one (an older Viber
+does not update a newer schema; do not do it). Keep the copy from step 3 until the history looks right.
 
 ## Privacy
 
