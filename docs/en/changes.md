@@ -5,6 +5,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.10.0 (not released yet)
 
+* `viberdb mcp` also serves the clients of the earlier MCP revisions (2024-11-05 to 2025-11-25): they begin
+  with `initialize` and get results of the revision they agreed on; clients of 2026-07-28 are served as
+  before. Before, such a client got only an error, and the catalogs that check a server through such a
+  client (Glama) could not start viberdb.
 * The skill and the npm page no longer say that `export` writes Markdown: it writes HTML pages, the
   files of the messages and JSON Lines (spec 003 FR-016).
 

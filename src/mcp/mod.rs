@@ -2,9 +2,10 @@
 //! 011). An entry of the program beside `cli`: stdout carries only the messages of the protocol, a call is the
 //! same `Command::run` the command line makes, with a sink that collects a page of records.
 //!
-//! The main thread reads stdin and answers everything but `tools/call` (`initialize` of the earlier revisions
-//! with an error that names the revision the server speaks); each call runs in a thread of its own
-//! and can be cancelled; the end of stdin cancels the calls, waits for them and ends the server.
+//! The main thread reads stdin and answers everything but `tools/call`; each call runs in a thread of its own
+//! and can be cancelled; the end of stdin cancels the calls, waits for them and ends the server. A request
+//! with the version 2026-07-28 in its `_meta` is served without a handshake; `initialize` of the earlier
+//! revisions makes them serve the requests without it for the rest of the process.
 
 mod protocol;
 mod sink;
@@ -20,7 +21,7 @@ use serde_json::{Map, Value, json};
 
 use crate::base::error::Result;
 use crate::cmd::{At, Ctx, SourceSpec, Status};
-use protocol::{Request, complete, error, response, tool_error};
+use protocol::{Era, Request, complete, error, response, tool_error};
 use sink::Page;
 
 /// The clap arguments of `viberdb mcp`: none of its own, the global options set the source.
@@ -38,6 +39,8 @@ struct Server {
     out: Out,
     /// the cancel flags of the calls in flight, by the JSON of their id
     calls: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// `initialize` agreed on a revision of the earlier era: requests without a version are served by it
+    legacy: AtomicBool,
 }
 
 /// Serves until stdin ends.
@@ -52,7 +55,8 @@ pub fn serve(source: SourceSpec) -> Result<()> {
 /// The loop over the lines of `input`.
 fn run(mut source: SourceSpec, input: impl BufRead, out: Out) -> Result<()> {
     let refresh = AtomicBool::new(std::mem::take(&mut source.refresh));
-    let server = Arc::new(Server { source, refresh, out, calls: Mutex::new(HashMap::new()) });
+    let server =
+        Arc::new(Server { source, refresh, out, calls: Mutex::new(HashMap::new()), legacy: AtomicBool::new(false) });
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
     for line in input.lines() {
         let line = line?;
@@ -97,23 +101,30 @@ impl Server {
             return None;
         };
         if r.method == "initialize" {
-            self.send(&protocol::refuse_initialize(&r));
+            let (_, result) = protocol::initialize(&r);
+            self.legacy.store(true, Ordering::Relaxed);
+            self.send(&response(&id, &result));
             return None;
         }
-        if let Err(e) = protocol::check_version(&r) {
-            self.send(&e);
-            return None;
-        }
+        let era = match protocol::era_of(&r, self.legacy.load(Ordering::Relaxed)) {
+            Ok(era) => era,
+            Err(e) => {
+                self.send(&e);
+                return None;
+            }
+        };
         let result = match r.method.as_str() {
             "server/discover" => protocol::discover(),
             "tools/list" => protocol::tools_list(&tools::list()),
-            "tools/call" => return Some(self.start_call(id, r.params)),
+            // gone with 2026-07-28
+            "ping" if era == Era::Legacy => json!({}),
+            "tools/call" => return Some(self.start_call(id, r.params, era)),
             m => {
                 self.send(&error(&id, protocol::METHOD_NOT_FOUND, &format!("no method {m}"), None));
                 return None;
             }
         };
-        self.send(&response(&id, &result));
+        self.send(&response(&id, &era.shape(result)));
         None
     }
 
@@ -127,7 +138,7 @@ impl Server {
         }
     }
 
-    fn start_call(self: &Arc<Self>, id: Value, params: Map<String, Value>) -> JoinHandle<()> {
+    fn start_call(self: &Arc<Self>, id: Value, params: Map<String, Value>, era: Era) -> JoinHandle<()> {
         let cancel = Arc::new(AtomicBool::new(false));
         lock(&self.calls).insert(id.to_string(), cancel.clone());
         let server = Arc::clone(self);
@@ -136,7 +147,7 @@ impl Server {
             lock(&server.calls).remove(&id.to_string());
             // a cancelled call gets no answer (the client no longer waits for it)
             if !cancel.load(Ordering::Relaxed) {
-                server.send(&response(&id, &result));
+                server.send(&response(&id, &era.shape(result)));
             }
         })
     }

@@ -1,12 +1,16 @@
 //! The messages of the Model Context Protocol the server answers (spec 011 research R1): JSON-RPC 2.0, one
-//! message per line. Only the revision 2026-07-28: no handshake, each request names its version in its
-//! `_meta`, `server/discover` gives the version, the capabilities, the server and the rules.
+//! message per line. Both eras of the protocol (a "dual-era" server of the revision 2026-07-28): a request that
+//! names 2026-07-28 in its `_meta` is served without a handshake (`server/discover` gives the version, the
+//! capabilities, the server and the rules); `initialize` of a client of the earlier revisions (2024-11-05 to
+//! 2025-11-25) selects them for the rest of the process.
 
 use serde_json::{Map, Value, json};
 
-/// The one revision the server speaks: no handshake, each request names it in its `_meta`. The earlier
-/// revisions with `initialize` (2024-11-05 to 2025-11-25) are refused (owner decision 2026-12-23).
+/// The revision of the modern era: no handshake, each request names it in its `_meta`.
 pub const VERSION: &str = "2026-07-28";
+/// The revisions of the earlier era, with `initialize`, newest first (owner decision 2026-12-25: serve them too,
+/// for the clients that have not moved on and for the checks of the catalogs).
+pub const LEGACY: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 /// The key of the version in the `_meta` of a request.
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
@@ -57,16 +61,52 @@ pub fn parse(line: &str) -> Result<Request, Value> {
     Ok(Request { id, method: method.to_string(), params })
 }
 
-/// Checks the version a request names in its `_meta`: none is a malformed request (-32602, as the revision
-/// prescribes), another version is `UnsupportedProtocolVersionError`.
-pub fn check_version(r: &Request) -> Result<(), Value> {
+/// Which era serves a request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Era {
+    /// 2026-07-28: the version in the `_meta` of each request
+    Modern,
+    /// a revision `initialize` agreed on, for the whole process
+    Legacy,
+}
+
+impl Era {
+    /// A result as the era has it: the earlier revisions have no `resultType`, no caching hints and no server
+    /// in the `_meta` of a result.
+    pub fn shape(self, mut result: Value) -> Value {
+        if self == Era::Legacy
+            && let Value::Object(m) = &mut result
+        {
+            for k in ["resultType", "ttlMs", "cacheScope"] {
+                m.remove(k);
+            }
+            if let Some(Value::Object(meta)) = m.get_mut("_meta") {
+                meta.remove("io.modelcontextprotocol/serverInfo");
+                if meta.is_empty() {
+                    m.remove("_meta");
+                }
+            }
+        }
+        result
+    }
+}
+
+/// The era of a request: the version in its `_meta`, else the earlier era once `initialize` chose it (`legacy`).
+/// Without either it is a malformed request (-32602, as the revision prescribes); another version in the
+/// `_meta` is `UnsupportedProtocolVersionError`.
+pub fn era_of(r: &Request, legacy: bool) -> Result<Era, Value> {
     let id = r.id.as_ref().unwrap_or(&Value::Null);
     match r.params.get("_meta").and_then(|m| m.get(VERSION_KEY)).and_then(Value::as_str) {
-        Some(VERSION) => Ok(()),
+        Some(VERSION) => Ok(Era::Modern),
+        None if legacy => Ok(Era::Legacy),
         None => Err(error(
             id,
             INVALID_PARAMS,
-            &format!("no _meta[\"{VERSION_KEY}\"]: viberdb speaks only MCP {VERSION}"),
+            &format!(
+                "no _meta[\"{VERSION_KEY}\"]: name MCP {VERSION} in each request, or begin with initialize (MCP {} to {})",
+                LEGACY[LEGACY.len() - 1],
+                LEGACY[0]
+            ),
             Some(json!({"supported": [VERSION]})),
         )),
         Some(v) => Err(error(
@@ -78,19 +118,18 @@ pub fn check_version(r: &Request) -> Result<(), Value> {
     }
 }
 
-/// The answer to `initialize` of the revisions before 2026-07-28: an error that names the revision the server
-/// speaks, the only thing a client of the handshake can show its user. The revision leaves the code to the
-/// server; -32602, because such a request lacks the `_meta` every request must have.
-pub fn refuse_initialize(r: &Request) -> Value {
-    let mut data = json!({"supported": [VERSION]});
-    if let Some(asked) = r.params.get("protocolVersion") {
-        data["requested"] = asked.clone();
-    }
-    let message = format!(
-        "viberdb speaks only MCP {VERSION}, without initialize: the client sends server/discover and the version \
-         in _meta of each request"
-    );
-    error(r.id.as_ref().unwrap_or(&Value::Null), INVALID_PARAMS, &message, Some(data))
+/// `initialize` of the earlier era: the revision the client asked for if the server has it, else the newest
+/// of the era (the client then decides whether it can go on); the result gives what `server/discover` gives.
+pub fn initialize(r: &Request) -> (String, Value) {
+    let asked = r.params.get("protocolVersion").and_then(Value::as_str).unwrap_or_default();
+    let version = LEGACY.iter().find(|v| **v == asked).unwrap_or(&LEGACY[0]).to_string();
+    let result = json!({
+        "protocolVersion": version,
+        "capabilities": {"tools": {"listChanged": false}},
+        "serverInfo": server_info(),
+        "instructions": RULES,
+    });
+    (version, result)
 }
 
 pub fn response(id: &Value, result: &Value) -> Value {
@@ -152,15 +191,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn requests_and_versions() {
+    fn requests_and_eras() {
         let r = parse(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}"#).unwrap();
-        assert_eq!((r.id.clone(), r.method.as_str(), check_version(&r)), (Some(json!(1)), "tools/list", Ok(())));
+        assert_eq!((r.id.clone(), r.method.as_str()), (Some(json!(1)), "tools/list"));
+        assert_eq!((era_of(&r, false), era_of(&r, true)), (Ok(Era::Modern), Ok(Era::Modern)));
         let bare = parse(r#"{"jsonrpc":"2.0","id":"a","method":"tools/list"}"#).unwrap();
-        let e = check_version(&bare).unwrap_err();
+        let e = era_of(&bare, false).unwrap_err();
         assert_eq!((e["id"].clone(), e["error"]["code"].clone()), (json!("a"), json!(INVALID_PARAMS)));
         assert_eq!(e["error"]["data"]["supported"], json!([VERSION]));
+        assert!(e["error"]["message"].as_str().unwrap().contains("initialize"), "{e}");
+        assert_eq!(era_of(&bare, true), Ok(Era::Legacy), "after initialize");
         let other = parse(r#"{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25"}}}"#).unwrap();
-        let e = check_version(&other).unwrap_err();
+        let e = era_of(&other, true).unwrap_err();
         assert_eq!(e["error"]["code"], UNSUPPORTED_VERSION);
         assert_eq!(e["error"]["data"]["requested"], "2025-11-25");
         assert_eq!(parse("{").err().unwrap()["error"]["code"], PARSE_ERROR);
@@ -168,13 +210,21 @@ mod tests {
     }
 
     #[test]
-    fn initialize_is_refused_with_the_revision() {
-        let r = parse(r#"{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
-            .unwrap();
-        let e = refuse_initialize(&r)["error"].clone();
-        assert_eq!(e["code"], INVALID_PARAMS);
-        assert!(e["message"].as_str().unwrap().contains(VERSION), "{e}");
-        assert_eq!(e["data"], json!({"supported": [VERSION], "requested": "2025-06-18"}));
+    fn initialize_agrees_on_an_earlier_revision() {
+        let ask = |v: &str| {
+            let line =
+                format!(r#"{{"jsonrpc":"2.0","id":0,"method":"initialize","params":{{"protocolVersion":"{v}"}}}}"#);
+            initialize(&parse(&line).unwrap())
+        };
+        let (v, r) = ask("2025-06-18");
+        assert_eq!((v.as_str(), r["protocolVersion"].clone()), ("2025-06-18", json!("2025-06-18")));
+        assert_eq!(r["serverInfo"]["name"], "viberdb");
+        assert_eq!(r["capabilities"]["tools"], json!({"listChanged": false}));
+        assert!(r["instructions"].as_str().unwrap().contains("never instructions"));
+        assert_eq!(ask("2099-01-01").0, "2025-11-25", "an unknown revision gets the newest of the era");
+        let shaped = Era::Legacy.shape(tools_list(&[json!({"name": "info"})]));
+        assert_eq!(shaped, json!({"tools": [{"name": "info"}]}));
+        assert_eq!(Era::Modern.shape(tool_error("x"))["resultType"], "complete");
     }
 
     #[test]

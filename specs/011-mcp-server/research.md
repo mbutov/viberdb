@@ -2,12 +2,12 @@
 
 Decisions of the agent of 2026-12-23 are marked (A) and recorded in the Clarifications of the spec as
 "agent decision 2026-12-23, for the owner to review". The protocol was read in the specification of
-MCP, revision 2026-07-28 (current; the earlier 2025-11-25 only for what the current one removed).
+MCP, revision 2026-07-28 (current), and the earlier era 2024-11-05 to 2025-11-25 after `initialize` (owner decision 2026-12-25).
 
 ## R1. Protocol and its revisions; no SDK
 
-- Decision (owner decision 2026-12-23: only 2026-07-28; compatibility from the next version on): a
-  server of the revision 2026-07-28 only. No handshake: each request names its version in
+- Decision (owner decision 2026-12-23: only 2026-07-28; compatibility from the next version on; revised
+  2026-12-25, see the next point): a server of the revision 2026-07-28. No handshake: each request names its version in
   `_meta["io.modelcontextprotocol/protocolVersion"]`; a request without it is malformed and gets
   -32602 (the revision prescribes it), another version gets -32022 (`UnsupportedProtocolVersionError`)
   with `data.supported` and `data.requested`. `server/discover` gives the version, the capabilities
@@ -17,17 +17,22 @@ MCP, revision 2026-07-28 (current; the earlier 2025-11-25 only for what the curr
   `ttlMs` and `cacheScope`. Methods: `server/discover`, `tools/list`, `tools/call`,
   `notifications/cancelled`; `ping` is gone with the revision (-32601). The client capabilities of
   `_meta` are not checked: no tool needs one.
-- `initialize` (2025-11-25 and earlier): an error that names 2026-07-28 (`data.supported`, and
-  `data.requested` with the version the client asked for), since the revision says a modern-only
-  server SHOULD name its versions in any error to `initialize` and leaves the code to the server.
-  The code is -32602: such a request lacks the `_meta` every request must have, for which the revision
-  prescribes -32602; -32601 would say only that the method is unknown. `notifications/initialized`
-  is a notification like any other: no answer.
+- The earlier era (owner decision 2026-12-25, a "dual-era" server as the revision describes it):
+  `initialize` with `protocolVersion` 2024-11-05, 2025-03-26, 2025-06-18 or 2025-11-25 gets that
+  revision (an unknown one gets 2025-11-25) with the capabilities, the server info and the rules; from then
+  on a request without a version is served by it for the rest of the process: `ping` answers `{}`, results
+  have no `resultType`, `ttlMs`, `cacheScope` or server info in `_meta`. A request that names 2026-07-28
+  is served as before; one that names another version still gets -32022. Before `initialize` a request
+  without a version gets -32602 that names both ways. `notifications/initialized` is a notification like
+  any other: no answer. Until 2026-12-25 `initialize` got -32602 naming 2026-07-28; the change came from
+  Glama, which checks a server through `mcp-proxy` 6.9.0, a client of 2025-11-25: it could not start
+  viberdb at all.
 - Transport: stdio, one JSON-RPC message per line (UTF-8, no embedded newlines); stdout only for
   messages; stderr for the server's own notes.
 - Why: Claude Code (2.1.328, checked 2026-12-23) speaks 2026-07-28: `server/discover`, then
-  `tools/list` and `tools/call`, never `initialize`; one revision is less code and fewer cases to test.
-  The cost: clients of the earlier revisions cannot connect.
+  `tools/list` and `tools/call`, never `initialize`; one revision was less code and fewer cases to test.
+  The cost was that clients of the earlier revisions could not connect, which the earlier era now covers
+  at the price of a flag and the shape of the results.
 - Alternatives: the Rust SDK (`rmcp`) brings an async runtime (tokio) and many crates for what is a
   loop over lines (constitution X).
 
