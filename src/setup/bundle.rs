@@ -34,7 +34,7 @@ impl Lang {
 }
 
 /// The pages of the whole documentation (llms-full.txt), in the order of the site.
-const PAGES: [&str; 7] = ["index", "changes", "keys", "schema", "codes", "queries", "versions"];
+const PAGES: [&str; 8] = ["index", "faq", "changes", "keys", "schema", "codes", "queries", "versions"];
 /// The pages of `docs schema` (spec 014 FR-007): the tables, the codes, the samples, the versions and
 /// transitions.
 const SCHEMA_PAGES: [&str; 4] = ["schema", "codes", "queries", "versions"];

@@ -3,6 +3,13 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.10.1 (2026-12-25)
+
+* The site: a page of questions (opening an encrypted viber.db, export, backup, moving the history, search,
+  agents), titles and descriptions of the pages that say what viberdb does, and the program as structured
+  data on the home page; `viberdb docs --full` and `llms-full.txt` carry the questions too. No change in
+  the program.
+
 ## 0.10.0 (2026-12-25)
 
 * `backup --add` takes the avatars of contacts and chats the copy lacks from a source (a profile copy or a backup

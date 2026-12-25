@@ -55,7 +55,7 @@ jobs:
               src=$([ "$lang" = en ] && echo llms.txt || echo "llms.$lang.txt")
               [ -f "$1/$src" ] || continue
               cp "$1/$src" "$3/${sub}llms.txt"
-              for f in index changes keys schema codes queries versions; do
+              for f in index faq changes keys schema codes queries versions; do
                 if [ -f "$1/docs/$lang/$f.md" ]; then cat "$1/docs/$lang/$f.md"; echo; fi
               done > "$3/${sub}llms-full.txt"
             done
