@@ -56,8 +56,18 @@ impl Data {
         if let Some(c) = self.chats.get() {
             return Ok(c);
         }
-        let chats = self.load_chats()?;
+        let chats = self.load_chats(true)?;
         Ok(self.chats.get_or_init(|| chats))
+    }
+
+    /// The names of the chats by id, as `chats` shows them; without counting their messages when the chats
+    /// are not loaded yet (a search names the chats of its matches only).
+    pub(super) fn chat_names(&self) -> Result<HashMap<i64, String>> {
+        let named = |c: &Chat| (c.id, c.name.clone());
+        Ok(match self.chats.get() {
+            Some(chats) => chats.iter().map(named).collect(),
+            None => self.load_chats(false)?.iter().map(named).collect(),
+        })
     }
 
     /// The members of each chat.
@@ -75,10 +85,12 @@ impl Data {
         Ok(members)
     }
 
-    fn load_chats(&self) -> Result<Vec<Chat>> {
+    /// The chats; with `stats` their messages counted, with the first and the last time.
+    fn load_chats(&self, stats: bool) -> Result<Vec<Chat>> {
         let members = self.members()?;
+        let counted = stats;
         let mut stats: HashMap<i64, (i64, Value, Value)> = HashMap::new();
-        {
+        if counted {
             let mut st = self.con.prepare(&sql::chat_stats(self.layout))?;
             let mut rows = st.query([])?;
             while let Some(r) = rows.next()? {

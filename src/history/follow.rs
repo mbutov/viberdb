@@ -66,7 +66,7 @@ impl Data {
             Some(ids) => format!(" and e.ChatID in ({})", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")),
             None => String::new(),
         };
-        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let names = self.chat_names()?;
         let rows = |src: String, from: i64| -> Result<Vec<(i64, Message)>> {
             let sql = format!("select * from {src} e where e.EventID > ?{chats} order by e.EventID");
             let mut st = self.con.prepare(&sql)?;
@@ -120,7 +120,7 @@ impl Data {
         if ids.is_empty() {
             return Ok(out);
         }
-        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
+        let names = self.chat_names()?;
         let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
         let query = format!("select * from {} e where e.EventID in ({list})", sql::messages(self.layout, None));
         let mut st = self.con.prepare(&query)?;

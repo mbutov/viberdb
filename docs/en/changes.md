@@ -13,6 +13,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `uninstall` waits until the backup service has ended before it goes on: on macOS the service ends a
   moment after `launchctl bootout`, and writing its last changes it could leave the cache that a full
   `uninstall` had just deleted.
+* `search` is about 40% faster: it compares the text and the metadata of every message first and reads
+  and sorts the whole messages of the matches shown only; the folded text is kept in one buffer, words are
+  compared for typos without allocating, the metadata is parsed only where it may hold the query, and the
+  names of the chats come without counting their messages (also for `events` and `watch`). On the 70 MB
+  history of the work computer: 0.37 s median, 0.62 s at most for 20 searches with filters and patterns.
 
 ## 0.8.0 (2026-12-24)
 
