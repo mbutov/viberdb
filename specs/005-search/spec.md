@@ -76,7 +76,7 @@ A user or an agent finds a chat or a contact by a part of the name, by a phone n
 
 1. **Given** a contact with the number `+375291234567`, **When** the user searches `+375 29 123-45-67`, `80291234567`, `(029) 123 45 67` or `291234567`, **Then** `contacts --grep` and `chats --grep` find the contact and the direct chat with them.
 2. **Given** a contact "Пётр" (the name is written with "ё" and with the Unicode isolation marks), **When** the user searches `петр`, **Then** viberdb finds the contact and the direct chat with them.
-3. **Given** a group "Гаражи" with the member "Сергей", **When** the user runs `chats --grep сергей`, **Then** the output has the direct chat with Sergey and the group "Гаражи", and each chat says what it matched by: the chat name, the phone or a member.
+3. **Given** a group "Дача" with the member "Тимофей", **When** the user runs `chats --grep тимофей`, **Then** the output has the direct chat with Timofey and the group "Дача", and each chat says what it matched by: the chat name, the phone or a member.
 4. **Given** a contact without a name known to Viber only by the name in Viber (not from the address book), **When** the user searches by that name, **Then** the contact is found.
 5. **Given** a query of 1-2 digits, **When** the user runs `contacts --grep 12`, **Then** viberdb looks for these digits as a part of the number and of the name, without the rules of phone forms.
 

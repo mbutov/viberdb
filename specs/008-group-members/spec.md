@@ -33,7 +33,7 @@ A user or an agent gets the list of group members: name, number, how much each o
 
 **Acceptance Scenarios**:
 
-1. **Given** a group of 5 members, **When** the user runs `members "Garages"`, **Then** viberdb prints 5 rows: contact id, name, number, role (if known), the number of messages in the group and the time of the last one, - the account owner is marked as "me".
+1. **Given** a group of 5 members, **When** the user runs `members "Cottage"`, **Then** viberdb prints 5 rows: contact id, name, number, role (if known), the number of messages in the group and the time of the last one, - the account owner is marked as "me".
 2. **Given** a group set by id, name or a part of the name, **When** the user runs `members`, **Then** the chat is chosen the same way as in `messages`; an ambiguous name - exit code 1 and a list of candidates.
 3. **Given** a direct chat, **When** the user runs `members` for it, **Then** two members are printed - the owner and the other party.
 4. **Given** a member without a name and a number, **When** the user runs `members`, **Then** the row is printed with the contact id and empty fields, and is not skipped: the member list is complete.
@@ -50,7 +50,7 @@ The user finds out in which groups they are together with a given contact, - for
 
 **Acceptance Scenarios**:
 
-1. **Given** a contact in 3 groups together with the owner, **When** the user runs `chats --member Sergey`, **Then** viberdb prints these 3 groups in the usual `chats` format with the role of the contact in each.
+1. **Given** a contact in 3 groups together with the owner, **When** the user runs `chats --member Timofey`, **Then** viberdb prints these 3 groups in the usual `chats` format with the role of the contact in each.
 2. **Given** a contact set by a number in any form, **When** the user runs `chats --member 80291234567`, **Then** the contact is found as in `contacts --grep` (specification 005).
 3. **Given** an ambiguous contact name, **When** the user runs the command, **Then** exit code 1 and a list of matching contacts.
 4. **Given** a group that the owner left, **When** the user runs `chats --member`, **Then** the group is printed only if the database still links both of them to it.
@@ -67,7 +67,7 @@ The user sees who is an admin in the group. Viber does not keep the group creato
 
 **Acceptance Scenarios**:
 
-1. **Given** a group with admins, **When** the user runs `members "Garages" --role admin`, **Then** only the admins are printed.
+1. **Given** a group with admins, **When** the user runs `members "Cottage" --role admin`, **Then** only the admins are printed.
 2. **Given** a role code whose meaning is not known, **When** the user runs `members`, **Then** the role is printed as `roleN` (like `typeN`), and is not guessed.
 
 ---
@@ -82,8 +82,8 @@ The user sees the membership history of the group: who joined, left or was remov
 
 **Acceptance Scenarios**:
 
-1. **Given** a member was added to the group, **When** the user runs `members "Garages" --history`, **Then** viberdb prints a `joined` event: the time, the member and who added them.
-2. **Given** an admin removed a member, and another member left by themselves, **When** the user runs `members "Garages" --history`, **Then** viberdb prints a `removed` event with the admin who removed the member, and a `left` event.
+1. **Given** a member was added to the group, **When** the user runs `members "Cottage" --history`, **Then** viberdb prints a `joined` event: the time, the member and who added them.
+2. **Given** an admin removed a member, and another member left by themselves, **When** the user runs `members "Cottage" --history`, **Then** viberdb prints a `removed` event with the admin who removed the member, and a `left` event.
 3. **Given** a backup between two updates of which a member left the group, **When** the user runs `viberdb --backup DIR members GROUP --history`, **Then** viberdb prints a `left` event with the time when the leave was noticed and the mark `noticed: true`; the member stays in `members --all` on the backup with `is_member: false`.
 
 ---

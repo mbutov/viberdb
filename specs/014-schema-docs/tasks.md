@@ -112,8 +112,13 @@ In the PR of Phase 3: the pages link each other.
   69): `schema_version` is `"13.9.0.2"`, 40, 67, 69, `schema_described` true
   Done 2026-12-25 on the kept profiles of the study in the VM (spec 016 T014): `info` gives
   `schema_version` `"13.9.0.2"`, 18, 40, 48, 51, 59, 60, 67, 69 and `schema_described` true.
-- [ ] T022 SC-004: no real name, phone, text or token of the owner's profiles in `docs/{en,ru}` (a
+- [x] T022 SC-004: no real name, phone, text or token of the owner's profiles in `docs/{en,ru}` (a
   list made on the owner's machine, not published)
+  Done 2026-12-25: 2664 terms of the work profile (parts of contact names of 5+ letters, the last 9
+  digits of every phone, chat names of 6+ letters; in a private file, deleted after) against every file
+  of the repository (945): no phone; the word matches are common words or parts of words ("удалена",
+  "медиана", "Service", "Voice") and the name of the author; two example words of the docs and the
+  specs that also stand in names of real chats and contacts were replaced by neutral ones.
 - [ ] T023 SC-001: an agent with only `viberdb docs` and `viberdb sql` solves at least 8 of 10 control
   tasks on each schema
 - [ ] T024 a new (encrypted) profile of Windows 26.8.4 or 27.3: whether viberdb reads it with the

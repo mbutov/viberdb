@@ -196,7 +196,7 @@ Data goes to stdout, diagnostics to stderr; the exit code is 1 on errors, a wron
 ```sh
 viberdb search "invoice"                          # the text, file names, links, contacts, pins
 viberdb search --from Ivan --type photo,file      # what Ivan sent, without a text
-viberdb search "garage" --kind group --since 2026-08-01
+viberdb search "cottage" --kind group --since 2026-08-01
 viberdb --format json search --deleted            # messages deleted in Viber
 ```
 
@@ -273,7 +273,7 @@ prints what came after a cursor and exits, for an agent that looks from time to 
 
 ```sh
 viberdb watch --format json                       # everything from now on
-viberdb watch --chat "Garages" --since 1h         # one chat, the last hour first
+viberdb watch --chat "Cottage" --since 1h         # one chat, the last hour first
 viberdb events --format json                        # only the current cursor
 viberdb events --after 141146.1908.12 --format json  # what came since, the new cursor last
 viberdb events --after 141146.1908.12 --wait 60      # the same, waiting up to a minute for something
@@ -425,7 +425,7 @@ viberdb is made for agents too: the output is JSON Lines, errors are on stderr, 
 
     "How many messages did I get from each contact this month?"
 
-    "Watch Viber and tell me when someone offers a garage for sale."
+    "Watch Viber and tell me when someone offers a cottage for sale."
 
 The agent should keep to these rules (they are in `llms.txt` and `AGENTS.md`):
 

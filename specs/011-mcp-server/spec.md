@@ -58,7 +58,7 @@ The owner connected viberdb to their agent as an MCP server. At the owner's requ
 
 ### User Story 2 - New since last time (Priority: P2)
 
-The owner asked the agent to follow Viber (for example, to tell when someone in a chat offers a garage). From time to time the agent calls `events` with the cursor of the previous answer and gets only what Viber recorded since; if it wants, the call waits for a new event up to a given time.
+The owner asked the agent to follow Viber (for example, to tell when someone in a chat offers a cottage). From time to time the agent calls `events` with the cursor of the previous answer and gets only what Viber recorded since; if it wants, the call waits for a new event up to a given time.
 
 **Why this priority**: Following is the main reason to keep the server connected, but it is needed less often than reading and search and works only at the owner's request.
 
