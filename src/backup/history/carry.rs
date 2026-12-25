@@ -125,12 +125,17 @@ pub(super) fn carry_viberdb_tables(con: &Connection, fates: &[Fated], picked: &P
         )?;
     }
     if has_table(con, "old", "ViberdbMembers")? {
+        // an event the history has already (the same member, chat, change and time) is not repeated (004 FR-025)
         con.execute_batch(
             "insert into main.ViberdbMembers (ChatID, ContactID, Change, Noticed)
-             select coalesce((select new from temp.vdb_chats where old = o.ChatID), o.ChatID),
-                    coalesce((select new from temp.vdb_contacts where old = o.ContactID), o.ContactID),
-                    o.Change, o.Noticed
-               from old.ViberdbMembers o order by o.rowid",
+             select chat, contact, change, noticed from (
+               select coalesce((select new from temp.vdb_chats where old = o.ChatID), o.ChatID) chat,
+                      coalesce((select new from temp.vdb_contacts where old = o.ContactID), o.ContactID) contact,
+                      o.Change change, o.Noticed noticed, o.rowid r
+                 from old.ViberdbMembers o) n
+              where not exists (select 1 from main.ViberdbMembers m where m.ChatID = n.chat
+                                and m.ContactID = n.contact and m.Change = n.change and m.Noticed = n.noticed)
+              order by n.r",
         )?;
     }
     Ok(())

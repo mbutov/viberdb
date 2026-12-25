@@ -534,3 +534,26 @@ fn reactions_of_a_source_come_with_its_messages_only() {
         assert_eq!(likes.len(), 2, "{name}: the profile's one and the source's on its own message: {likes:?}");
     });
 }
+
+#[test]
+fn the_journal_of_a_source_is_merged_without_repeats() {
+    // 004 FR-025: the journal of members of a source copy goes into the history; an event the history has
+    // already (the same member, chat, change and time) is not repeated
+    both(|split, name| {
+        let one = run(split, None, &first());
+        let mut later = first();
+        later.members.retain(|m| *m != (20, 3));
+        later.members.push((20, 4));
+        let two = run(split, Some(&one.history), &later);
+        // the source is this history itself, with one more event of its own
+        let source = two.history.with_extension("source.db");
+        std::fs::copy(&two.history, &source).unwrap();
+        Connection::open(&source)
+            .unwrap()
+            .execute("insert into ViberdbMembers values (20, 2, 'left', ?1)", [NOW - 1000])
+            .unwrap();
+        add_source(&two.history, &source, "375000000001", NOW).unwrap();
+        let con = Connection::open(&two.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 3, "{name}: two of its own, one new");
+    });
+}
