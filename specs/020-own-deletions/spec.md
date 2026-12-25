@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented (2026-12-25)
 
 **Input**: User description (issue #180): "The user sometimes wants to delete events himself and does not want them to get into the cache or the backup."
 
