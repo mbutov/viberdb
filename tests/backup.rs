@@ -1070,3 +1070,53 @@ fn follow_options() {
     let (rc, _, err) = v.run(&["backup", d, "--follow", "--check"]);
     assert!(rc == 1 && err.contains("cannot be used with"), "{err}");
 }
+
+#[test]
+fn an_account_only_a_source_has_gets_its_own_history() {
+    // the other machine had two accounts; this profile has the first one only (spec 004 FR-004)
+    let v = Viber::new();
+    let config = rusqlite::Connection::open(v.profile.join("config.db")).unwrap();
+    config.execute(&format!("insert into Accounts values ('{OTHER}', 'Work', {TIMESTAMP}, 0)"), []).unwrap();
+    sample::write_live(&v.profile.join(OTHER), &v.enc_db, None);
+    v.backup(&[]);
+    let source = v.dir.path().join("source");
+    fs::rename(v.backup_dir(), &source).unwrap();
+    fs::create_dir(v.backup_dir()).unwrap();
+    config.execute(&format!("delete from Accounts where ID = '{OTHER}'"), []).unwrap();
+    drop(config);
+    fs::remove_dir_all(v.profile.join(OTHER)).unwrap();
+    let src = source.to_str().unwrap();
+
+    let rows = v.backup(&["--add", src]);
+    let got: Vec<(&str, i64)> =
+        rows.iter().map(|r| (r["account"].as_str().unwrap(), r["added_messages"].as_i64().unwrap())).collect();
+    assert_eq!(got, [(PHONE, 0), (OTHER, 4)], "{rows:?}");
+    let other = v.on_copy(&["--account", OTHER, "--format", "json", "chats"]);
+    assert_eq!(other.len(), 2);
+    let entry = |m: &Value| m["accounts"].as_array().unwrap().iter().find(|a| a["id"] == OTHER).unwrap().clone();
+    assert_eq!(entry(&v.manifest())["in_profile"].as_bool(), Some(false));
+    // the same source again and a run from the profile alone change nothing of that account
+    let before = fs::read(v.backup_dir().join(entry(&v.manifest())["history"].as_str().unwrap())).unwrap();
+    let rows = v.backup(&["--add", src]);
+    assert_eq!(rows[1]["bytes"].as_i64(), Some(0), "{rows:?}");
+    v.backup(&[]);
+    assert_eq!(fs::read(v.backup_dir().join(entry(&v.manifest())["history"].as_str().unwrap())).unwrap(), before);
+    assert_eq!(check(&v, false), (0, vec![]));
+
+    // no profile on the machine (FR-024): the sources alone, with a warning; without --add it fails
+    let empty = v.dir.path().join("no-profile");
+    fs::create_dir(&empty).unwrap();
+    let third = v.dir.path().join("third");
+    fs::create_dir(&third).unwrap();
+    let e = empty.to_str().unwrap();
+    let (rc, out, err) = v.bare(&["--profile", e, "--format", "json", "backup", third.to_str().unwrap(), "--add", src]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("only the added sources"), "{err}");
+    let accounts: Vec<String> = out
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["account"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(accounts, [PHONE, OTHER]);
+    let (rc, _, _) = v.bare(&["--profile", e, "backup", third.to_str().unwrap()]);
+    assert_eq!(rc, 1);
+}

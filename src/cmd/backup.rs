@@ -56,7 +56,17 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
 /// One update of the copy in `dir` (a run of `backup DIR`).
 pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcome> {
     let s = &ctx.source;
-    let prof = ctx.profile()?;
+    let prof = match ctx.profile() {
+        Ok(prof) => prof,
+        // spec 004 FR-024: the sources alone; the run says the profile is missing
+        Err(_) if !p.add.is_empty() => crate::store::profile::Profile::unchecked(
+            s.profile.as_deref(),
+            s.machine_id.as_deref(),
+            s.user.as_deref(),
+            s.downloads.as_deref(),
+        ),
+        Err(e) => return Err(e),
+    };
     let add = sources(ctx, &p.add, dir)?;
     let opts = backup::Options {
         dir,

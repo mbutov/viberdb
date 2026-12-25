@@ -11,6 +11,7 @@ pub mod check;
 mod files;
 pub mod history;
 pub mod manifest;
+mod only_sources;
 
 use std::fs::{self, File, TryLockError};
 use std::path::{Path, PathBuf};
@@ -424,7 +425,15 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let _lock = lock(&dir)?;
     let before = if manifest::exists(&dir) { Some(manifest::load(&dir)?) } else { None };
     let mut notes = Vec::new();
-    let accs = accounts(profile, o.account)?;
+    let accs = match accounts(profile, o.account) {
+        Ok(accs) => accs,
+        // 004 FR-024: no profile on the machine, the sources alone go into the copy
+        Err(e) if !o.add.is_empty() => {
+            notes.push(format!("viberdb: {e}; only the added sources go into the copy"));
+            Vec::new()
+        }
+        Err(e) => return Err(e),
+    };
     let caches = sync_caches(profile, o, &accs, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
     let scope = Scope { dir: &dir, profile, no_files: o.no_files, add: o.add };
@@ -438,11 +447,16 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
         dones.push(done);
     }
     update_accounts(&mut m, &accs, &plans, o.account);
+    let only = only_sources::run(&dir, &mut m, &accs, o, &mut notes)?;
     if before.as_ref().is_none_or(|b| b.accounts != m.accounts) {
         commit(&dir, &mut m, &plans)?;
+        for o in &only {
+            remove_old_generations(&dir, &o.entry);
+        }
     }
     manifest::write_readme(&dir)?;
-    let rows = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
+    let mut rows: Vec<Map<String, Value>> = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
+    rows.extend(only.iter().map(|o| only_sources::summary(&dir, o)));
     Ok(Outcome { rows, notes, failed })
 }
 

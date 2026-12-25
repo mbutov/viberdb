@@ -1,0 +1,141 @@
+//! Accounts that only the added sources have (spec 004 FR-004) and a run without a profile (FR-024): the
+//! history of such an account comes from the sources alone, and none of its messages was seen in a
+//! profile, so a later run from a profile with this account never marks them deleted for their absence.
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value};
+
+use super::manifest::{self, AccountEntry, Manifest};
+use super::{Options, Source, account_dir, history, size_of, source_histories};
+use crate::base::error::{IoContext, Result};
+use crate::base::paths::show;
+use crate::store::profile::Account;
+
+/// The histories of an account in the sources, with their fingerprints.
+type Histories = Vec<(PathBuf, String)>;
+
+/// An account of the sources the profile does not have, and what its run did.
+pub(super) struct Only {
+    pub(super) entry: AccountEntry,
+    pub(super) added: i64,
+    pub(super) bytes: u64,
+}
+
+/// The accounts the sources have and `known` (the accounts of the profile) lacks; with `wanted`, that one
+/// only. Each with the histories it has in the sources and their fingerprints.
+pub(super) fn accounts(add: &[Source], known: &[&str], wanted: Option<&str>) -> Result<Vec<(String, Histories)>> {
+    let mut ids: Vec<String> = Vec::new();
+    for src in add {
+        let found: Vec<String> = match src {
+            Source::Copy(dir) => {
+                manifest::load(dir)?.accounts.into_iter().filter(|e| !e.history.is_empty()).map(|e| e.id).collect()
+            }
+            Source::Histories(list) => list.iter().map(|(id, _)| id.clone()).collect(),
+        };
+        for id in found {
+            if !known.contains(&id.as_str()) && wanted.is_none_or(|w| w.is_empty() || w == id) && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids.into_iter().map(|id| Ok((id.clone(), source_histories(add, &id)?))).collect()
+}
+
+/// The next history of the account `id` from `sources`: the history the copy has (else the first source)
+/// with the other sources merged; nothing when every source was merged before (FR-015).
+pub(super) fn write(
+    dir: &Path,
+    m: &Manifest,
+    id: &str,
+    sources: &[(PathBuf, String)],
+    notes: &mut Vec<String>,
+) -> Result<Only> {
+    let mut entry = m.account(id).cloned().unwrap_or_else(|| AccountEntry::new(id));
+    entry.in_profile = false;
+    let current = (!entry.history.is_empty()).then(|| manifest::path_in(dir, &entry.history)).filter(|h| h.is_file());
+    let fresh: Vec<&(PathBuf, String)> = sources.iter().filter(|(_, fp)| !entry.sources.contains(fp)).collect();
+    if fresh.is_empty() && current.is_some() {
+        return Ok(Only { entry, added: 0, bytes: 0 });
+    }
+    let adir = account_dir(dir, id)?;
+    let generation = entry.generation + 1;
+    let name = format!("history-{generation}.db");
+    let part = adir.join(format!(".{name}.part"));
+    let (base, rest) = match &current {
+        Some(h) => (h.clone(), &fresh[..]),
+        None => (fresh[0].0.clone(), &fresh[1..]),
+    };
+    fs::copy(&base, &part).at(&part)?;
+    crate::base::paths::chmod(&part, 0o600).at(&part)?;
+    let mut built = history::start_from_source(&part)?;
+    let mut added = if current.is_none() { built.messages } else { 0 };
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    for (src, _) in rest {
+        let a = history::add_source(&part, src, id, now_ms)?;
+        added += a.messages;
+        for (token, seconds) in &a.apart {
+            notes.push(format!(
+                "viberdb: account {id}: message {token} has a time {seconds} s away in {}; the time the copy had is kept",
+                show(src)
+            ));
+        }
+    }
+    built = history::holding(&part)?;
+    File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
+    let target = adir.join(&name);
+    fs::rename(&part, &target).at(&target)?;
+    entry.history = format!("{id}/{name}");
+    entry.generation = generation;
+    entry.history_size = size_of(&target);
+    entry.history_md5 = crate::base::hash::md5_file(&target).unwrap_or_default();
+    entry.history_format = history::FORMAT;
+    entry.schema_version = built.schema;
+    entry.viber_version = built.viber_version;
+    entry.messages = built.messages;
+    entry.deleted = built.deleted;
+    for (_, fp) in sources {
+        if !entry.sources.contains(fp) {
+            entry.sources.push(fp.clone());
+        }
+    }
+    Ok(Only { bytes: entry.history_size, entry, added })
+}
+
+/// The accounts only the added sources have (004 FR-004): their histories written, their entries in `m`.
+pub(super) fn run(
+    dir: &Path,
+    m: &mut Manifest,
+    accs: &[Account],
+    o: &Options<'_>,
+    notes: &mut Vec<String>,
+) -> Result<Vec<Only>> {
+    let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();
+    let mut out = Vec::new();
+    for (id, sources) in accounts(o.add, &known, o.account)? {
+        let only = write(dir, m, &id, &sources, notes)?;
+        match m.accounts.iter_mut().find(|e| e.id == id) {
+            Some(e) => *e = only.entry.clone(),
+            None => m.accounts.push(only.entry.clone()),
+        }
+        out.push(only);
+    }
+    Ok(out)
+}
+
+/// The record of an account only the sources have.
+pub(super) fn summary(dir: &Path, o: &Only) -> Map<String, Value> {
+    let mut r = Map::new();
+    r.insert("account".into(), o.entry.id.clone().into());
+    r.insert("path".into(), show(&manifest::path_in(dir, &o.entry.history)).into());
+    r.insert("state".into(), "".into());
+    r.insert("messages".into(), o.entry.messages.into());
+    r.insert("new_messages".into(), 0.into());
+    r.insert("added_messages".into(), o.added.into());
+    r.insert("files".into(), 0.into());
+    r.insert("missing_files".into(), 0.into());
+    r.insert("deleted".into(), o.entry.deleted.into());
+    r.insert("bytes".into(), o.bytes.into());
+    r
+}

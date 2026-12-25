@@ -228,6 +228,32 @@ pub struct Added {
     pub apart: Vec<(i64, i64)>,
 }
 
+/// A history of an account only the added sources have (004 FR-004), at `part` (a copy of the history of
+/// one source): its tables for viberdb, every message as not seen in a profile. Returns what it holds.
+pub fn start_from_source(part: &Path) -> Result<Built> {
+    let con = Connection::open(part)?;
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
+    con.execute_batch(TABLES)?;
+    con.execute_batch(sql::MARK_UNSEEN)?;
+    holds(&con)
+}
+
+/// What the history of `con` holds; no message is new.
+fn holds(con: &Connection) -> Result<Built> {
+    Ok(Built {
+        messages: count_of(load_messages(con, Generation::of(con, "main")?, "main")?.len()),
+        new_messages: 0,
+        deleted: count(con, "select count(*) from ViberdbDeleted")?,
+        schema: schema_version(con, "main"),
+        viber_version: viber_version(con, "main"),
+    })
+}
+
+/// What the history at `path` holds (a history of viberdb).
+pub fn holding(path: &Path) -> Result<Built> {
+    holds(&Connection::open(path)?)
+}
+
 /// Merges the history of the same account from `source` (a history of a backup copy, spec 004) into
 /// `history`, a history being built: what the source has and the history lacks is carried over as not seen
 /// in the profile; nothing is marked deleted for its absence from the source (FR-007, FR-023). A source of
