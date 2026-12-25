@@ -25,4 +25,9 @@
 - [ ] T010 Live: Linux, macOS, Windows (no console window). Windows done 2026-12-24: the first try
   failed (`--` in an XML comment, fixed in #190); then the task ran in the session of the user, no
   window on 40 screenshots 0.25 s apart, it started again after a reboot at logon, `info` showed
-  `running: true`, `uninstall --service` removed the task, the file and `[backup]`. Linux, macOS open
+  `running: true`, `uninstall --service` removed the task, the file and `[backup]`. macOS done 2026-12-25 on the
+  Mac mini (master build): `install --service backup DIR --every 20` loaded the LaunchAgent, `info` showed
+  `running: true`, a message from the other account was in the copy 2 s after it came and stayed there
+  marked `deleted_for: everyone` after it was deleted for everyone; `uninstall --service` unloaded the agent,
+  removed the plist and `[backup]`; the process ends about 0.3 s after `bootout` (the log says `stopped`),
+  so `uninstall` now waits for that end. Linux open

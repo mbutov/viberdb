@@ -278,6 +278,12 @@ pub fn unregister(os: Os) -> Result<bool> {
     for cmd in &definition(os, &spec(Path::new("viberdb"))).stop {
         let _ = run(cmd);
     }
+    // launchd stops the job after `bootout` returns; the service writes what it holds before it exits, and
+    // a full uninstall deletes the cache right after this: wait for the end (at most STOP_WAIT)
+    let started = std::time::Instant::now();
+    while ends_later(os) && started.elapsed() < STOP_WAIT {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     fs::remove_file(&f).at(&f)?;
     if os == Os::Linux {
         let _ = run(&["systemctl".into(), "--user".into(), "daemon-reload".into()]);
@@ -285,16 +291,15 @@ pub fn unregister(os: Os) -> Result<bool> {
     Ok(true)
 }
 
+/// How long `unregister` waits for the service to end after it was told to stop.
+const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(20);
+
 /// Whether the service runs now (None: no service, or the platform tool did not answer).
 pub fn running(os: Os) -> Option<bool> {
     if !file(os).exists() {
         return None;
     }
-    let (cmd, args): (&str, Vec<String>) = match os {
-        Os::Linux => ("systemctl", vec!["--user".into(), "is-active".into(), format!("{NAME}.service")]),
-        Os::Mac => ("launchctl", vec!["print".into(), format!("gui/{}/{LABEL}", uid())]),
-        Os::Windows => ("schtasks", ["/Query", "/TN", NAME, "/FO", "CSV", "/NH"].map(String::from).to_vec()),
-    };
+    let (cmd, args) = query(os);
     let out = Command::new(cmd).args(&args).output().ok()?;
     let text = String::from_utf8_lossy(&out.stdout);
     Some(match os {
@@ -302,6 +307,29 @@ pub fn running(os: Os) -> Option<bool> {
         Os::Mac => text.contains("state = running"),
         Os::Windows => text.contains("Running"),
     })
+}
+
+/// Whether the stopped service has not ended yet: the unit still active or deactivating, the launchd job
+/// still loaded (until its process exits), the task still running; false when the tool does not answer.
+fn ends_later(os: Os) -> bool {
+    let (cmd, args) = query(os);
+    let Ok(out) = Command::new(cmd).args(&args).output() else { return false };
+    let text = String::from_utf8_lossy(&out.stdout);
+    match os {
+        Os::Linux => matches!(text.trim(), "active" | "deactivating"),
+        Os::Mac => out.status.success(),
+        Os::Windows => text.contains("Running"),
+    }
+}
+
+/// The command that asks the platform about the service.
+fn query(os: Os) -> (&'static str, Vec<String>) {
+    let (cmd, args): (&str, Vec<String>) = match os {
+        Os::Linux => ("systemctl", vec!["--user".into(), "is-active".into(), format!("{NAME}.service")]),
+        Os::Mac => ("launchctl", vec!["print".into(), format!("gui/{}/{LABEL}", uid())]),
+        Os::Windows => ("schtasks", ["/Query", "/TN", NAME, "/FO", "CSV", "/NH"].map(String::from).to_vec()),
+    };
+    (cmd, args)
 }
 
 #[cfg(test)]
