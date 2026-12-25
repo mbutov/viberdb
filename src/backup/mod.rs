@@ -280,6 +280,8 @@ struct Done {
     files: i64,
     missing: i64,
     bytes: u64,
+    /// lines for stderr: messages whose time differs between the sources (004 FR-010)
+    notes: Vec<String>,
 }
 
 /// Builds the next generation of the history of the account under its final name (not yet in the
@@ -295,13 +297,8 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut built = history::build(&part, old.as_deref(), &p.acc.id, now_ms)?;
-    for (src, fp) in &p.sources {
-        let added = history::add_source(&part, src, &p.acc.id, now_ms)?;
-        done.added += added.messages;
-        built.messages = added.total;
-        if !p.entry.sources.contains(fp) {
-            p.entry.sources.push(fp.clone());
-        }
+    if let Some(total) = add_sources(&part, p, now_ms, done)? {
+        built.messages = total;
     }
     // with write access: Windows flushes only a file opened for writing
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
@@ -344,6 +341,28 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     done.new_messages = built.new_messages;
     done.bytes += e.history_size;
     Ok(())
+}
+
+/// Merges the added sources (spec 004) into the history being built at `part`; the messages in it after
+/// them, None without sources.
+fn add_sources(part: &Path, p: &mut Plan<'_>, now_ms: i64, done: &mut Done) -> Result<Option<i64>> {
+    let mut total = None;
+    for (src, fp) in &p.sources {
+        let added = history::add_source(part, src, &p.acc.id, now_ms)?;
+        done.added += added.messages;
+        for (token, seconds) in &added.apart {
+            done.notes.push(format!(
+                "viberdb: account {}: message {token} has a time {seconds} s away in {}; the time the copy had is kept",
+                p.acc.id,
+                show(src)
+            ));
+        }
+        total = Some(added.total);
+        if !p.entry.sources.contains(fp) {
+            p.entry.sources.push(fp.clone());
+        }
+    }
+    Ok(total)
 }
 
 /// The history of a profile in a schema viberdb does not know, kept aside as it is (FR-026).
@@ -477,6 +496,7 @@ fn carry_out(dir: &Path, p: &mut Plan<'_>, notes: &mut Vec<String>) -> Result<(D
     if let Some(fp) = p.rebuild.clone() {
         write_history(dir, p, &fp, &mut done)?;
     }
+    notes.append(&mut done.notes);
     Ok((done, false))
 }
 

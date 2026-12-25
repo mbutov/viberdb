@@ -22,6 +22,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   shows (read marks, statuses, settings): the manifest keeps a fingerprint of the rows the history shows
   (#191). On the 70 MB history of the work computer an update after such writes costs 0.6 s and writes
   nothing, instead of writing the 70 MB again.
+* `backup --add`: a message the source has deleted (for everyone, or marked in its copy) keeps its content
+  in the copy, marked deleted in Viber with the earliest time; a time more than a minute away in a source
+  gives a line on stderr and the time of the copy stays (spec 004 FR-009, FR-010, FR-026).
 
 ## 0.8.0 (2026-12-24)
 
