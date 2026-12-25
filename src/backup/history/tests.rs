@@ -460,3 +460,77 @@ fn an_added_source_brings_its_messages_and_marks_nothing() {
         assert_eq!((again.messages, again.total), (0, 10), "{name}");
     });
 }
+
+#[test]
+fn what_a_source_has_deleted_keeps_its_content_here_marked() {
+    // 004 FR-009: the other machine has message 3 deleted for everyone and message 2 marked deleted in its
+    // own backup copy; the history has both with their content: they stay, marked
+    both(|split, name| {
+        let mut other = first();
+        for m in &mut other.messages {
+            if m.0 == 3 {
+                m.6 = DELETED_FOR_EVERYONE;
+                m.7 = "";
+            }
+        }
+        let source = run(split, None, &other);
+        Connection::open(&source.history)
+            .unwrap()
+            .execute("insert into ViberdbDeleted values (2, 102, ?1, 'me')", [NOW - 5000])
+            .unwrap();
+        let copy = run(split, None, &first());
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        let chat = texts(&copy.history, 10);
+        assert!(chat.contains(&("secret".to_string(), "everyone".to_string())), "{name}: {chat:?}");
+        assert!(chat.contains(&("hello".to_string(), "me".to_string())), "{name}: {chat:?}");
+        let con = Connection::open(&copy.history).unwrap();
+        let noticed: i64 =
+            con.query_row("select Noticed from ViberdbDeleted where Token = 102", [], |r| r.get(0)).unwrap();
+        assert_eq!(noticed, NOW - 5000, "{name}: the time the source noticed it");
+    });
+}
+
+#[test]
+fn a_time_a_minute_away_in_a_source_is_reported_and_the_first_one_stays() {
+    // 004 FR-010: the clock of the other machine was 2 minutes late for message 1, 1 minute for message 2
+    both(|split, name| {
+        let mut other = first();
+        let copy = run(split, None, &first());
+        let before = texts(&copy.history, 10);
+        let late = records(&copy.history, 10, false)[0]["time"].clone();
+        for m in &mut other.messages {
+            match m.0 {
+                1 => m.1 += 2,
+                2 => m.1 += 1,
+                _ => {}
+            }
+        }
+        let source = run(split, None, &other);
+        let added = add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!(added.apart, [(101, 120)], "{name}: a minute exactly is not more than a minute");
+        assert_eq!(texts(&copy.history, 10), before, "{name}");
+        assert_eq!(records(&copy.history, 10, false)[0]["time"], late, "{name}: the time of the copy stays");
+    });
+}
+
+#[test]
+fn reactions_of_a_source_come_with_its_messages_only() {
+    // 004 FR-026: a reaction of the source on a message only the source has comes with it; one on a message
+    // the history saw in the profile does not (the profile's reactions stay)
+    both(|split, name| {
+        let mut other = first();
+        other.messages.push((10, 6, 0, 10, 2, 110, 1, "from the laptop"));
+        other.reactions.push((53, 7, 10, 1, 203, 110));
+        other.reactions.push((54, 8, 10, 1, 204, 101));
+        let source = run(split, None, &other);
+        let copy = run(split, None, &first());
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        let likes: Vec<String> = records(&copy.history, 10, true)
+            .iter()
+            .filter(|m| field(m, "type") == "reaction")
+            .map(|m| field(m, "text").to_string())
+            .collect();
+        assert!(likes.iter().any(|t| t.contains("110") || t.contains("from the laptop")), "{name}: {likes:?}");
+        assert_eq!(likes.len(), 2, "{name}: the profile's one and the source's on its own message: {likes:?}");
+    });
+}

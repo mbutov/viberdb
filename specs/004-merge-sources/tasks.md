@@ -28,9 +28,15 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 ## Phase 3: Content rules
 
 - [ ] T007 `backup/history/edits.rs`: which version wins (R2) with unit tests for FR-008, FR-009
-- [ ] T008 Content for deleted-for-everyone and marked messages from a source (FR-009); the mark stays
-- [ ] T009 Times (FR-010): the first time stays, a difference over a minute warns with the token
-- [ ] T010 Reactions (FR-026)
+  In part (2026-12-25): a message the history saw in the profile is never changed by a source (R2); the
+  comparison of edits between two sources (a message only sources had) is not done.
+- [x] T008 Content for deleted-for-everyone and marked messages from a source (FR-009); the mark stays
+- [x] T009 Times (FR-010): the first time stays, a difference over a minute warns with the token
+- [x] T010 Reactions (FR-026)
+  Done 2026-12-25 with T008, T009: `Fate::KeptMarked` (the mark of a source on a row the history keeps,
+  the earliest time), `Merged::apart` (a line on stderr per message), reactions of carried messages only;
+  unit tests on 27.x and 29.x. The mark time of a deletion a source shows without a mark of its own is
+  the time of the run (the state time of the source is not known in the merge).
 
 ## Phase 4: Kinds of sources
 

@@ -4,7 +4,7 @@
 use rusqlite::Connection;
 
 use super::has_table;
-use super::merge::{Fated, Picked};
+use super::merge::{Fate, Fated, Picked};
 use super::sides::Mapping;
 use crate::base::error::Result;
 use crate::viber::merge::{self as sql, Id, Table};
@@ -105,6 +105,16 @@ pub(super) fn carry_viberdb_tables(con: &Connection, fates: &[Fated], picked: &P
     let mut st = con.prepare("insert or replace into main.ViberdbDeleted values (?1, ?2, ?3, ?4)")?;
     for f in fates {
         if let (Some((noticed, scope)), Some(to)) = (&f.mark, picked.events.get(&f.old_id)) {
+            st.execute(rusqlite::params![to, f.token, noticed, scope])?;
+        }
+    }
+    // the mark of a source on a row the history keeps: the earliest time it was noticed (004 FR-009)
+    let mut st = con.prepare(
+        "insert into main.ViberdbDeleted values (?1, ?2, ?3, ?4)
+         on conflict (EventID) do update set Noticed = min(Noticed, excluded.Noticed)",
+    )?;
+    for f in fates {
+        if let (Some((noticed, scope)), Fate::KeptMarked(to)) = (&f.mark, &f.fate) {
             st.execute(rusqlite::params![to, f.token, noticed, scope])?;
         }
     }

@@ -181,7 +181,8 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
-        let merged = merge(&con, phone, now_ms, Mode::Previous).and_then(|(n, _)| {
+        let merged = merge(&con, phone, now_ms, Mode::Previous).and_then(|m| {
+            let n = m.new_messages;
             if let Meeting::ProfileUp = how {
                 keep_indexes(&con)?;
             }
@@ -217,12 +218,14 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
 }
 
 /// What adding a source to a history did (spec 004).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Added {
     /// messages the source brought
     pub messages: i64,
     /// messages in the history after it
     pub total: i64,
+    /// messages whose time in the source is more than a minute away from the history: (token, seconds)
+    pub apart: Vec<(i64, i64)>,
 }
 
 /// Merges the history of the same account from `source` (a history of a backup copy, spec 004) into
@@ -258,10 +261,10 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
     }
     con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
     con.execute_batch("begin")?;
-    let messages = match merge(&con, phone, now_ms, Mode::Source) {
-        Ok((_, carried)) => {
+    let (messages, apart) = match merge(&con, phone, now_ms, Mode::Source) {
+        Ok(m) => {
             con.execute_batch("commit")?;
-            carried
+            (m.carried, m.apart)
         }
         Err(e) => {
             let _ = con.execute_batch("rollback");
@@ -274,7 +277,7 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
         let _ = std::fs::remove_file(&attached);
     }
     let total = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
-    Ok(Added { messages, total })
+    Ok(Added { messages, total, apart })
 }
 
 /// The indexes of the previous history on the tables a translation made anew (a profile older than the

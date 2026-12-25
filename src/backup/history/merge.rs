@@ -68,6 +68,9 @@ pub(super) enum Fate {
     Replaced(i64),
     /// the profile does not have it: carried over with a new id
     CarriedOver(i64),
+    /// an added source has it deleted (marked, or deleted for everyone) and the history has its content:
+    /// the row stays, with the mark of the source (004 FR-009); the id in the history
+    KeptMarked(i64),
 }
 
 /// A message of the previous history and what becomes of it.
@@ -101,8 +104,8 @@ pub(super) enum Mode {
 
 /// What decides the fate of the messages of the previous history.
 struct Judge {
-    /// the messages of the profile by their key: (EventID, code)
-    in_profile: HashMap<Key, (i64, Option<i64>)>,
+    /// the messages of the profile by their key: (EventID, code, time)
+    in_profile: HashMap<Key, (i64, Option<i64>, i64)>,
     period: Period,
     /// the marks of the previous history by EventID
     marks: HashMap<i64, Mark>,
@@ -126,7 +129,7 @@ impl Judge {
             HashSet::new()
         };
         Ok(Judge {
-            in_profile: mine.iter().map(|m| (m.key(m.chat), (m.id, m.code))).collect(),
+            in_profile: mine.iter().map(|m| (m.key(m.chat), (m.id, m.code, m.ts))).collect(),
             period: period_of(mine, new),
             marks,
             unseen,
@@ -140,15 +143,23 @@ impl Judge {
     fn fate(&self, m: &Msg, chat: i64, event_ids: &mut Ids) -> Fated {
         let mark = self.marks.get(&m.id).cloned();
         let fate = match self.in_profile.get(&m.key(chat)) {
-            Some(&(id, code)) if code == Some(DELETED_FOR_EVERYONE) && m.code != Some(DELETED_FOR_EVERYONE) => {
+            Some(&(id, code, _)) if code == Some(DELETED_FOR_EVERYONE) && m.code != Some(DELETED_FOR_EVERYONE) => {
                 let mark = mark.filter(|(_, f)| f == "everyone").unwrap_or((self.now_ms, "everyone".into()));
                 return Fated { old_id: m.id, fate: Fate::Replaced(id), mark: Some(mark), token: m.token };
+            }
+            // 004 FR-009: what a source has deleted keeps its content here, marked
+            Some(&(id, code, _)) if self.mode == Mode::Source && code != Some(DELETED_FOR_EVERYONE) => {
+                let deleted = (m.code == Some(DELETED_FOR_EVERYONE)).then(|| (self.now_ms, "everyone".to_string()));
+                if let Some(mark) = mark.clone().or(deleted) {
+                    return Fated { old_id: m.id, fate: Fate::KeptMarked(id), mark: Some(mark), token: m.token };
+                }
+                Fate::Kept
             }
             Some(_) => Fate::Kept,
             None => Fate::CarriedOver(event_ids.take(m.id)),
         };
         let mark = match fate {
-            Fate::Kept => None,
+            Fate::Kept | Fate::KeptMarked(_) => None,
             _ if mark.is_some() => mark,
             // the absence from an added source means nothing (004 FR-007)
             _ if self.mode == Mode::Source => None,
@@ -159,6 +170,17 @@ impl Judge {
             }
         };
         Fated { old_id: m.id, fate, mark, token: m.token }
+    }
+}
+
+impl Judge {
+    /// 004 FR-010: the message `m` of a source has a time more than a minute away from the same message in
+    /// the history (the clocks of two machines); the history keeps its time. The token and the difference in
+    /// seconds.
+    fn time_apart(&self, m: &Msg, chat: i64) -> Option<(i64, i64)> {
+        let &(_, _, ts) = self.in_profile.get(&m.key(chat))?;
+        let apart = (m.ts - ts).abs() / 1000;
+        (self.mode == Mode::Source && m.token != 0 && ts != 0 && m.ts != 0 && apart > 60).then_some((m.token, apart))
     }
 }
 
@@ -191,7 +213,7 @@ fn pick(con: &Connection, lay: Generation, fates: &[Fated], event_ids: &mut Ids)
                 picked.events.insert(f.old_id, to);
                 picked.replaced.push(to);
             }
-            Fate::Kept => {}
+            Fate::Kept | Fate::KeptMarked(_) => {}
         }
     }
     Ok(picked)
@@ -230,10 +252,19 @@ fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i
     Ok(picked)
 }
 
+/// What a merge did.
+pub(super) struct Merged {
+    /// messages of `main` that `old` did not have
+    pub(super) new_messages: i64,
+    /// messages carried over from `old`
+    pub(super) carried: i64,
+    /// messages of a source whose time is more than a minute away from the history: (token, seconds)
+    pub(super) apart: Vec<(i64, i64)>,
+}
+
 /// Merges the history attached as `old` (the previous history, or an added source: `mode`) into `main`:
-/// research R4 - R6 of 002, R1 of 004. Returns the messages of `main` that `old` did not have, and the
-/// messages carried over from `old`.
-pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64, mode: Mode) -> Result<(i64, i64)> {
+/// research R4 - R6 of 002, R1 of 004.
+pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64, mode: Mode) -> Result<Merged> {
     let lay = Generation::of(con, "main")?;
     if Generation::of(con, "old")? != lay {
         return crate::base::error::fail(
@@ -251,6 +282,7 @@ pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64, mode: Mode) -> R
     let judge = Judge::new(con, &mine, &new, (now_ms, mode))?;
     let mut event_ids = Ids::new(ids(con, sql::EVENT_IDS)?);
     let fates: Vec<Fated> = theirs.iter().map(|m| judge.fate(m, map.chat(m.chat), &mut event_ids)).collect();
+    let apart = theirs.iter().filter_map(|m| judge.time_apart(m, map.chat(m.chat))).collect();
     let picked = pick(con, lay, &fates, &mut event_ids)?;
     copy_rows(con, lay, &map, &picked)?;
     carry_viberdb_tables(con, &fates, &picked)?;
@@ -260,7 +292,7 @@ pub(super) fn merge(con: &Connection, phone: &str, now_ms: i64, mode: Mode) -> R
         Mode::Source => mark_from_source(con, &fates)?,
     }
     drop_maps(con)?;
-    Ok((new_messages, carried))
+    Ok(Merged { new_messages, carried, apart })
 }
 
 /// The messages a source brought were not seen in the profile (004 FR-023): a later update from the

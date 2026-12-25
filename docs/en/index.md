@@ -394,8 +394,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
 * `--no-files` copies only the history; `--account PHONE` only one account; an account the owner
   left stays in the copy as it was.
 * Without viberdb: `sqlite3 DIR/<phone>/history-<N>.db`; `README.txt` in the copy explains it.
-* Each run copies the whole history file when the profile changed (about the size of the database);
-  keep a series of copies by date with snapshots, restic, borg or similar over `DIR`.
+* A run writes the whole history file again when what it shows changed (a message, a chat, a contact;
+  about the size of the database), not for read marks and statuses Viber writes all the time; keep a
+  series of copies by date with snapshots, restic, borg or similar over `DIR`.
 * `--add SOURCE` (repeatable) merges another backup copy into this one in the same run: an old copy
   made before a reinstall, or the copy of another machine of the same number. What the source has and
   this copy lacks is added (`added_messages`); nothing is marked deleted because the source lacks it,
@@ -404,7 +405,10 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   schema than the copy is refused. A source is another backup copy, a profile copy (its caches are
   decrypted with its `machine-id` file or `--machine-id`, apart from the caches of this machine) or a
   plain decrypted file (with `--account PHONE`: whose history it is). An account of a source that this
-  profile does not have is not added yet.
+  profile does not have is not added yet. A message the source has deleted (for everyone, or marked in
+  its copy) keeps its content here, marked deleted in Viber with the earliest time it was noticed; a
+  message whose time in the source is more than a minute away keeps the time of this copy, with a line on
+  stderr; the reactions of a source come only with the messages it brings.
 
 ## Working with an agent
 
