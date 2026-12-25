@@ -23,6 +23,16 @@ impl Home {
             let p = tools.join(tool);
             let calls = h.path("calls");
             let mut script = format!("#!/bin/sh\necho \"{tool} $*\" >> '{}'\n", calls.display());
+            if tool != "claude" {
+                // after a stop the service ends a little later: `ending` holds how many more queries see it
+                let ending = h.path("ending");
+                script += &format!(
+                    "case \"$*\" in *is-active*|print*) n=0; [ -f '{0}' ] && read -r n < '{0}'; \
+                     if [ \"$n\" -gt 0 ]; then echo $((n - 1)) > '{0}'; echo deactivating; exit 0; fi; \
+                     echo inactive; exit 3;; esac\n",
+                    ending.display()
+                );
+            }
             if tool == "claude" {
                 let cfg = h.path(".claude.json");
                 script += &format!(
@@ -129,9 +139,14 @@ fn the_service_is_registered_and_removed() {
     let svc = &info(&h)["service"];
     assert_eq!((svc["dir"].as_str(), svc["every"].as_i64()), (Some(b), Some(90)), "{svc}");
 
+    // the service is still writing for two more queries: uninstall waits for its end before it goes on
+    fs::write(h.path("ending"), "2").unwrap();
+    let before = h.calls().len();
     let (rc, out, _) = h.run(&["uninstall", "--service"]);
     assert_eq!(rc, 0);
     assert!(out.starts_with("stopped the service and removed "), "{out}");
+    let query = if cfg!(target_os = "macos") { "launchctl print" } else { "systemctl --user is-active" };
+    assert_eq!(h.calls()[before..].matches(query).count(), 3, "asked until it ended");
     assert!(!h.definition().exists());
     assert_eq!(fs::read_to_string(h.config()).unwrap(), "", "the table is gone");
     assert!(h.path("bin/viberdb").is_file(), "--service keeps the binary");

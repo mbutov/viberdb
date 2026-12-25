@@ -10,6 +10,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * The databases of Viber 13.3-26.8 (Windows 13.9-26.8, Linux 13.3-24.9, macOS 18.6-24.6; schemas
   `13.4.0.0`, `13.9.0.2`, `17.7.1.0`, 18, 40, 45, 48, 51, 52, 59, 60, 67) are read and backed up like those of
   27.x; when the profile reaches 29.x, the backup copy is translated into 83 as from 69 (spec 016).
+* `uninstall` waits until the backup service has ended before it goes on: on macOS the service ends a
+  moment after `launchctl bootout`, and writing its last changes it could leave the cache that a full
+  `uninstall` had just deleted.
 
 ## 0.8.0 (2026-12-24)
 
