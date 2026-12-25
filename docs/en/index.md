@@ -404,6 +404,17 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   when an earlier run kept it; the history is then written compactly, so no free page holds its text.
   `export` follows the same settings (in `forget_own_deletions_in` a chat by its id or its exact name):
   such a message leaves `messages.jsonl`, the pages and the copied files of the export.
+* `viberdb forget DIR` removes chosen messages from the copy for good: its current and older histories
+  (rewritten so that no byte of them is left), the files copied for them, and the deletion journal of
+  the cache. All the filters given must hold, at least one: `--chat CHAT` (repeatable), `--since`,
+  `--until`, `--message TOKEN` (repeatable), `--deleted-by-me` (what the owner deleted, see above);
+  `--dry-run` prints what would go. A message still in Viber comes back at the next `backup` unless it
+  is deleted there too.
+
+  ```bash
+  viberdb forget /backup/viber --chat "Alice" --until 2025-01-01 --dry-run
+  viberdb forget /backup/viber --deleted-by-me
+  ```
 * When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
   translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in
   `unsupported/` and the run fails with code 1: upgrade viberdb.

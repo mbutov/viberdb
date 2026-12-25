@@ -1221,3 +1221,48 @@ fn what_the_owner_deleted_leaves_no_byte_in_the_copy() {
     assert!(!kept.iter().any(|k| k.starts_with("MARKER-own")), "{kept:?}");
     assert_eq!(check(&v, false), (0, vec![]));
 }
+
+#[test]
+fn forget_leaves_no_byte_of_the_messages_in_the_copy() {
+    // spec 020 SC-002: the message is in the current history (83) and in the one kept before Viber changed
+    // the schema (69)
+    let mut v = Viber::with_history(&format!(
+        "{HISTORY_69}
+         insert into Events values (7, 1765000400000, 0, 0, 10, 2, 1010);
+         insert into Messages values (7, 1, 'MARKER-forget-55aa', null, '', '', null);"
+    ));
+    v.backup(&[]);
+    v.replace(&format!(
+        "{HISTORY}
+         insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body)
+         values (7, 1765000400000, 0, 10, 2, 1010, 1, 'MARKER-forget-55aa');"
+    ));
+    v.backup(&[]);
+    let dir = v.backup_dir();
+    let d = dir.to_str().unwrap();
+    assert_eq!(files_holding(&dir, "MARKER-forget-55aa").len(), 2, "the current and the older history");
+    let before = snapshot(&dir);
+
+    let (rc, out, err) = v.bare(&["--format", "json", "forget", d, "--message", "1010", "--dry-run"]);
+    assert_eq!(rc, 0, "{err}");
+    let removed = |out: &str, place: &str| -> i64 {
+        out.lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|r| r["place"] == place)
+            .and_then(|r| r["removed"].as_i64())
+            .unwrap_or(-1)
+    };
+    assert_eq!((removed(&out, "history"), removed(&out, "older histories")), (1, 1), "{out}");
+    assert_eq!(snapshot(&dir), before, "--dry-run changes nothing");
+
+    let (rc, out, err) = v.bare(&["--format", "json", "forget", d, "--message", "1010"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("comes back at the next `backup`") || err.is_empty(), "{err}");
+    assert_eq!(removed(&out, "history"), 1, "{out}");
+    assert_eq!(files_holding(&dir, "MARKER-forget-55aa"), Vec::<PathBuf>::new(), "no byte of it is left");
+    assert!(!texts(&v.on_copy(&["--format", "json", "messages", "Alice"])).iter().any(|t| t.starts_with("MARKER")));
+    assert_eq!(check(&v, false), (0, vec![]));
+    let (rc, _, err) = v.bare(&["forget", d]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("at least one of"), "{err}");
+}

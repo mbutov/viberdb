@@ -129,6 +129,39 @@ pub const REACTION_IDS: &str = "select ReactionID from main.Reactions";
 pub const OLD_REACTIONS: &str = "select ReactionID, MessageToken from old.Reactions";
 
 /// Deletes the message ?1 of the profile (its rows in every table that holds a message).
+/// What `forget` deletes for a message (spec 020 FR-004; ?1 its EventID, ?2 its token): the message, the events
+/// of its edits (they hold its later text) and the likes of 27.x; then rows of Messages and Calls without an
+/// event. The reactions of 29.x are in `FORGET_REACTIONS`.
+pub fn forget_message(generation: Generation) -> &'static [&'static str] {
+    match generation {
+        Generation::V29 => {
+            &["delete from main.Events where EventID = ?1 or (Info like '%\"edit\"%' and json_valid(Info)
+              and json_extract(Info, '$.edit.token') = ?2)"]
+        }
+        Generation::V27 => &[
+            "delete from main.Events where EventID = ?1 or EventID in (select m.EventID from main.Messages m
+              where (m.Body = cast(?2 as text) and m.EventID in (select EventID from main.Events where Type = 3))
+                 or (m.Info like '%\"edit\"%' and json_valid(m.Info) and json_extract(m.Info, '$.edit.token') = ?2))",
+            "delete from main.Messages where EventID not in (select EventID from main.Events)",
+        ],
+    }
+}
+
+/// 29.x: the reactions to a forgotten message (?1 its token).
+pub const FORGET_REACTIONS: &str = "delete from main.Reactions where MessageToken = ?1";
+
+/// 27.x: the rows of forgotten events in the side tables the database has (Calls, LikeRelation).
+pub fn forget_sides(con: &Connection) -> Result<Vec<&'static str>> {
+    let mut out = Vec::new();
+    if !columns(con, "main", "Calls")?.is_empty() {
+        out.push("delete from main.Calls where EventID not in (select EventID from main.Events)");
+    }
+    if !columns(con, "main", "LikeRelation")?.is_empty() {
+        out.push("delete from main.LikeRelation where LikeEventID not in (select EventID from main.Events)");
+    }
+    Ok(out)
+}
+
 pub fn delete_message(generation: Generation) -> &'static [&'static str] {
     match generation {
         Generation::V29 => &["delete from main.Events where EventID = ?1"],

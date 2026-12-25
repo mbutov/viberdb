@@ -9,6 +9,7 @@
 
 pub mod check;
 mod files;
+pub mod forget;
 pub mod history;
 pub mod manifest;
 mod only_sources;

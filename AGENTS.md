@@ -92,6 +92,12 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
+* `forget DIR [--chat] [--since] [--until] [--message TOKEN] [--deleted-by-me]
+  [--dry-run]` - chosen messages leave the backup copy (current and older
+  histories rewritten with `secure_delete` and VACUUM, their files) and the
+  deletion journal of the cache (spec 020, `backup/forget.rs`); only on the
+  user's request. `[backup] keep_own_deletions` / `forget_own_deletions_in`
+  let the owner's deletions leave the copy at each run (`history::Forget`).
 * `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - `llms.txt` (or the
   pages of the database, `docs/en/{schema,codes,queries,versions}.md`; or
   `llms-full.txt`, or one section of it) from the binary; `--lang ru` - the same in

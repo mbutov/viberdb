@@ -36,6 +36,7 @@ Read `viberdb docs` before the first real task: it lists every command and optio
 * Run `backup`, `backup --follow`, `install --service`, `watch` and `export` only when the user asked
   for them; stop `watch` when the task is over.
 * Do not run `viberdb uninstall` unless the user asks: it deletes the cache with the decrypted history.
+* Run `viberdb forget` only when the user asks to forget those messages: it removes them for good.
 * When something fails, run `viberdb info` first; `--refresh` builds the decrypted copy anew.
 
 ## Common tasks

@@ -121,6 +121,12 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
+- `forget DIR [--chat CHAT]... [--since TIME] [--until TIME] [--message TOKEN]... [--deleted-by-me]
+  [--dry-run]` - remove chosen messages (all filters hold, at least one) from the backup copy in DIR (its
+  current and older histories, their files) and from the deletion journal of the cache, leaving no byte of
+  them; a record per place with `removed`. Run it only when the user asks to forget these messages; a
+  message still in Viber comes back at the next `backup`. `[backup] keep_own_deletions = "none"` (or
+  `forget_own_deletions_in`) in `config.toml` lets what the owner deleted leave the copy by itself.
 - `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - this text (or the database for `sql` in
   full: tables, codes, query samples, Viber versions and schemas; or the whole documentation, or one
   section of it, for example `--section "Message types"`) from the binary, without network;
