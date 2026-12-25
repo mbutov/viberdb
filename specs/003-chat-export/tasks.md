@@ -63,8 +63,14 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   names), golden summary and JSON Lines on schemas 69, 83, 85
   Unit tests in `src/export/` and golden outputs `tests/golden/profile-{69,83}/export*` (summary, JSON
   Lines, file list).
-- [ ] T013 [US1] A browser check of the pages (headless Chrome when present, else skipped): no
+- [x] T013 [US1] A browser check of the pages (headless Chrome when present, else skipped): no
   requests, no script runs, images shown (R4); note the result for Firefox, Safari, Edge by hand
+  Done 2026-12-25 by hand on the export of the golden test (`VIBERDB_EXPORT_KEEP`), Chrome 158 and
+  Firefox headless with clean profiles over `file://`: the pages make no request of their own (the net
+  log of Chrome has the same requests of the browser itself for the contents page without images as for
+  the chat pages), a JPEG of the export shows in both, a `<script>` and an `onerror` put into a copy of a
+  page did not run and the image from https was not loaded (CSP); no page has a `<script>`. Safari and
+  Edge not checked.
 
 ## Phase 4: User Story 2 - Update the export (P2)
 
