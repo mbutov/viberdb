@@ -125,10 +125,17 @@ records, FR-017).
   matches an empty text). The laptop (29.x) is left: about the same number of rows.
 - [ ] T031 "In the address book" = non-empty `Contact.Name` (R12): compare with the address book of
   the phone for 10 contacts and 10 group members without a name
-- [ ] T032 `forwarded`: the ~900 forwarded messages of the history and a fresh forward in a test chat,
+- [x] T032 `forwarded`: the ~900 forwarded messages of the history and a fresh forward in a test chat,
   incoming and outgoing, 27.x and 29.9.2 (R11, especially `ClientFlag` 4)
-- [ ] T033 `contacts --grep` and `chats --grep` with the phones of 5 real contacts in 6 forms each
+  Done 2026-12-25 on the work computer (27.x): 1709 of 129 989 messages are forwarded (1639 incoming, 70
+  outgoing; photos 903, texts 489, videos 161, links 93, files 53, stickers 6). A file forwarded into the
+  test chat from the work computer is an outgoing forward there (27.x) and an incoming forward on the
+  Mac mini (29.9.2); the other files of the chat are not.
+- [x] T033 `contacts --grep` and `chats --grep` with the phones of 5 real contacts in 6 forms each
   (SC-001)
+  Done 2026-12-25 on the work computer: 5 contacts with a +375 phone taken at random, 6 forms each
+  (`+375...`, digits only, `+375 xx xxx-xx-xx`, `8 0xx xxx xx xx`, `(0xx) xxxxxxx`, `xxx-xx-xx`): each of
+  the 30 found that contact and only it; `chats --grep` finds the direct chat where there is one.
 - [ ] T034 `search --forms` and `--fuzzy` on 10 everyday words: share of the found forms and of the
   false matches
 
