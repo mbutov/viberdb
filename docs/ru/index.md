@@ -274,9 +274,9 @@ file, pin, deleted, service, call, reaction (с `--reactions`), `typeN` для �
 времени:
 
 ```sh
-viberdb watch --format json                       # всё с этого момента
-viberdb watch --chat "Дача" --since 1h            # один чат, сначала последний час
-viberdb events --format json                        # только текущий курсор
+viberdb watch --format json                          # всё с этого момента
+viberdb watch --chat "Дача" --since 1h               # один чат, сначала последний час
+viberdb events --format json                         # только текущий курсор
 viberdb events --after 141146.1908.12 --format json  # что появилось с тех пор, в конце новый курсор
 viberdb events --after 141146.1908.12 --wait 60      # то же, с ожиданием до минуты
 ```
@@ -483,7 +483,7 @@ viberdb сделан и для агентов: вывод - JSON Lines, ошиб
 командной строки. Подключите его к агенту один раз:
 
 ```sh
-claude mcp add viberdb -- viberdb mcp                        # Claude Code
+claude mcp add viberdb -- viberdb mcp                         # Claude Code
 claude mcp add viberdb -- viberdb --backup /backup/viber mcp  # то же по резервной копии
 ```
 
@@ -496,7 +496,7 @@ claude mcp add viberdb -- viberdb --backup /backup/viber mcp  # то же по �
 Или одним шагом, без предварительной установки viberdb (его принесёт пакет npm):
 
 ```sh
-claude plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: скилл и MCP
+claude plugin install viberdb --marketplace mbutov/viberdb   # Claude Code: скилл и MCP
 gemini extensions install https://github.com/mbutov/viberdb  # Gemini CLI
 npx skills add mbutov/viberdb                                # скилл (skills.sh)
 ```
