@@ -1,8 +1,8 @@
 ---
 name: viberdb
-description: Read the local history of Viber Desktop with the `viberdb` command line tool - list chats and contacts, read and search messages, find received files, export chats to HTML or Markdown, keep a backup copy, follow new messages. Use when the user asks about their Viber messages, chats, calls or files ("what did X write in Viber", "find in Viber", "export the Viber chat", "back up Viber"), or about the Viber database `viber.db`.
+description: Read the local history of Viber Desktop with the `viberdb` command line tool - list chats and contacts, read and search messages, find received files, export chats to HTML pages with JSON Lines, keep a backup copy, follow new messages. Use when the user asks about their Viber messages, chats, calls or files ("what did X write in Viber", "find in Viber", "export the Viber chat", "back up Viber"), or about the Viber database `viber.db`.
 metadata:
-  version: "0.9.0"
+  version: "0.10.0"
 ---
 
 # Viber history through `viberdb`
@@ -45,7 +45,7 @@ Read `viberdb docs` before the first real task: it lists every command and optio
     viberdb messages "Alice" --last 50    # a chat by name, part of a name, id or phone (--since DATE)
     viberdb search "invoice"              # words in every chat (--chat, --since, --forms, --fuzzy)
     viberdb attachments "Alice" --copy-to ./files
-    viberdb export "Alice" -o ./alice     # HTML and Markdown of a chat
+    viberdb export "Alice" -o ./alice     # HTML pages and JSON Lines of a chat
     viberdb backup /backup/viber          # a backup copy that keeps what Viber deleted
     viberdb --backup /backup/viber search "invoice"   # read the copy like the profile
 

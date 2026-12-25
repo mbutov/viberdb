@@ -1,7 +1,7 @@
 # viberdb
 
-Read the history of Viber Desktop on your own computer: chats, messages, search, export to HTML and
-Markdown, a backup copy, and an MCP server for agents. Read only and offline: viberdb never changes the
+Read the history of Viber Desktop on your own computer: chats, messages, search, export to HTML pages,
+a backup copy, and an MCP server for agents. Read only and offline: viberdb never changes the
 Viber profile and uses the network only to check for a new version.
 
     npx viberdb chats
