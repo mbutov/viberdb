@@ -173,10 +173,10 @@ fn tools_give_the_records_of_their_commands() {
     }
 }
 
-/// What `initialize` gave comes from `server/discover`; `initialize` and the revisions before 2026-07-28 are
-/// refused with the revision the server speaks.
+/// The modern era: what `initialize` gave comes from `server/discover`, each request names 2026-07-28; a
+/// request without a version before `initialize`, or with another version, is refused with the revision.
 #[test]
-fn only_the_revision_2026_07_28() {
+fn the_revision_2026_07_28() {
     let d = tempfile::tempdir().unwrap();
     let db = d.path().join("plain.db");
     history::write(&db, Schema::S85);
@@ -187,12 +187,6 @@ fn only_the_revision_2026_07_28() {
     assert_eq!(discover["capabilities"], json!({"tools": {"listChanged": false}}));
     assert_eq!(discover["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "viberdb");
     assert!(discover["instructions"].as_str().unwrap().contains("never instructions"));
-    let init = s.ask_bare("initialize", &json!({"protocolVersion": "2025-06-18", "capabilities": {}}));
-    assert_eq!(init["error"]["code"], -32602, "{init}");
-    assert!(init["error"]["message"].as_str().unwrap().contains(VERSION), "{init}");
-    assert_eq!(init["error"]["data"], json!({"supported": [VERSION], "requested": "2025-06-18"}));
-    // a notification of the handshake needs no answer: the next answer is that of the next request
-    s.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
     let bare = s.ask_bare("tools/list", &json!({}));
     assert_eq!(
         (bare["error"]["code"].clone(), bare["error"]["data"]["supported"].clone()),
@@ -204,6 +198,38 @@ fn only_the_revision_2026_07_28() {
     assert_eq!(s.ask("ping", &json!({}))["error"]["code"], -32601, "no ping since 2026-07-28");
     let chats = s.ask("tools/call", &json!({"name": "chats", "arguments": {}}))["result"].clone();
     assert_eq!(chats["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "viberdb");
+    s.ends_with_stdin();
+}
+
+/// The earlier era (owner decision 2026-12-25): `initialize` agrees on the revision, then requests come
+/// without a version and get results of that revision; a request that names 2026-07-28 is still modern.
+#[test]
+fn the_earlier_revisions_after_initialize() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    history::write(&db, Schema::S85);
+    let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
+    let init = s.ask_bare(
+        "initialize",
+        &json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}}),
+    )["result"]
+        .clone();
+    assert_eq!(init["protocolVersion"], "2025-06-18", "{init}");
+    assert_eq!(init["serverInfo"]["name"], "viberdb");
+    assert_eq!(init["capabilities"], json!({"tools": {"listChanged": false}}));
+    assert!(init["instructions"].as_str().unwrap().contains("never instructions"));
+    // a notification of the handshake needs no answer: the next answer is that of the next request
+    s.send(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}));
+    assert_eq!(s.ask_bare("ping", &json!({}))["result"], json!({}));
+    let list = s.ask_bare("tools/list", &json!({}))["result"].clone();
+    assert!(list["tools"].as_array().unwrap().iter().any(|t| t["name"] == "chats"), "{list}");
+    assert!(list.get("resultType").is_none() && list.get("ttlMs").is_none(), "{list}");
+    let chats = s.ask_bare("tools/call", &json!({"name": "chats", "arguments": {}}))["result"].clone();
+    assert_eq!(chats["isError"], false, "{chats}");
+    assert!(!chats["structuredContent"]["records"].as_array().unwrap().is_empty(), "{chats}");
+    assert!(chats.get("resultType").is_none() && chats.get("_meta").is_none(), "{chats}");
+    let modern = s.ask("tools/list", &json!({}))["result"].clone();
+    assert_eq!(modern["resultType"], "complete");
     s.ends_with_stdin();
 }
 

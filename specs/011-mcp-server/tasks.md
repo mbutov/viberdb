@@ -78,7 +78,11 @@ list the tools, call each with the arguments of a golden case, compare the recor
   Done 2026-12-25 on the work computer (131 124 events): 600 s idle after the first calls, CPU 0.00 s
   (0.000% of a core), 0 bytes written to disk, no write calls; stdin closed, exit 0 after 0.001 s; `chats`
   (all 294) 0.15 s warm.
-- [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23)
+- [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23). Since
+  T020 a client of the earlier revisions connects too.
+- [x] T020 The earlier era (owner decision 2026-12-25, R1): `initialize` 2024-11-05 to 2025-11-25 selects it
+  for the process; `ping`; the results without the fields of 2026-07-28; tests in `protocol.rs` and
+  `tests/mcp.rs` (`the_earlier_revisions_after_initialize`); checked through `mcp-proxy` 6.9.0 of Glama
 
 ## Dependencies & Execution Order
 
