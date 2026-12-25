@@ -169,7 +169,11 @@ fn export_chat(
     let avatar = chat_avatar(src, chat, (&chat_dir, &rel))?;
     let view = ChatView { name: &chat.name, kind: chat.kind, avatar: &avatar };
     let months = write_months(&view, &shown, &items, &chat_dir)?;
-    forget_in_dir(dir, &chat_dir, &gone, &months);
+    for f in &gone {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    // a month whose every message left (spec 020) keeps no page with their text
+    remove_empty_months(&chat_dir, &months);
     let mut members = Vec::new();
     for id in &chat.others {
         let face = match src.avatars.get(&format!("contact-{id}")) {
@@ -274,15 +278,78 @@ fn record(it: &Item) -> Map<String, Value> {
 }
 
 /// The pages of the months; returns the months with their message counts.
-/// Removes the copied files of the messages the owner deleted (spec 020) and the pages of months that have no
-/// message any more (a page would keep their text).
-fn forget_in_dir(dir: &Path, chat_dir: &Path, gone: &[String], months: &[(String, usize)]) {
-    for f in gone {
-        let _ = std::fs::remove_file(dir.join(f));
+/// What `forget` removed from one chat of an export: its id, how many messages and files.
+pub struct Forgotten {
+    pub chat: i64,
+    pub messages: usize,
+    pub files: usize,
+}
+
+/// `forget --export DIR` (spec 020 FR-004): the messages `pick` chooses (it gets the chat id, its name and the
+/// message) leave `messages.jsonl`, the pages and the copied files of each chat of the export; the pages are
+/// written anew from what stays, the counts of `export.json`, the marker and the contents follow. With
+/// `dry_run` only the counts.
+pub fn forget(
+    dir: &Path,
+    pick: &dyn Fn(i64, &str, &Message) -> bool,
+    dry_run: bool,
+    now: &str,
+) -> Result<Vec<Forgotten>> {
+    let marker_path = dir.join(dir::MARKER);
+    if !marker_path.is_file() {
+        return crate::base::error::fail(format!("{}: not a viberdb export (no {})", dir.display(), dir::MARKER));
     }
-    if gone.is_empty() {
-        return;
+    let mut marker = dir::read_marker(&marker_path)?;
+    let mut out = Vec::new();
+    for c in &mut marker.chats {
+        let chat_dir = dir.join(c.id.to_string());
+        let (gone, items): (Vec<Item>, Vec<Item>) =
+            merge::previous(&chat_dir.join("messages.jsonl"))?.into_iter().partition(|it| pick(c.id, &c.name, &it.m));
+        let files: Vec<String> = gone.iter().filter_map(|it| it.file_path.clone()).collect();
+        if gone.is_empty() {
+            continue;
+        }
+        out.push(Forgotten {
+            chat: c.id,
+            messages: gone.iter().filter(|it| it.m.kind != "reaction").count(),
+            files: files.len(),
+        });
+        if dry_run {
+            continue;
+        }
+        let mut lines = String::new();
+        for it in &items {
+            lines += &serde_json::to_string(&record(it))?;
+            lines.push('\n');
+        }
+        dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
+        let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
+        let view = ChatView { name: &c.name, kind: &c.kind, avatar: &c.avatar };
+        let months = write_months(&view, &shown, &items, &chat_dir)?;
+        for f in &files {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+        remove_empty_months(&chat_dir, &months);
+        c.messages = shown.len();
+        c.first = shown.first().map(|it| it.m.time.clone()).unwrap_or_default();
+        c.last = shown.last().map(|it| it.m.time.clone()).unwrap_or_default();
+        let info_path = chat_dir.join("export.json");
+        if let Ok(text) = std::fs::read_to_string(&info_path)
+            && let Ok(mut info) = serde_json::from_str::<Value>(&text)
+        {
+            info["messages"] = Value::from(shown.len());
+            dir::write(&info_path, (serde_json::to_string_pretty(&info)? + "\n").as_bytes())?;
+        }
     }
+    if !dry_run && !out.is_empty() {
+        dir::write(&dir.join("index.html"), pages::index_page(&marker.chats).as_bytes())?;
+        dir::write(&marker_path, (serde_json::to_string_pretty(&dir::marker_json(&marker, now))? + "\n").as_bytes())?;
+    }
+    Ok(out)
+}
+
+/// The pages of months in `chat_dir` that are not among `months` any more (a page would keep their text).
+fn remove_empty_months(chat_dir: &Path, months: &[(String, usize)]) {
     let Ok(entries) = std::fs::read_dir(chat_dir) else { return };
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
