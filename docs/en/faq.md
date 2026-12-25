@@ -2,7 +2,7 @@
 description: "How to open an encrypted viber.db, export Viber Desktop chats, back up and move the Viber history to a new computer, search all messages, and let an AI agent read them - with viberdb."
 ---
 
-# Questions
+# Frequently asked questions
 
 Short answers to what people ask about the history of Viber Desktop; each one links to the details on
 the [main page](index.md).
