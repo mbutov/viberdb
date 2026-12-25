@@ -133,6 +133,11 @@ struct Judge {
     marks: HashMap<i64, Mark>,
     /// messages of the previous history no profile had (translated from another one)
     unseen: HashSet<i64>,
+    /// an added source: the messages of the history no profile showed (EventID), which a later edit of the
+    /// source may change (004 FR-008)
+    only_sources: HashSet<i64>,
+    /// the time of the latest edit by token: of the history (`main`) and of the other side (`old`)
+    edits: (HashMap<i64, i64>, HashMap<i64, i64>),
     now_ms: i64,
     mode: Mode,
     forget: Forget,
@@ -151,11 +156,24 @@ impl Judge {
         } else {
             HashSet::new()
         };
+        let (only_sources, edits) = if mode == Mode::Source {
+            let only = if has_table(con, "main", "ViberdbOrigin")? {
+                ids(con, "select EventID from main.ViberdbOrigin where Profile = 0")?
+            } else {
+                HashSet::new()
+            };
+            let lay = Generation::of(con, "main")?;
+            (only, (edit_times(con, lay, "main")?, edit_times(con, lay, "old")?))
+        } else {
+            (HashSet::new(), (HashMap::new(), HashMap::new()))
+        };
         Ok(Judge {
             in_profile: mine.iter().map(|m| (m.key(m.chat), (m.id, m.code, m.ts))).collect(),
             period: period_of(mine, new),
             marks,
             unseen,
+            only_sources,
+            edits,
             now_ms,
             mode,
             forget,
@@ -187,7 +205,7 @@ impl Judge {
                 if let Some(mark) = mark.clone().or(deleted) {
                     return Fated { old_id: m.id, fate: Fate::KeptMarked(id), mark: Some(mark), token: m.token };
                 }
-                Fate::Kept
+                if self.later_edit(m, id) { Fate::Replaced(id) } else { Fate::Kept }
             }
             Some(_) => Fate::Kept,
             None => Fate::CarriedOver(event_ids.take(m.id)),
@@ -215,6 +233,18 @@ impl Judge {
 }
 
 impl Judge {
+    /// 004 FR-008, research R2: the source has a later edit of a message the history got only from sources
+    /// (`id` in the history): an edited version beats an unedited one, of two the later edit; on a tie the
+    /// history stays. A message the history saw in the profile is never changed by a source.
+    fn later_edit(&self, m: &Msg, id: i64) -> bool {
+        if m.token == 0 || !self.only_sources.contains(&id) {
+            return false;
+        }
+        let theirs = self.edits.1.get(&m.token).copied().unwrap_or(0);
+        let ours = self.edits.0.get(&m.token).copied().unwrap_or(0);
+        theirs > ours
+    }
+
     /// 004 FR-010: the message `m` of a source has a time more than a minute away from the same message in
     /// the history (the clocks of two machines); the history keeps its time. The token and the difference in
     /// seconds.
@@ -223,6 +253,13 @@ impl Judge {
         let apart = (m.ts - ts).abs() / 1000;
         (self.mode == Mode::Source && m.token != 0 && ts != 0 && m.ts != 0 && apart > 60).then_some((m.token, apart))
     }
+}
+
+/// The time of the latest edit of each edited message of `db` (main, old) by token.
+fn edit_times(con: &Connection, lay: Generation, db: &str) -> Result<HashMap<i64, i64>> {
+    let mut st = con.prepare(&sql::edit_times(lay, db))?;
+    let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The rows of the previous history that go into the new one: old id -> new id.
@@ -346,7 +383,8 @@ fn mark_from_source(con: &Connection, fates: &[Fated]) -> Result<()> {
     let mut insert =
         con.prepare("insert or ignore into main.ViberdbOrigin (EventID, Token, Profile) values (?1, ?2, 0)")?;
     for f in fates {
-        if let Fate::CarriedOver(to) = f.fate {
+        // a message replaced by a later edit of the source stays one no profile showed
+        if let Fate::CarriedOver(to) | Fate::Replaced(to) = f.fate {
             update.execute([to])?;
             insert.execute(rusqlite::params![to, f.token])?;
         }

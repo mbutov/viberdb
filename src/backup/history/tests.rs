@@ -574,6 +574,63 @@ fn a_newer_source_takes_the_history_up() {
     assert_eq!(count(&con, "select count(*) from ViberdbDeleted").unwrap(), 0);
 }
 
+/// Makes the event `id` of the history at `path` an edit of the message `of` (Info.edit.token), as Viber
+/// writes one: an event of its own with the new text, the message itself showing it too.
+fn edit(path: &Path, split: bool, id: i64, of: i64) {
+    let table = if split { "Messages" } else { "Events" };
+    let info = format!(r#"{{"edit":{{"token":{of}}}}}"#);
+    Connection::open(path)
+        .unwrap()
+        .execute(&format!("update {table} set Info = ?1 where EventID = ?2"), rusqlite::params![info, id])
+        .unwrap();
+}
+
+#[test]
+fn a_later_edit_of_a_source_wins_on_a_message_only_sources_had() {
+    // 004 FR-008, R2: the laptop wrote "v1" (never in this profile); the phone of the same number edited it
+    // to "v2" later. Whichever source comes first, the copy ends with "v2", edited; a message the profile
+    // showed keeps the profile's text whatever a source has
+    both(|split, name| {
+        let profile = first();
+        let mut a = first();
+        a.messages.push((10, 6, 0, 10, 2, 110, 1, "v1"));
+        let mut b = first();
+        b.messages[0] = (1, 0, 0, 10, 2, 101, 1, "hi, edited elsewhere");
+        b.messages.push((10, 6, 0, 10, 2, 110, 1, "v2"));
+        b.messages.push((11, 8, 0, 10, 2, 111, 1, "v2"));
+        b.messages.push((12, 9, 0, 10, 2, 112, 1, "hi, edited elsewhere"));
+        let source = |h: &Hist, edited: bool| {
+            let r = run(split, None, h);
+            if edited {
+                edit(&r.history, split, 11, 110);
+                edit(&r.history, split, 12, 101);
+            }
+            r
+        };
+        for b_first in [false, true] {
+            let (one, two) =
+                if b_first { (source(&b, true), source(&a, false)) } else { (source(&a, false), source(&b, true)) };
+            let copy = run(split, None, &profile);
+            add_source(&copy.history, &one.history, "375000000001", NOW).unwrap();
+            add_source(&copy.history, &two.history, "375000000001", NOW).unwrap();
+            let shown: Vec<(String, bool)> = records(&copy.history, 10, false)
+                .iter()
+                .map(|m| (field(m, "text").to_string(), m["edited"] == true))
+                .collect();
+            assert!(shown.contains(&("v2".to_string(), true)), "{name}: {shown:?}");
+            assert!(!shown.iter().any(|(t, _)| t == "v1"), "{name}: {shown:?}");
+            assert!(shown.iter().any(|(t, _)| t == "hi"), "{name}: the profile's text stays: {shown:?}");
+            let con = Connection::open(&copy.history).unwrap();
+            let unseen = "select count(*) from ViberdbOrigin o join Events e using (EventID) where e.Token = 110 and o.Profile = 0";
+            assert_eq!(count(&con, unseen).unwrap(), 1, "{name}: still a message no profile showed");
+            drop(con);
+            // the next update from the profile marks nothing
+            let next = run(split, Some(&copy.history), &profile);
+            assert_eq!(next.built.deleted, 0, "{name}");
+        }
+    });
+}
+
 #[test]
 fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
     // spec 020: Alice's "hi" deleted for everyone by her, the owner's own "hello" deleted for everyone by the

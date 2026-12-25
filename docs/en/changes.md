@@ -5,6 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.10.0 (not released yet)
 
+* `backup --add`: a message only the sources have (not this profile) takes the text of the source that edited
+  it last; before, a second source brought only its edit event and the old text stayed (spec 004 FR-008).
 * `viberdb mcp` also serves the clients of the earlier MCP revisions (2024-11-05 to 2025-11-25): they begin
   with `initialize` and get results of the revision they agreed on; clients of 2026-07-28 are served as
   before. Before, such a client got only an error, and the catalogs that check a server through such a

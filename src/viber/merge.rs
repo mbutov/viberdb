@@ -79,6 +79,24 @@ pub fn messages(con: &Connection, generation: Generation, db: &str) -> Result<St
     })
 }
 
+/// The edited messages of `db` and the time of their latest edit: (Info.edit.token, max TimeStamp) of the edit
+/// events (an edit is an event of its own that names the token of the message it changes; the message shows
+/// the new text).
+pub fn edit_times(generation: Generation, db: &str) -> String {
+    let edit = "like '%\"edit\"%'";
+    match generation {
+        Generation::V29 => format!(
+            "select json_extract(Info, '$.edit.token') t, max(TimeStamp) from {db}.Events \
+             where Info {edit} and json_valid(Info) and t is not null group by t"
+        ),
+        Generation::V27 => format!(
+            "select json_extract(m.Info, '$.edit.token') t, max(e.TimeStamp) from {db}.Events e \
+             join {db}.Messages m on m.EventID = e.EventID where m.Info {edit} and json_valid(m.Info) and t is not null \
+             group by t"
+        ),
+    }
+}
+
 /// `"name"` if the columns have it, else null.
 fn column_or_null(cols: &[String], name: &str) -> String {
     if cols.iter().any(|c| c == name) { format!("\"{name}\"") } else { "null".into() }
