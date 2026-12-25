@@ -41,6 +41,10 @@ pub struct Options<'a> {
     pub force: bool,
     /// local time of the run
     pub now: &'a str,
+    /// what the owner deleted: kept (`keep_own`, the default), or left out everywhere, or in the chats named
+    /// by id or exact name (`[backup]` of `config.toml`, spec 020 FR-006)
+    pub keep_own: bool,
+    pub forget_in: &'a [String],
 }
 
 /// The result of a run (FR-014).
@@ -152,8 +156,9 @@ fn export_chat(
         items.push(item(src, m, &chat_dir, &rel, &mut counts)?);
     }
     let found = items.iter().filter(|it| it.m.kind != "reaction").count();
-    let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now };
-    let items = merge::combine(merge::previous(&chat_dir.join("messages.jsonl"))?, items, &rule);
+    let forget_own = !o.keep_own || o.forget_in.iter().any(|c| *c == rel || *c == chat.name);
+    let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now, forget_own };
+    let (items, gone) = merge::combine(merge::previous(&chat_dir.join("messages.jsonl"))?, items, &rule);
     let mut lines = String::new();
     for it in &items {
         lines += &serde_json::to_string(&record(it))?;
@@ -164,6 +169,7 @@ fn export_chat(
     let avatar = chat_avatar(src, chat, (&chat_dir, &rel))?;
     let view = ChatView { name: &chat.name, kind: chat.kind, avatar: &avatar };
     let months = write_months(&view, &shown, &items, &chat_dir)?;
+    forget_in_dir(dir, &chat_dir, &gone, &months);
     let mut members = Vec::new();
     for id in &chat.others {
         let face = match src.avatars.get(&format!("contact-{id}")) {
@@ -268,6 +274,28 @@ fn record(it: &Item) -> Map<String, Value> {
 }
 
 /// The pages of the months; returns the months with their message counts.
+/// Removes the copied files of the messages the owner deleted (spec 020) and the pages of months that have no
+/// message any more (a page would keep their text).
+fn forget_in_dir(dir: &Path, chat_dir: &Path, gone: &[String], months: &[(String, usize)]) {
+    for f in gone {
+        let _ = std::fs::remove_file(dir.join(f));
+    }
+    if gone.is_empty() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(chat_dir) else { return };
+    for e in entries.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let Some(month) = name.strip_suffix(".html") else { continue };
+        let is_month = month.len() == 7
+            && month.as_bytes()[4] == b'-'
+            && month.replace('-', "").bytes().all(|b| b.is_ascii_digit());
+        if is_month && !months.iter().any(|(m, _)| m == month) {
+            let _ = std::fs::remove_file(e.path());
+        }
+    }
+}
+
 fn write_months(view: &ChatView<'_>, shown: &[&Item], all: &[Item], chat_dir: &Path) -> Result<Vec<(String, usize)>> {
     let mut by_month: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for it in shown {

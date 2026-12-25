@@ -34,7 +34,16 @@ fn setup(root: &Path) -> (Data, Attachments) {
 }
 
 fn options<'a>(dir: &'a Path, force: bool) -> Options<'a> {
-    Options { dir, since: None, until: None, deleted: false, force, now: "2026-12-24 12:00:00" }
+    Options {
+        dir,
+        since: None,
+        until: None,
+        deleted: false,
+        force,
+        now: "2026-12-24 12:00:00",
+        keep_own: true,
+        forget_in: &[],
+    }
 }
 
 fn run_once(data: &Data, att: &Attachments, profile: Option<&Path>, o: &Options<'_>) -> Result<Summary> {
@@ -186,4 +195,40 @@ fn avatars_are_copied_and_shown() {
     assert!(index.contains("<img class=\"ava\" src=\"10/avatars/contact-2.jpg\""), "{index}");
     let chat = fs::read_to_string(out.join("10/index.html")).unwrap();
     assert!(chat.contains("src=\"../10/avatars/contact-2.jpg\""), "{chat}");
+}
+
+#[test]
+fn what_the_owner_deleted_leaves_the_export_where_the_policy_says() {
+    // spec 020 FR-006: the photo deleted for the owner leaves the export with its copied file and no page
+    // keeps it; the default keeps it marked (above)
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    run_once(&data, &att, None, &options(&out, false)).unwrap();
+    let photo_file = |out: &Path| -> Option<String> {
+        fs::read_to_string(out.join("10/messages.jsonl"))
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|l| l["token"] == 1001)
+            .and_then(|l| l["file_path"].as_str().map(str::to_string))
+    };
+    let copied = photo_file(&out).expect("the photo is copied");
+    assert!(out.join(&copied).is_file());
+    drop(data);
+    let db = d.path().join("h.db");
+    rusqlite::Connection::open(&db).unwrap().execute("delete from Events where Token = 1001", []).unwrap();
+    let data = Data::open(&db, None).unwrap();
+    let chats = ["10".to_string()];
+    let o = Options { forget_in: &chats, ..options(&out, false) };
+    run_once(&data, &att, None, &o).unwrap();
+    let text = fs::read_to_string(out.join("10/messages.jsonl")).unwrap();
+    assert!(!text.lines().any(|l| serde_json::from_str::<Value>(l).unwrap()["token"] == 1001), "{text}");
+    assert!(!out.join(&copied).exists(), "its copied file is gone");
+    let name = copied.rsplit('/').next().unwrap();
+    for e in fs::read_dir(out.join("10")).unwrap().flatten() {
+        if e.path().extension().is_some_and(|x| x == "html") {
+            assert!(!fs::read_to_string(e.path()).unwrap().contains(name), "{}", e.path().display());
+        }
+    }
 }

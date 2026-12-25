@@ -23,6 +23,8 @@ pub struct Rule<'a> {
     pub only_deleted: bool,
     /// local time of the run: when a deletion is noticed
     pub now: &'a str,
+    /// what the owner deleted leaves the export of this chat (spec 020 FR-006)
+    pub forget_own: bool,
 }
 
 impl Rule<'_> {
@@ -32,6 +34,11 @@ impl Rule<'_> {
             && self.since.is_none_or(|s| ts >= s)
             && self.until.is_none_or(|u| ts < u)
             && self.period.contains(m.chat_id.as_i64().unwrap_or(0), ts)
+    }
+
+    /// The owner deleted it (spec 020 FR-001): lost (`me`), or the owner's own message deleted for everyone.
+    fn own(m: &Message, scope: &str) -> bool {
+        scope == "me" || (scope == "everyone" && m.outgoing)
     }
 
     fn mark(&self, scope: &str) -> Option<Deletion> {
@@ -98,13 +105,28 @@ fn item_of(v: &Map<String, Value>) -> Item {
 }
 
 /// The messages of the export after this run, in time order: the source as it is now, the previous messages
-/// it lost (marked when the rule says so), the previous messages outside this run.
-pub fn combine(previous: Vec<Item>, now: Vec<Item>, rule: &Rule<'_>) -> Vec<Item> {
+/// it lost (marked when the rule says so), the previous messages outside this run; and the copied files of
+/// the messages the owner deleted that left it (relative to the export directory, spec 020).
+pub fn combine(previous: Vec<Item>, now: Vec<Item>, rule: &Rule<'_>) -> (Vec<Item>, Vec<String>) {
     let mut fresh: HashMap<String, Item> = now.into_iter().map(|it| (it.m.key(), it)).collect();
     let mut out = Vec::new();
+    let mut gone = Vec::new();
     for mut p in previous {
         let key = p.m.key();
+        // a mark of an earlier run on what the owner deleted, where it is to leave now
+        if rule.forget_own && p.m.deleted.as_ref().is_some_and(|d| Rule::own(&p.m, &d.scope)) {
+            gone.extend(p.file_path.take());
+            if let Some(n) = fresh.remove(&key) {
+                out.push(n);
+            }
+            continue;
+        }
         match fresh.remove(&key) {
+            // the owner erased their own message for everyone and it is to leave: no old content
+            Some(n) if n.m.kind == "deleted" && p.m.kind != "deleted" && rule.forget_own && p.m.outgoing => {
+                gone.extend(p.file_path.take());
+                out.push(n);
+            }
             // Viber erased the message for everyone: the old content stays (FR-015)
             Some(n) if n.m.kind == "deleted" && p.m.kind != "deleted" => {
                 if p.m.deleted.is_none() {
@@ -122,6 +144,10 @@ pub fn combine(previous: Vec<Item>, now: Vec<Item>, rule: &Rule<'_>) -> Vec<Item
             None if p.m.kind == "reaction" => {}
             None => {
                 if p.m.deleted.is_none() && rule.lost_means_deleted(&p.m) {
+                    if rule.forget_own {
+                        gone.extend(p.file_path.take());
+                        continue;
+                    }
                     p.m.deleted = rule.mark("me");
                 }
                 out.push(p);
@@ -130,7 +156,7 @@ pub fn combine(previous: Vec<Item>, now: Vec<Item>, rule: &Rule<'_>) -> Vec<Item
     }
     out.extend(fresh.into_values());
     out.sort_by(|a, b| a.m.ts_ms().cmp(&b.m.ts_ms()).then_with(|| a.m.key().cmp(&b.m.key())));
-    out
+    (out, gone)
 }
 
 #[cfg(test)]
@@ -152,7 +178,7 @@ mod tests {
     }
 
     fn rule<'a>(period: &'a Period, since: Option<i64>) -> Rule<'a> {
-        Rule { period, since, until: None, only_deleted: false, now: "2026-12-24 12:00:00" }
+        Rule { period, since, until: None, only_deleted: false, now: "2026-12-24 12:00:00", forget_own: false }
     }
 
     fn by_token(items: &[Item]) -> Vec<(i64, String, Option<String>)> {
@@ -180,7 +206,7 @@ mod tests {
             item(5, 550, "reaction", ""),
         ];
         let now = vec![item(3, 400, "deleted", ""), item(4, 500, "text", "edited now"), item(6, 600, "text", "new")];
-        let got = combine(before, now, &rule(&period, None));
+        let (got, _) = combine(before, now, &rule(&period, None));
         assert_eq!(
             by_token(&got),
             vec![
@@ -197,10 +223,10 @@ mod tests {
     fn outside_this_run_nothing_is_marked() {
         let mut period = Period::default();
         period.see(100);
-        let got = combine(vec![item(2, 300, "text", "x")], vec![], &rule(&period, Some(1000)));
+        let (got, _) = combine(vec![item(2, 300, "text", "x")], vec![], &rule(&period, Some(1000)));
         assert_eq!(by_token(&got), vec![(2, "x".into(), None)]);
         let only = Rule { only_deleted: true, ..rule(&period, None) };
-        let got = combine(vec![item(2, 300, "text", "x")], vec![], &only);
+        let (got, _) = combine(vec![item(2, 300, "text", "x")], vec![], &only);
         assert_eq!(by_token(&got), vec![(2, "x".into(), None)], "--deleted reads a part of the source");
     }
 
