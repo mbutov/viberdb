@@ -232,3 +232,43 @@ fn what_the_owner_deleted_leaves_the_export_where_the_policy_says() {
         }
     }
 }
+
+#[test]
+fn forget_rewrites_the_chat_of_an_export_without_the_messages() {
+    // spec 020 FR-004: the text message leaves messages.jsonl and every page; --dry-run changes nothing
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    run_once(&data, &att, None, &options(&out, false)).unwrap();
+    let holding = |text: &str| -> usize {
+        let mut n = 0;
+        for e in walk(&out) {
+            if fs::read(&e).unwrap().windows(text.len()).any(|w| w == text.as_bytes()) {
+                n += 1;
+            }
+        }
+        n
+    };
+    assert!(holding("alert(1)") >= 2, "messages.jsonl and a page");
+    let pick = |_: i64, _: &str, m: &Message| m.token.as_i64() == Some(1000);
+    let dry = forget(&out, &pick, true, "2026-12-25 12:00:00").unwrap();
+    assert_eq!((dry.len(), dry[0].messages), (1, 1));
+    assert!(holding("alert(1)") >= 2, "--dry-run changes nothing");
+    forget(&out, &pick, false, "2026-12-25 12:00:00").unwrap();
+    assert_eq!(holding("alert(1)"), 0, "no file of the export holds it");
+    let text = fs::read_to_string(out.join("10/messages.jsonl")).unwrap();
+    assert_eq!(text.lines().count(), 3, "the photo, the file and the reaction stay: {text}");
+}
+
+/// Every file under `dir`.
+fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for e in fs::read_dir(dir).unwrap().flatten() {
+        if e.path().is_dir() {
+            out.extend(walk(&e.path()));
+        } else {
+            out.push(e.path());
+        }
+    }
+    out
+}

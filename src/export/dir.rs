@@ -90,7 +90,7 @@ fn real(p: &Path) -> PathBuf {
     }
 }
 
-fn read_marker(path: &Path) -> Result<Marker> {
+pub fn read_marker(path: &Path) -> Result<Marker> {
     let v: Value = match serde_json::from_str(&fs::read_to_string(path).at(path)?) {
         Ok(v) => v,
         Err(e) => return fail(format!("{}: {e}", path.display())),

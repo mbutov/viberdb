@@ -28,6 +28,24 @@ pub struct Filter<'a> {
     pub deleted_by_me: bool,
 }
 
+impl Filter<'_> {
+    /// Whether the message `m` of the chat `chat` (named `name`) of an export is chosen: a chat by its id, or
+    /// a name that contains the text given (case and "ё" folded).
+    pub fn picks_in_export(&self, chat: i64, name: &str, m: &crate::history::Message) -> bool {
+        let fold = crate::history::fold;
+        let chat_fits = self.chats.is_empty()
+            || self.chats.iter().any(|c| c.trim() == chat.to_string() || fold(name).contains(&fold(c.trim())));
+        let ts = m.ts_ms();
+        let token = m.token.as_i64().unwrap_or(0);
+        let own = m.deleted.as_ref().is_some_and(|d| d.scope == "me" || (d.scope == "everyone" && m.outgoing));
+        chat_fits
+            && self.since.is_none_or(|s| ts >= s)
+            && self.until.is_none_or(|u| ts < u)
+            && (self.tokens.is_empty() || self.tokens.contains(&token))
+            && (!self.deleted_by_me || own)
+    }
+}
+
 /// What a history gives up: the EventIDs and the tokens of its chosen messages.
 fn chosen(path: &Path, account: &str, f: &Filter<'_>) -> Result<Vec<(i64, i64)>> {
     let data = Data::open(path, Some(account))?;

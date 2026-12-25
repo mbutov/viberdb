@@ -27,6 +27,7 @@ pub use chats::Chat;
 pub use contacts::{Contact, Grep};
 pub use context::Key;
 pub use files::{Attachments, CopyFiles, Found};
+pub use fold::fold;
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
 pub use message::{Author, Hit, Query};
 pub use period::Period;

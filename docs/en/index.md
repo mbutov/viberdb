@@ -408,8 +408,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   (rewritten so that no byte of them is left), the files copied for them, and the deletion journal of
   the cache. All the filters given must hold, at least one: `--chat CHAT` (repeatable), `--since`,
   `--until`, `--message TOKEN` (repeatable), `--deleted-by-me` (what the owner deleted, see above);
-  `--dry-run` prints what would go. A message still in Viber comes back at the next `backup` unless it
-  is deleted there too.
+  `--dry-run` prints what would go; `--export DIR` (repeatable) removes them from that export as well
+  (`messages.jsonl`, the pages written anew, the copied files), and DIR of the copy may be left out then.
+  A message still in Viber comes back at the next `backup` unless it is deleted there too.
 
   ```bash
   viberdb forget /backup/viber --chat "Alice" --until 2025-01-01 --dry-run

@@ -30,10 +30,11 @@
 
 ## Phase 4: US2 - forget
 
-- [ ] T006 `viberdb forget DIR` with `--chat`, `--since`, `--until`, `--message`, `--deleted-by-me`,
+- [x] T006 `viberdb forget DIR` with `--chat`, `--since`, `--until`, `--message`, `--deleted-by-me`,
   `--export DIR`, `--dry-run` (FR-004, FR-005); a marker-text test (SC-002)
   In part (2026-12-25): the copy (current and older histories with `secure_delete` and VACUUM, files,
-  manifest) and the journal of the cache, `--dry-run`; `--export DIR` is next.
+  manifest) and the journal of the cache, `--dry-run`; then `--export DIR` (the chat rewritten from what
+  stays, empty month pages removed).
 
 ## Phase 5: Docs and live check
 

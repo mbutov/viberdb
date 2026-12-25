@@ -39,6 +39,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `viberdb forget DIR`: chosen messages (`--chat`, `--since`, `--until`, `--message`, `--deleted-by-me`)
   leave the backup copy, its older histories and files, and the deletion journal of the cache, with no
   byte of them left; `--dry-run` (spec 020 FR-004, FR-005).
+* `forget --export DIR`: the chosen messages leave an export too (its pages written anew); an export no
+  longer keeps the page of a month whose every message the owner deleted (spec 020).
 
 ## 0.8.0 (2026-12-24)
 
