@@ -15,6 +15,7 @@ Commands:
   events       print what Viber recorded after a cursor, then the new cursor (for agents that look from time to time)
   backup       make or update the backup copy of the history in DIR (for cron), or check it
   export       write chats into DIR as pages a browser opens without viberdb, with their files and JSON Lines
+  forget       remove chosen messages from a backup copy and the deletion journal of the cache, leaving no byte of them
   docs         print the documentation for agents (llms.txt) from the binary
   install      copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
   upgrade      replace this binary with the newest release (sha256-checked)

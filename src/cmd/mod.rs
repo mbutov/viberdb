@@ -13,6 +13,7 @@ mod docs;
 mod events;
 mod export;
 mod follow;
+mod forget;
 mod info;
 mod install;
 mod messages;
@@ -63,6 +64,8 @@ pub enum Command {
     Backup(backup::Params),
     /// write chats into DIR as pages a browser opens without viberdb, with their files and JSON Lines
     Export(export::Params),
+    /// remove chosen messages from a backup copy and the deletion journal of the cache, leaving no byte of them
+    Forget(forget::Params),
     /// print the documentation for agents (llms.txt) from the binary
     Docs(docs::Params),
     /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
@@ -133,6 +136,7 @@ impl Command {
             Command::Events(_) => "events",
             Command::Backup(_) => "backup",
             Command::Export(_) => "export",
+            Command::Forget(_) => "forget",
             Command::Docs(_) => "docs",
             Command::Install(_) => "install",
             Command::Upgrade(_) => "upgrade",
@@ -185,6 +189,7 @@ impl Command {
             Command::Events(p) => events::run(ctx, p, sink),
             Command::Backup(p) => backup::run(ctx, p, sink),
             Command::Export(p) => export::run(ctx, p, sink),
+            Command::Forget(p) => forget::run(p, sink),
             Command::Docs(p) => docs::run(p, sink),
             Command::Install(p) => install::run(p, sink),
             Command::Upgrade(p) => install::upgrade(p, sink),
