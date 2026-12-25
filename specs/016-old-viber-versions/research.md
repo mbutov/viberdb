@@ -36,7 +36,7 @@
 
 ## R5. Migration of old schemas in the backup (FR-005)
 
-- **Decision (revised 2026-12-25, for the owner to review)**: no steps of our own before 69. The
+- **Decision (revised 2026-12-25, approved by the owner 2026-12-25)**: no steps of our own before 69. The
   history tables of `13.9.0.2` .. 69 are the same, and the columns that differ (`Contact.ViberContact`,
   `EncryptedNumber`, `VID`, `Messages.SelfReaction`, `PrevSelfReaction`, the five columns of
   `Versions` in 13.9) are not read; the backup keeps an old history in its own schema (one family with
