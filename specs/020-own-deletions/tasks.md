@@ -24,7 +24,9 @@
 
 ## Phase 3: export
 
-- [ ] T005 `export` follows the policy (FR-006)
+- [x] T005 `export` follows the policy (FR-006)
+  Done 2026-12-25: a chat of the list by id or exact name; the item leaves `messages.jsonl` and the
+  pages, its copied file is removed, a month page left without messages is removed.
 
 ## Phase 4: US2 - forget
 

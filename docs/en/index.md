@@ -402,6 +402,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
 
   At the next run such a message leaves the history with its marks, reactions and copied files, also
   when an earlier run kept it; the history is then written compactly, so no free page holds its text.
+  `export` follows the same settings (in `forget_own_deletions_in` a chat by its id or its exact name):
+  such a message leaves `messages.jsonl`, the pages and the copied files of the export.
 * When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
   translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in
   `unsupported/` and the run fails with code 1: upgrade viberdb.

@@ -34,6 +34,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup`: `[backup] keep_own_deletions = "none"` or `forget_own_deletions_in = [chats]` in `config.toml`
   lets what the owner deleted leave the copy at the next run, with its files and without a byte of its
   text; what others deleted stays (spec 020).
+* `export` follows `keep_own_deletions` and `forget_own_deletions_in`: what the owner deleted leaves the
+  export with its files, and a page of a month left without messages is removed (spec 020 FR-006).
 
 ## 0.8.0 (2026-12-24)
 

@@ -60,6 +60,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     };
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let dir = abspath(expand_user(&p.output));
+    // the warning of a config viberdb cannot read is printed by the entry of the program
+    let (cfg, _) = crate::base::config::load();
     let opts = export::Options {
         dir: &dir,
         since: time_arg(p.since.as_deref())?,
@@ -67,6 +69,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         deleted: p.deleted,
         force: p.force,
         now: &now,
+        keep_own: cfg.keep_own_deletions,
+        forget_in: &cfg.forget_own_deletions_in,
     };
     let mut notes = Vec::new();
     let sum = export::run(&src, &chats, &opts, &mut |n| notes.push(n.to_string()))?;
