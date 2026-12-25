@@ -53,6 +53,9 @@ pub struct AccountEntry {
     pub history_format: i64,
     /// the pages of the profile the history was built from (cache::fingerprint)
     pub fingerprint: String,
+    /// what the history shows of that profile (Data::content_fingerprint): pages that change without it
+    /// (read marks, statuses, settings) do not rewrite the history (#191)
+    pub content: String,
     /// local time of the state of the profile
     pub state: String,
     pub viber_version: Option<String>,
@@ -204,6 +207,7 @@ impl AccountEntry {
         m.insert("history_md5".into(), self.history_md5.clone().into());
         m.insert("history_format".into(), self.history_format.into());
         m.insert("fingerprint".into(), self.fingerprint.clone().into());
+        m.insert("content".into(), self.content.clone().into());
         m.insert("state".into(), self.state.clone().into());
         m.insert("viber_version".into(), self.viber_version.clone().into());
         m.insert("schema_version".into(), self.schema_version.into());
@@ -231,6 +235,7 @@ impl AccountEntry {
             history_md5: text(v, "history_md5"),
             history_format: int(v, "history_format"),
             fingerprint: text(v, "fingerprint"),
+            content: text(v, "content"),
             state: text(v, "state"),
             viber_version: v.get("viber_version").and_then(Value::as_str).map(str::to_string),
             schema_version: v.get("schema_version").and_then(Value::as_i64),

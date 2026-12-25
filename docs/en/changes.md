@@ -18,6 +18,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   compared for typos without allocating, the metadata is parsed only where it may hold the query, and the
   names of the chats come without counting their messages (also for `events` and `watch`). On the 70 MB
   history of the work computer: 0.37 s median, 0.62 s at most for 20 searches with filters and patterns.
+* `backup` and `backup --follow` do not write the history again when Viber changed only what no record
+  shows (read marks, statuses, settings): the manifest keeps a fingerprint of the rows the history shows
+  (#191). On the 70 MB history of the work computer an update after such writes costs 0.6 s and writes
+  nothing, instead of writing the 70 MB again.
 
 ## 0.8.0 (2026-12-24)
 

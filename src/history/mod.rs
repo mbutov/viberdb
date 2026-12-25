@@ -103,6 +103,33 @@ impl Data {
         })
     }
 
+    /// A fingerprint of what the history shows (SHA-256 over the rows of `sql::content`): the same while
+    /// Viber changes only read marks, statuses and other columns no record shows (backup, #191).
+    pub fn content_fingerprint(&self) -> Result<String> {
+        use sha2::{Digest, Sha256};
+        let reactions = self.layout.generation == crate::viber::schema::Generation::V27 || self.layout.reactions_table;
+        let mut h = Sha256::new();
+        // and what the merge of a backup tells chats and contacts apart by (tokens, kinds, MIDs)
+        let mut queries = sql::content(self.layout, reactions.then_some(self.self_id));
+        for q in [crate::viber::merge::chats(&self.con, "main")?, crate::viber::merge::contacts(&self.con, "main")?] {
+            queries.push(format!("select * from ({q}) order by 1"));
+        }
+        for query in queries {
+            let mut st = self.con.prepare(&query)?;
+            let columns = st.column_count();
+            let mut rows = st.query([])?;
+            while let Some(r) = rows.next()? {
+                for i in 0..columns {
+                    h.update(sqlite::json(r.get_ref(i)?).to_string().as_bytes());
+                    h.update([0x1f]);
+                }
+                h.update([0x1e]);
+            }
+            h.update([0x1d]);
+        }
+        Ok(crate::base::hash::hex(&h.finalize()))
+    }
+
     /// Whether the phones of people outside the owner's address book are shown (`--phones`); set before
     /// the history is read.
     pub fn with_phones(mut self, phones: bool) -> Data {
