@@ -1,6 +1,6 @@
 {
   "name": "viberdb",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "description": "The skill viberdb and the MCP server viberdb: read, search and export the Viber Desktop history on this machine (npx -y viberdb@latest mcp, nothing to install first)",
   "author": {
     "name": "Maxim Butov"
