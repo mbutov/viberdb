@@ -52,6 +52,9 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 ## Phase 5: Files and avatars
 
 - [ ] T014 Files of source messages by the `attachments` rules, stored once by md5 (FR-011)
+  In part (2026-12-25): the files and thumbnails a source backup copy has are copied from it under the
+  same relative name (`plan_source_files`); the files of a profile copy or a plain file as a source, and
+  of accounts only the sources have, are not taken yet.
 - [ ] T015 Avatars from sources (FR-025); the membership log of a source backup
 
 ## Phase 6: Documentation and live checks

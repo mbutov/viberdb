@@ -1120,3 +1120,46 @@ fn an_account_only_a_source_has_gets_its_own_history() {
     let (rc, _, _) = v.bare(&["--profile", e, "backup", third.to_str().unwrap()]);
     assert_eq!(rc, 1);
 }
+
+#[test]
+fn files_a_source_copy_has_come_from_it() {
+    // spec 004 FR-011: the old copy has the report and the photo; after a reinstall the machine has
+    // neither, and a new copy with --add the old one gets them from it, stored under the same names
+    let v = with_files();
+    let first = v.backup(&[]);
+    let old = v.dir.path().join("old-copy");
+    fs::rename(v.backup_dir(), &old).unwrap();
+    fs::create_dir(v.backup_dir()).unwrap();
+    for f in ["report.pdf", "photo.jpg"] {
+        fs::remove_file(v.profile.join("ViberDownloads").join(f)).unwrap();
+    }
+    let alone = v.backup(&["--no-files"]);
+    assert_eq!(alone[0]["files"].as_i64(), Some(0));
+    fs::remove_dir_all(v.backup_dir()).unwrap();
+    fs::create_dir(v.backup_dir()).unwrap();
+    let rows = v.backup(&["--add", old.to_str().unwrap()]);
+    let r = &rows[0];
+    let theirs: Vec<(String, String, String)> = {
+        let m: Value = serde_json::from_str(&fs::read_to_string(old.join("viberdb-backup.json")).unwrap()).unwrap();
+        m["accounts"][0]["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["kind"] != "avatar")
+            .map(|f| {
+                let s = |k: &str| f[k].as_str().unwrap().to_string();
+                (s("kind"), s("key"), s("path"))
+            })
+            .collect()
+    };
+    let mine: Vec<(String, String, String)> = manifest_files(&v).into_iter().filter(|f| f.0 != "avatar").collect();
+    for f in &theirs {
+        assert!(mine.contains(f), "{f:?} from the source: {mine:?}");
+        assert_eq!(fs::read(v.backup_dir().join(&f.2)).unwrap(), fs::read(old.join(&f.2)).unwrap());
+    }
+    assert_eq!(r["missing_files"], first[0]["missing_files"], "the two the source lacks too: {r}");
+    assert_eq!(check(&v, false), (0, vec![]));
+    // again: nothing more
+    let again = v.backup(&["--add", old.to_str().unwrap()]);
+    assert_eq!(again[0]["files"].as_i64(), Some(0), "{again:?}");
+}

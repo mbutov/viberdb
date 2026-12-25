@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::files::{Copy, copy_file, plan_avatars, plan_message_files};
+use self::files::{Copy, copy_file, plan_avatars, plan_message_files, plan_source_files};
 use self::manifest::{AccountEntry, FileEntry, Kept, Manifest};
 use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths::{self, abspath, show};
@@ -214,11 +214,24 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
     let (mut copies, mut missing) = (Vec::new(), 0);
     if !no_files {
         let data = Data::open(&d.cache.db, Some(&acc.id))?;
-        (copies, missing) = plan_message_files(profile, acc, &data, &entry)?;
+        let lacking;
+        (copies, lacking) = plan_message_files(profile, acc, &data, &entry)?;
         copies.extend(plan_avatars(acc, &data, &entry)?);
+        let dirs: Vec<&Path> =
+            add.iter().filter_map(|s| if let Source::Copy(d) = s { Some(d.as_path()) } else { None }).collect();
+        let from_sources = plan_source_files(&dirs, &acc.id, &entry, &copies)?;
+        // a file the machine lacks and a source has is not missing (004 FR-011)
+        missing = count_of_missing(&lacking, &from_sources);
+        copies.extend(from_sources);
     }
     let rebuild = (!same).then_some(fingerprint);
     Ok(Plan { acc, d, entry, rebuild, copies, missing, schema, unsupported: false, sources })
+}
+
+/// The files of messages neither on the machine nor in a source.
+fn count_of_missing(lacking: &std::collections::HashSet<String>, from_sources: &[Copy]) -> i64 {
+    let found = from_sources.iter().filter(|c| c.entry.kind == "file" && lacking.contains(&c.entry.key)).count();
+    i64::try_from(lacking.len().saturating_sub(found)).unwrap_or(i64::MAX)
 }
 
 /// The history of the account `id` in each added source (spec 004) with its fingerprint

@@ -27,6 +27,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   gives a line on stderr and the time of the copy stays (spec 004 FR-009, FR-010, FR-026).
 * `backup --add`: an account only a source has gets a history of its own (spec 004 FR-004); without a
   Viber profile on the machine the sources alone go into the copy, with a line on stderr (FR-024).
+* `backup --add`: the files and thumbnails of messages a source copy has are copied from it (spec 004
+  FR-011).
 
 ## 0.8.0 (2026-12-24)
 
