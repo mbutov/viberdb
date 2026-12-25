@@ -38,6 +38,11 @@
 
 ## Phase 5: Docs and live check
 
-- [ ] T007 Docs (en, ru), `llms.txt`, `llms.ru.txt`, `AGENTS.md`, `changes.md` (FR-008)
-- [ ] T008 Live: in the VM test chat, an own message deleted for everyone and one deleted for me leave the
+- [x] T007 Docs (en, ru), `llms.txt`, `llms.ru.txt`, `AGENTS.md`, `changes.md` (FR-008)
+- [x] T008 Live: in the VM test chat, an own message deleted for everyone and one deleted for me leave the
   copy with `none`, a message the other side deleted stays
+  Done 2026-12-25 on the Mac mini (Viber 29.9.2, the master build) instead of the VM: with
+  `keep_own_deletions = "none"` the copy had the three messages; after the Mac deleted one of its own for
+  everyone and one for itself, and the work computer deleted its message for everyone, the next `backup`
+  had 73 messages, 1 marked deleted (the other side's, `everyone`), and no file of the copy held a byte of
+  the two own texts (`grep -r`).
