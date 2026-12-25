@@ -229,3 +229,15 @@ pub fn chat_name_flags(con: &Connection) -> Result<Option<String>> {
 
 /// The number of members of a chat (?1).
 pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID = ?1";
+
+/// What the history shows, row by row in a fixed order (backup #191): the messages (with the reactions,
+/// `reactions_of` the contact of the owner), the chats, their members, the contacts. Columns that change
+/// without a new record (read marks, statuses, the time a chat was opened) are not in these rows.
+pub fn content(layout: Layout, reactions_of: Option<i64>) -> Vec<String> {
+    vec![
+        format!("select * from {} e order by e.etype, e.EventID", messages(layout, reactions_of)),
+        format!("select * from ({}) order by 1", chats(layout)),
+        format!("select * from ({MEMBERS}) order by 1, 2"),
+        format!("select * from ({CONTACTS}) order by 1"),
+    ]
+}

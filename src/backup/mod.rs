@@ -204,8 +204,12 @@ fn plan<'a>(scope: &Scope<'_>, m: &Manifest, acc: &'a Account, d: &'a Decrypted)
     let sources = source_histories(add, &acc.id)?;
     let fps: Vec<String> = sources.iter().map(|(_, fp)| fp.clone()).collect();
     let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
-    let same =
-        have_history && entry.fingerprint == fingerprint && entry.history_format == history::FORMAT && added_before;
+    let current = have_history && entry.history_format == history::FORMAT && added_before;
+    // other pages, the same rows: Viber writes read marks and statuses all the time (#191)
+    let same = current
+        && (entry.fingerprint == fingerprint
+            || (!entry.content.is_empty()
+                && Data::open(&d.cache.db, Some(&acc.id))?.content_fingerprint()? == entry.content));
     let (mut copies, mut missing) = (Vec::new(), 0);
     if !no_files {
         let data = Data::open(&d.cache.db, Some(&acc.id))?;
@@ -286,6 +290,8 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     let name = format!("history-{generation}.db");
     let part = adir.join(format!(".{name}.part"));
     crate::store::cache::copy_to(&p.d.cache, &part)?;
+    // what this state of the profile shows, before the history is built on the copy
+    let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint()?;
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut built = history::build(&part, old.as_deref(), &p.acc.id, now_ms)?;
@@ -327,6 +333,7 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     e.history_md5 = crate::base::hash::md5_file(&target).unwrap_or_default();
     e.history_format = history::FORMAT;
     e.fingerprint = fingerprint.to_string();
+    e.content = content;
     e.state = p.d.report.synced.clone();
     e.viber_version = built.viber_version;
     e.schema_version = built.schema;

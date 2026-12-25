@@ -270,6 +270,12 @@ fn a_run_without_changes_writes_nothing() {
     assert_eq!((rows[0]["bytes"].as_i64(), rows[0]["new_messages"].as_i64()), (Some(0), Some(0)));
     assert_eq!(snapshot(&v.backup_dir()), before);
 
+    // Viber writes all the time what no record shows (here the avatar of a chat): the copy stays (#191)
+    v.writes("update ChatInfo set IconID = 'icon-2' where ChatID = 20");
+    let rows = v.backup(&[]);
+    assert_eq!((rows[0]["bytes"].as_i64(), rows[0]["new_messages"].as_i64()), (Some(0), Some(0)), "{rows:?}");
+    assert_eq!(snapshot(&v.backup_dir()), before, "the history is not written again");
+
     v.writes(NEW_MESSAGE);
     let rows = v.backup(&[]);
     assert_eq!((rows[0]["messages"].as_i64(), rows[0]["new_messages"].as_i64()), (Some(5), Some(1)));
