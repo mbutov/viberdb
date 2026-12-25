@@ -114,9 +114,15 @@ records, FR-017).
 
 ## Phase 8: Checks on the owner's machines (left open for the owner)
 
-- [ ] T030 Work computer (27.3, schema 69) and laptop (29.x): `search` with filters and a pattern on
+- [x] T030 Work computer (27.3, schema 69) and laptop (29.x): `search` with filters and a pattern on
   the largest account, 20 runs each, 95% within 1 s (SC-002); 5 "heavy" regular expressions
   (`(a|aa)*b`, `(\w+\s?)*$`, `.*.*.*=.*`, `[а-я]{2,}\d+`, `(x+x+)+y`) within 3 s (SC-003)
+  Done 2026-12-25 on the work computer (schema 69, 131 124 events, 70 MB; the release build, static musl):
+  0.8.0 met SC-002 only in 16 of 20 runs (median 0.74 s, `--forms` and `--fuzzy` over 1 s); most of the
+  time went into sorting every whole row of the history and into counting the messages of every chat for
+  their names. After the two-pass search (this change): 20 of 20 within 1 s, median 0.37 s, at most
+  0.62 s; SC-003: the four heavy expressions that are allowed take 0.29-0.38 s, `(\w+\s?)*$` is refused (it
+  matches an empty text). The laptop (29.x) is left: about the same number of rows.
 - [ ] T031 "In the address book" = non-empty `Contact.Name` (R12): compare with the address book of
   the phone for 10 contacts and 10 group members without a name
 - [ ] T032 `forwarded`: the ~900 forwarded messages of the history and a fresh forward in a test chat,

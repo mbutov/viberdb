@@ -129,8 +129,11 @@ impl Data {
     }
 
     /// The rows of a query: with `sql_limit` the limit cuts the query, else every row is looked at and
-    /// counted, and only the first `limit` become messages.
+    /// counted, and only the first `limit` become messages. A search with a pattern goes in two passes.
     fn scan(&self, q: &Query<'_>, sql_limit: bool, mut each: impl FnMut(Hit) -> Result<()>) -> Result<usize> {
+        if let Some(m) = q.matcher {
+            return self.search_in_two_passes(q, m, each);
+        }
         let (wheres, args) = self.conditions(q);
         let mut sql = format!(
             // EventID breaks ties of the same time, so that --last N cuts where the full output does
@@ -143,35 +146,94 @@ impl Data {
         if let (Some(l), true) = (limit, sql_limit) {
             sql += &format!(" limit {l}");
         }
-        let names: HashMap<i64, String> = self.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
-        let edited = self.edited()?;
+        let names = self.chat_names()?;
         let mut st = self.con.prepare(&sql)?;
         let mut rows = st.query(rusqlite::params_from_iter(args))?;
         let mut n = 0;
         while let Some(r) = rows.next()? {
-            let field = match q.matcher {
-                Some(m) => match m.field(&sqlite::text(r.get_ref(8)?), &sqlite::text(r.get_ref(9)?)) {
-                    Some(f) => Some(f),
-                    None => continue,
-                },
-                None => None,
-            };
             n += 1;
             if limit.is_some_and(|l| n > l) {
                 continue;
             }
             let cols: Vec<Value> =
                 (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
-            let mut m = self.message(&cols, &names);
-            m.edited = m.token.as_i64().is_some_and(|t| edited.contains(&t));
-            if let Some((noticed, scope)) = self.deleted.get(&m.event_id)
-                && m.kind != "reaction"
-            {
-                m.deleted = Some(Deletion { noticed: ts_local(&Value::from(*noticed)), scope: scope.clone() });
-            }
-            each(Hit { message: m, field })?;
+            each(Hit { message: self.full_message(&cols, &names)?, field: None })?;
         }
         Ok(n)
+    }
+
+    /// A search with a pattern (spec 005 SC-002): the first pass compares the text and the metadata of
+    /// every row in the order SQLite reads them; the matches are sorted, counted and cut to the limit; the
+    /// second pass reads the whole rows of those only. Sorting every whole row of the history took most of
+    /// the time of a search.
+    fn search_in_two_passes(
+        &self,
+        q: &Query<'_>,
+        m: &Matcher,
+        mut each: impl FnMut(Hit) -> Result<()>,
+    ) -> Result<usize> {
+        let (wheres, args) = self.conditions(q);
+        let messages = sql::messages(self.layout, q.reactions.then_some(self.self_id));
+        let sql = format!(
+            "select e.TimeStamp, e.EventID, e.etype, e.Body, e.Info from {messages} e where {}",
+            wheres.join(" and ")
+        );
+        let mut hits: Vec<(i64, i64, i64, &'static str)> = Vec::new();
+        {
+            let mut st = self.con.prepare(&sql)?;
+            let mut rows = st.query(rusqlite::params_from_iter(args.iter()))?;
+            while let Some(r) = rows.next()? {
+                if let Some(f) = m.field(&sqlite::text(r.get_ref(3)?), &sqlite::text(r.get_ref(4)?)) {
+                    let int = |i: usize| -> rusqlite::Result<i64> { Ok(r.get::<_, Option<i64>>(i)?.unwrap_or(0)) };
+                    hits.push((int(0)?, int(1)?, int(2)?, f));
+                }
+            }
+        }
+        hits.sort_unstable_by_key(|h| (h.0, h.1));
+        if q.newest_first {
+            hits.reverse();
+        }
+        let n = hits.len();
+        let limit = q.limit.filter(|&l| l > 0).and_then(|l| usize::try_from(l).ok()).unwrap_or(n);
+        hits.truncate(limit);
+        if hits.is_empty() {
+            return Ok(n);
+        }
+        // the whole rows of the matches shown, by their place in the order (a reaction has the id of its row
+        // in Reactions, so the kind of event is a part of the key)
+        let mut ids: Vec<String> = hits.iter().map(|h| h.1.to_string()).collect();
+        ids.dedup();
+        let sql = format!("select * from {messages} e where e.EventID in ({})", ids.join(", "));
+        let mut whole: HashMap<(i64, i64), Vec<Value>> = HashMap::with_capacity(hits.len());
+        let mut st = self.con.prepare(&sql)?;
+        let mut rows = st.query([])?;
+        while let Some(r) = rows.next()? {
+            let cols: Vec<Value> =
+                (0..sql::MESSAGE_COLUMNS).map(|i| r.get_ref(i).map(sqlite::json)).collect::<rusqlite::Result<_>>()?;
+            let key = (cols[3].as_i64().unwrap_or(0), cols[0].as_i64().unwrap_or(0));
+            whole.insert(key, cols);
+        }
+        let names = self.chat_names()?;
+        for (_, id, etype, field) in hits {
+            if let Some(cols) = whole.get(&(etype, id)) {
+                let message = self.full_message(cols, &names)?;
+                each(Hit { message, field: Some(field) })?;
+            }
+        }
+        Ok(n)
+    }
+
+    /// A message of the columns of `messages` with its marks: edited, deleted in a backup copy.
+    fn full_message(&self, cols: &[Value], names: &HashMap<i64, String>) -> Result<Message> {
+        let mut m = self.message(cols, names);
+        let edited = self.edited()?;
+        m.edited = m.token.as_i64().is_some_and(|t| edited.contains(&t));
+        if let Some((noticed, scope)) = self.deleted.get(&m.event_id)
+            && m.kind != "reaction"
+        {
+            m.deleted = Some(Deletion { noticed: ts_local(&Value::from(*noticed)), scope: scope.clone() });
+        }
+        Ok(m)
     }
 
     /// Tokens of the messages that were edited.

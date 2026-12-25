@@ -4,6 +4,18 @@
 /// Lowercase, "ё" -> "е", without the bidi marks U+2066-U+2069, U+200E, U+200F.
 pub fn fold(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
+    fold_into(s, &mut out);
+    out
+}
+
+/// `fold` into `out` (cleared first): a search folds every text it looks at, into one buffer.
+pub fn fold_into(s: &str, out: &mut String) {
+    out.clear();
+    if s.is_ascii() {
+        out.push_str(s);
+        out.make_ascii_lowercase();
+        return;
+    }
     for c in s.chars() {
         match c {
             '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}' => {}
@@ -12,7 +24,6 @@ pub fn fold(s: &str) -> String {
             c => out.extend(c.to_lowercase()),
         }
     }
-    out
 }
 
 /// Only "ё" -> "е" and "Ё" -> "Е": the text of a regular expression, which folds case itself.

@@ -55,23 +55,44 @@ pub fn typos(word: &str) -> usize {
     }
 }
 
-/// Whether two words are within `max` edits of each other (Levenshtein, by characters).
+/// Whether two words are within `max` edits of each other (Levenshtein, by characters). Words of up to
+/// SHORT characters are compared without allocating: a search compares every word of every message.
 pub fn within(a: &str, b: &str, max: usize) -> bool {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    if a.len().abs_diff(b.len()) > max {
+    const SHORT: usize = 48;
+    let (la, lb) = (a.chars().count(), b.chars().count());
+    if la.abs_diff(lb) > max {
         return false;
     }
-    let mut row: Vec<usize> = (0..=b.len()).collect();
+    if max == 0 {
+        return a == b;
+    }
+    if la > SHORT || lb > SHORT {
+        let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
+        return levenshtein_within(&a, &b, max, &mut vec![0; b.len() + 1]);
+    }
+    let mut ca = ['\0'; SHORT];
+    let mut cb = ['\0'; SHORT];
+    a.chars().zip(ca.iter_mut()).for_each(|(c, slot)| *slot = c);
+    b.chars().zip(cb.iter_mut()).for_each(|(c, slot)| *slot = c);
+    levenshtein_within(&ca[..la], &cb[..lb], max, &mut [0; SHORT + 1][..=lb])
+}
+
+/// The edit distance of `a` and `b` is at most `max`; `row` holds `b.len() + 1` cells.
+fn levenshtein_within(a: &[char], b: &[char], max: usize, row: &mut [usize]) -> bool {
+    for (j, cell) in row.iter_mut().enumerate() {
+        *cell = j;
+    }
     for (i, ca) in a.iter().enumerate() {
         let mut prev = row[0];
         row[0] = i + 1;
+        let mut least = row[0];
         for (j, cb) in b.iter().enumerate() {
-            let cost = usize::from(ca != cb);
-            let next = (row[j + 1] + 1).min(row[j] + 1).min(prev + cost);
+            let next = (row[j + 1] + 1).min(row[j] + 1).min(prev + usize::from(ca != cb));
             prev = row[j + 1];
             row[j + 1] = next;
+            least = least.min(next);
         }
-        if row.iter().min().is_some_and(|&m| m > max) {
+        if least > max {
             return false;
         }
     }

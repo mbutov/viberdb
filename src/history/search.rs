@@ -6,7 +6,7 @@ use std::sync::Arc;
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
 
-use super::fold::{fold, fold_yo};
+use super::fold::{fold, fold_into, fold_yo};
 use super::stem::{Stems, consecutive, is_word_char, stem_prefix, typos, within, words};
 use crate::base::error::{Result, fail};
 
@@ -37,22 +37,49 @@ enum Pattern {
     Regex(Regex),
     /// the stems of the words of the query, in order
     Forms(Arc<Stems>, Vec<String>),
-    /// the folded words of the query, in order
-    Fuzzy(Vec<String>),
+    /// the folded words of the query with the typos each may have, in order
+    Fuzzy(Vec<(String, usize)>),
+}
+
+std::thread_local! {
+    /// The folded text being compared: one buffer for all the texts of a search.
+    static FOLDED: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+
+/// `f` on the folded `text`.
+fn folded<R>(text: &str, f: impl FnOnce(&str) -> R) -> R {
+    FOLDED.with(|b| {
+        let mut b = b.borrow_mut();
+        fold_into(text, &mut b);
+        f(&b)
+    })
 }
 
 impl Pattern {
     fn hit(&self, text: &str) -> bool {
         match self {
-            Pattern::Substring(needle) => fold(text).contains(needle.as_str()),
-            Pattern::Words(needle) => whole_words(&fold(text), needle),
+            Pattern::Substring(needle) => folded(text, |t| t.contains(needle.as_str())),
+            Pattern::Words(needle) => folded(text, |t| whole_words(t, needle)),
             Pattern::Regex(re) => re.is_match(&fold_yo(text)),
-            Pattern::Forms(stems, want) => {
-                let text = fold(text);
-                want.iter().all(|s| text.contains(stem_prefix(s)))
-                    && consecutive(&text, want, |stem, w| stems.stem(w) == *stem)
-            }
-            Pattern::Fuzzy(want) => consecutive(&fold(text), want, |q, w| within(q, w, typos(q))),
+            Pattern::Forms(stems, want) => folded(text, |t| {
+                // a stem is a beginning of its words (stem_prefix): a word that does not begin so is not stemmed
+                want.iter().all(|s| t.contains(stem_prefix(s)))
+                    && consecutive(t, want, |stem, w| w.starts_with(stem_prefix(stem)) && stems.stem(w) == *stem)
+            }),
+            Pattern::Fuzzy(want) => folded(text, |t| consecutive(t, want, |(q, k), w| within(q, w, *k))),
+        }
+    }
+
+    /// Whether a field of the JSON metadata `info` can match at all: a field is a part of the text, so the
+    /// folded metadata must hold the query (or every stem of it). Escapes (`\\`) may hide it: then yes.
+    fn may_hit_in(&self, info: &str) -> bool {
+        if info.contains('\\') {
+            return true;
+        }
+        match self {
+            Pattern::Substring(needle) | Pattern::Words(needle) => folded(info, |t| t.contains(needle.as_str())),
+            Pattern::Forms(_, want) => folded(info, |t| want.iter().all(|s| t.contains(stem_prefix(s)))),
+            Pattern::Regex(_) | Pattern::Fuzzy(_) => true,
         }
     }
 }
@@ -132,7 +159,7 @@ impl Matcher {
                 let want = words(&fold(text)).map(|w| stems.stem(w)).collect();
                 Pattern::Forms(Arc::new(stems), want)
             }
-            Mode::Fuzzy => Pattern::Fuzzy(words(&fold(text)).map(str::to_string).collect()),
+            Mode::Fuzzy => Pattern::Fuzzy(words(&fold(text)).map(|w| (w.to_string(), typos(w))).collect()),
         };
         Ok(Matcher { pattern, meta })
     }
@@ -143,7 +170,7 @@ impl Matcher {
         if !body.is_empty() && self.pattern.hit(body) {
             return Some("text");
         }
-        if info.is_empty() {
+        if info.is_empty() || !self.pattern.may_hit_in(info) {
             return None;
         }
         if let Ok(Value::Object(m)) = serde_json::from_str::<Value>(info) {
