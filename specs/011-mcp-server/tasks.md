@@ -73,7 +73,8 @@ list the tools, call each with the arguments of a golden case, compare the recor
   page of 100, `next` offset 100); before T020 it could not connect. macOS (the Mac mini, a build of
   master, no account): MCP Inspector 2.20.0 speaks 2025-11-25, 9 tools, `docs` answers; Claude Code
   2.1.277 also opens with `initialize` 2025-11-25 and connects, so Claude Code before about 2.1.3xx could
-  not use viberdb before T020. Windows and `events` with `wait` are left.
+  not use viberdb before T020. Windows (the VM, a build of master): MCP Inspector 2.20.0, 9 tools, `chats`
+  gives the 7 chats of the test account. `events` with `wait` while a message comes is left.
 - [x] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
   are the same byte for byte, no file outside the cache (SC-002)
   Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,

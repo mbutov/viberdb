@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.10.0 (not released yet)
+## 0.10.0 (2026-12-25)
 
 * `backup --add` takes the avatars of contacts and chats the copy lacks from a source (a profile copy or a backup
   copy), by the id Viber downloaded the picture by (spec 004 FR-025).
