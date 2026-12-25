@@ -116,7 +116,8 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   В копии: история каждого аккаунта - обычный файл SQLite `DIR/<phone>/history-<N>.db` (назван в
   `DIR/viberdb-backup.json`), файлы сообщений, аватары. Запуск выводит запись на аккаунт (`messages`,
   `new_messages`, `files`, `missing_files`, `deleted`, `bytes`). Сообщения, удалённые в Viber, остаются
-  в копии с пометкой. `backup --check [--repair] DIR` сверяет копию с её описью (пути с ошибками - в
+  в копии с пометкой
+  (удалённое владельцем уходит при `[backup] keep_own_deletions = "none"` в `config.toml`). `backup --check [--repair] DIR` сверяет копию с её описью (пути с ошибками - в
   stderr). `--backup DIR` читает копию командами `info`, `chats`, `contacts`, `messages`, `search`,
   `attachments`, `sql` (но не `decrypt`, `watch`, `events`). Запускайте `backup`, только если
   пользователь попросил резервную копию.

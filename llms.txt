@@ -111,7 +111,8 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   DIR must exist, never inside the profile; a non-empty foreign DIR needs `--force`): the history of
   every account as a plain SQLite file `DIR/<phone>/history-<N>.db` (named in `DIR/viberdb-backup.json`),
   files of messages, avatars. A record per account (`messages`, `new_messages`, `files`,
-  `missing_files`, `deleted`, `bytes`). Messages deleted in Viber stay in the copy, marked.
+  `missing_files`, `deleted`, `bytes`). Messages deleted in Viber stay in the copy, marked
+  (what the owner deleted leaves it with `[backup] keep_own_deletions = "none"` in `config.toml`).
   `--add SOURCE` merges another backup copy, a profile copy or a plain file (with `--account`) into it.
   `backup DIR --follow [--every SECONDS]` keeps the copy up to date until stopped (Ctrl+C, SIGTERM):
   after Viber writes, at most once per `--every` (default 60 s); start it only when the user asked.

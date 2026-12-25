@@ -68,6 +68,8 @@ pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcom
         Err(e) => return Err(e),
     };
     let add = sources(ctx, &p.add, dir)?;
+    // the warning of a config viberdb cannot read is printed by the entry of the program
+    let (cfg, _) = crate::base::config::load();
     let opts = backup::Options {
         dir,
         no_files: p.no_files,
@@ -77,6 +79,8 @@ pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcom
         refresh: s.refresh,
         cache_dir: crate::store::cache::default_dir(),
         add: &add,
+        keep_own: cfg.keep_own_deletions,
+        forget_in: &cfg.forget_own_deletions_in,
     };
     backup::run(&prof, &opts)
 }
