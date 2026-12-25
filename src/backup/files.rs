@@ -157,6 +157,33 @@ pub(super) fn plan_source_files(dirs: &[&Path], id: &str, entry: &AccountEntry, 
     Ok(out)
 }
 
+/// The files and thumbnails of messages that the profile copies among the added sources have (`sources`: the
+/// directory of each and the synced cache of the account `id` there) and neither this copy nor `planned`
+/// has (spec 004 FR-011): found by the rules of `attachments` in the downloads and thumbnails of that copy,
+/// stored under the name the message gives, so a file is stored once.
+pub(super) fn plan_profile_source_files(
+    sources: &[(&Path, &Path)],
+    id: &str,
+    entry: &AccountEntry,
+    planned: &[&Copy],
+) -> Result<Vec<Copy>> {
+    let mut have: HashSet<(String, String)> =
+        planned.iter().map(|c| (c.entry.key.clone(), c.entry.kind.clone())).collect();
+    let mut out = Vec::new();
+    for (dir, cache) in sources {
+        let profile = Profile::unchecked(Some(&dir.to_string_lossy()), None, None, None);
+        let Some(acc) = profile.accounts()?.into_iter().find(|a| a.id == id) else { continue };
+        let data = Data::open(cache, Some(id))?;
+        let (copies, _) = plan_message_files(&profile, &acc, &data, entry)?;
+        for c in copies {
+            if have.insert((c.entry.key.clone(), c.entry.kind.clone())) {
+                out.push(c);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// A path of a manifest that stays inside the copy: relative, without `..`.
 fn safe_relative(p: &str) -> bool {
     !p.is_empty() && !p.starts_with('/') && !p.contains('\\') && !p.split('/').any(|c| c == ".." || c.contains(':'))
@@ -171,10 +198,54 @@ fn safe_name(s: &str) -> bool {
 /// `<account>/Icons/<ChatInfo.IconID>.jpg` of the contacts and chats of the profile, when the copy does
 /// not have that file in that state (size and mtime) yet.
 pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> Result<Vec<Copy>> {
+    let (avatars, icons) = (acc.dir.join("Avatars"), acc.dir.join("Icons"));
+    let find = |what: &str, file: &str| Some(if what == "contact" { avatars.join(file) } else { icons.join(file) });
+    plan_avatars_in(&acc.id, data, entry, None, &find)
+}
+
+/// The avatars of the contacts and chats of the profile that the copy and `planned` lack and an added source
+/// has (004 FR-025): a profile copy in its `Avatars` and `Icons`, a backup copy among its stored avatars by
+/// the original name. The name is the id Viber downloaded the picture by, the same on every machine.
+pub(super) fn plan_source_avatars(
+    id: &str,
+    data: &Data,
+    entry: &AccountEntry,
+    planned: &[&Copy],
+    (copies, profiles): (&[&Path], &[(&Path, &Path)]),
+) -> Result<Vec<Copy>> {
+    let mut stored: std::collections::HashMap<(String, String), PathBuf> = std::collections::HashMap::new();
+    for dir in copies {
+        let m = super::manifest::load(dir)?;
+        let Some(theirs) = m.account(id) else { continue };
+        for f in theirs.files.iter().filter(|f| f.kind == "avatar" && safe_relative(&f.path)) {
+            let what = f.key.split('-').next().unwrap_or_default().to_string();
+            stored.entry((what, f.name.clone())).or_insert_with(|| super::manifest::path_in(dir, &f.path));
+        }
+    }
+    let find = |what: &str, file: &str| {
+        let in_profiles = profiles.iter().map(|(dir, _)| {
+            let acc = dir.join(id);
+            if what == "contact" { acc.join("Avatars").join(file) } else { acc.join("Icons").join(file) }
+        });
+        in_profiles.chain(stored.get(&(what.to_string(), file.to_string())).cloned()).find(|p| p.is_file())
+    };
+    let keys: HashSet<&str> =
+        planned.iter().filter(|c| c.entry.kind == "avatar").map(|c| c.entry.key.as_str()).collect();
+    plan_avatars_in(id, data, entry, Some(&keys), &find)
+}
+
+/// The avatars of the contacts and chats of `data` found by `find` (what, file name); `planned`: from an
+/// added source, the keys already planned (a file of a source is taken once, whatever its state).
+fn plan_avatars_in(
+    id: &str,
+    data: &Data,
+    entry: &AccountEntry,
+    planned: Option<&HashSet<&str>>,
+    find: &dyn Fn(&str, &str) -> Option<PathBuf>,
+) -> Result<Vec<Copy>> {
     let mut out = Vec::new();
     let [contacts, chats] = crate::viber::sql::AVATARS;
-    let sources = [(contacts, acc.dir.join("Avatars"), ""), (chats, acc.dir.join("Icons"), ".jpg")];
-    for ((what, table, id_col, name_col), folder, suffix) in sources {
+    for ((what, table, id_col, name_col), suffix) in [(contacts, ""), (chats, ".jpg")] {
         if !crate::viber::schema::has_column(&data.con, "main", table, name_col)? {
             continue;
         }
@@ -183,18 +254,24 @@ pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> 
         ))?;
         let mut rows = st.query([])?;
         while let Some(r) = rows.next()? {
-            let (Some(id), name) = (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::text(r.get_ref(1)?)) else {
+            let (Some(row_id), name) = (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::text(r.get_ref(1)?)) else {
                 continue;
             };
             if !safe_name(&name) {
                 continue;
             }
             let file = format!("{name}{suffix}");
-            let from = folder.join(&file);
+            let key = format!("{what}-{row_id}");
+            if planned.is_some_and(|p| p.contains(key.as_str())) {
+                continue;
+            }
+            let Some(from) = find(what, &file) else { continue };
             let Some((size, mtime)) = stamp(&from) else { continue };
-            let key = format!("{what}-{id}");
             let mine: Vec<&FileEntry> = entry.files.iter().filter(|f| f.kind == "avatar" && f.key == key).collect();
-            if mine.iter().any(|f| f.name == file && f.source_size == size && f.source_mtime == mtime) {
+            let same = |f: &&FileEntry| {
+                f.name == file && (planned.is_some() || (f.source_size == size && f.source_mtime == mtime))
+            };
+            if mine.iter().any(same) {
                 continue;
             }
             let ext = match extension(&file) {
@@ -202,7 +279,7 @@ pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> 
                 e => e,
             };
             let rel = format!("avatars/{key}-{}{ext}", mine.len() + 1);
-            out.push(copy_of(&Owner { id: &acc.id, key: &key, token: Value::Null }, from, &rel, "avatar", file));
+            out.push(copy_of(&Owner { id, key: &key, token: Value::Null }, from, &rel, "avatar", file));
         }
     }
     Ok(out)

@@ -114,7 +114,7 @@ fn sources(ctx: &Ctx, add: &[String], dir: &Path) -> Result<Vec<backup::Source>>
         if backup::manifest::exists(&src) {
             out.push(backup::Source::Copy(src));
         } else if src.join("config.db").is_file() {
-            out.push(backup::Source::Histories(profile_histories(ctx, &src)?));
+            out.push(backup::Source::ProfileCopy(src.clone(), profile_histories(ctx, &src)?));
         } else if is_sqlite(&src) {
             let Some(acc) = ctx.source.account.clone().filter(|a| !a.is_empty()) else {
                 return fail(format!(

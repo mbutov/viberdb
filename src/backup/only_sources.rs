@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::manifest::{self, AccountEntry, Manifest};
+use super::files::{Copy, copy_file, plan_profile_source_files, plan_source_files};
+use super::manifest::{self, AccountEntry, FileEntry, Manifest};
 use super::{Options, Source, account_dir, history, size_of, source_histories};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::show;
@@ -32,7 +33,7 @@ pub(super) fn accounts(add: &[Source], known: &[&str], wanted: Option<&str>) -> 
             Source::Copy(dir) => {
                 manifest::load(dir)?.accounts.into_iter().filter(|e| !e.history.is_empty()).map(|e| e.id).collect()
             }
-            Source::Histories(list) => list.iter().map(|(id, _)| id.clone()).collect(),
+            other => other.histories().unwrap_or_default().iter().map(|(id, _)| id.clone()).collect(),
         };
         for id in found {
             if !known.contains(&id.as_str()) && wanted.is_none_or(|w| w.is_empty() || w == id) && !ids.contains(&id) {
@@ -48,8 +49,8 @@ pub(super) fn accounts(add: &[Source], known: &[&str], wanted: Option<&str>) -> 
 pub(super) fn write(
     dir: &Path,
     m: &Manifest,
-    id: &str,
-    sources: &[(PathBuf, String)],
+    (id, sources): (&str, &[(PathBuf, String)]),
+    add: Option<&[Source]>,
     notes: &mut Vec<String>,
 ) -> Result<Only> {
     let mut entry = m.account(id).cloned().unwrap_or_else(|| AccountEntry::new(id));
@@ -105,7 +106,34 @@ pub(super) fn write(
             entry.sources.push(fp.clone());
         }
     }
+    if let Some(add) = add {
+        bytes += copy_files(dir, &mut entry, add)?;
+    }
     Ok(Only { bytes: bytes + entry.history_size, entry, added })
+}
+
+/// The files and thumbnails of messages of the account of `entry` that the source copies and profile copies
+/// among `add` have and the copy lacks (004 FR-011), copied in; the bytes written. A file that went away
+/// meanwhile is left out.
+fn copy_files(dir: &Path, entry: &mut AccountEntry, add: &[Source]) -> Result<u64> {
+    let id = entry.id.clone();
+    let mut copies = plan_source_files(&Source::copies(add), &id, entry, &[])?;
+    let planned: Vec<&Copy> = copies.iter().collect();
+    let from_profiles = plan_profile_source_files(&Source::profiles(add, &id), &id, entry, &planned)?;
+    copies.extend(from_profiles);
+    let added = super::now_local();
+    let mut bytes = 0;
+    for c in copies {
+        match copy_file(&c.from, &manifest::path_in(dir, &c.entry.path)) {
+            Ok((size, md5)) => {
+                bytes += size;
+                entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
+            }
+            Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(bytes)
 }
 
 /// The accounts only the added sources have (004 FR-004): their histories written, their entries in `m`.
@@ -119,7 +147,7 @@ pub(super) fn run(
     let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();
     let mut out = Vec::new();
     for (id, sources) in accounts(o.add, &known, o.account)? {
-        let only = write(dir, m, &id, &sources, notes)?;
+        let only = write(dir, m, (&id, &sources), (!o.no_files).then_some(o.add), notes)?;
         match m.accounts.iter_mut().find(|e| e.id == id) {
             Some(e) => *e = only.entry.clone(),
             None => m.accounts.push(only.entry.clone()),

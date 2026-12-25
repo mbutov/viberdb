@@ -5,12 +5,18 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.10.0 (not released yet)
 
+* `backup --add` takes the avatars of contacts and chats the copy lacks from a source (a profile copy or a backup
+  copy), by the id Viber downloaded the picture by (spec 004 FR-025).
+* `backup --add` of a profile copy takes the files and thumbnails of messages from its downloads, and an account only
+  the sources have gets the files of the source copies too; before, only another backup copy gave files (spec 004
+  FR-011).
 * `backup --add`: a message only the sources have (not this profile) takes the text of the source that edited
   it last; before, a second source brought only its edit event and the old text stayed (spec 004 FR-008).
 * `viberdb mcp` also serves the clients of the earlier MCP revisions (2024-11-05 to 2025-11-25): they begin
   with `initialize` and get results of the revision they agreed on; clients of 2026-07-28 are served as
-  before. Before, such a client got only an error, and the catalogs that check a server through such a
-  client (Glama) could not start viberdb.
+  before. Before, such a client got only an error: MCP Inspector, Claude Code before the versions of
+  2026-07-28 (2.1.277 opens with 2025-11-25) and the catalogs that check a server so (Glama) could not
+  use viberdb.
 * The skill and the npm page no longer say that `export` writes Markdown: it writes HTML pages, the
   files of the messages and JSON Lines (spec 003 FR-016).
 
