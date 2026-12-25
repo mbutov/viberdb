@@ -14,7 +14,7 @@ edit_uri = "edit/master/docs/ru/"
 docs_dir = "docs/ru"
 site_dir = "local/site/ru"
 extra_css = ["assets/extra.css"]
-nav = [{ "Главная" = "index.md" }, { "Вопросы" = "faq.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }, { "Коды" = "codes.md" }, { "Запросы" = "queries.md" }, { "Версии Viber" = "versions.md" }]
+nav = [{ "Главная" = "index.md" }, { "Вопросы и ответы" = "faq.md" }, { "Версии" = "changes.md" }, { "Ключи" = "keys.md" }, { "База" = "schema.md" }, { "Коды" = "codes.md" }, { "Запросы" = "queries.md" }, { "Версии Viber" = "versions.md" }]
 
 [project.extra]
 # the language selector; the workflow rewrites https://mbutov.github.io/viberdb/ for the /dev/ build
