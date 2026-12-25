@@ -12,8 +12,11 @@
 - [x] T005 `setup::from_npm` (`VIBERDB_NPM`, `node_modules`): `upgrade` refuses, the notice names npm
 - [x] T006 `tests/release.rs`: the npm package has the version of the crate
 - [x] T007 Docs en/ru (installation), `llms.txt`, `llms.ru.txt`, `changes.md`, `AGENTS.md`
-- [ ] T008 Live: the first release publishes the four packages; `npx viberdb@0.8.0 --version` on
+- [x] T008 Live: the first release publishes the four packages; `npx viberdb@0.8.0 --version` on
   Linux, macOS, Windows
+  Done 2026-12-24: the release job published `viberdb`, `@viberdb/linux-x64`, `darwin-arm64`,
+  `win32-x64` 0.8.0 with provenance; `npx viberdb@0.8.0 --version` gave 0.8.0 on the work computer
+  (Linux), the Mac mini and the Windows VM.
 
 ## Phase 2: the catalogs (US1, US3, FR-001, FR-002, FR-004-FR-006, FR-009)
 
