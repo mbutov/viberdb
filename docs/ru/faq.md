@@ -59,9 +59,11 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 
 ## Как дать AI-агенту прочитать мою историю Viber?
 
-`viberdb mcp` - сервер MCP с инструментами только для чтения (чаты, сообщения, поиск, вложения, новые
-сообщения); `claude mcp add viberdb -- viberdb mcp` подключает его к Claude Code, а скилл viberdb учит
-агента командам. См. [работу с агентом](index.md#работа-с-агентом) и [сервер MCP](index.md#сервер-mcp).
+Агенту с терминалом (Claude Code, Codex, Gemini CLI) достаточно скилла: `viberdb install --skill` или
+`npx skills add mbutov/viberdb`, и агент сам вызывает команды viberdb. Приложениям без терминала (Claude
+Desktop, Cursor, VS Code) нужен сервер MCP: `viberdb install --mcp claude-desktop` или `viberdb.mcpb` из
+выпуска. Ставить и то и другое не нужно. См. [работу с агентом](index.md#работа-с-агентом) и
+[сервер MCP](index.md#сервер-mcp).
 
 ## Какие версии Viber читаются?
 

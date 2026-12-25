@@ -59,9 +59,11 @@ In the profile of the user: `~/.ViberPC` on Linux, `~/Library/Application Suppor
 
 ## How can an AI agent read my Viber history?
 
-`viberdb mcp` is an MCP server with read-only tools (chats, messages, search, attachments, new messages);
-`claude mcp add viberdb -- viberdb mcp` connects it to Claude Code, and the skill of viberdb teaches
-an agent the commands. See [working with an agent](index.md#working-with-an-agent) and
+An agent with a terminal (Claude Code, Codex, Gemini CLI) needs only the skill:
+`viberdb install --skill` or `npx skills add mbutov/viberdb`, and the agent runs the commands of
+viberdb itself. Applications without a terminal (Claude Desktop, Cursor, VS Code) need the MCP
+server: `viberdb install --mcp claude-desktop` or `viberdb.mcpb` of a release. One of them is
+enough, not both. See [working with an agent](index.md#working-with-an-agent) and
 [MCP server](index.md#mcp-server).
 
 ## Which Viber versions does it read?
