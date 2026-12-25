@@ -439,9 +439,10 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   its copy) keeps its content here, marked deleted in Viber with the earliest time it was noticed; a
   message whose time in the source is more than a minute away keeps the time of this copy, with a line on
   stderr; a message only the sources have takes the text of the one that edited it last; the reactions of a
-  source come only with the messages it brings. The files and thumbnails of
-  messages that a source copy has and this one lacks are copied from it (a file the machine lacks is then
-  not missing); avatars of a source are not taken yet.
+  source come only with the messages it brings. The files and thumbnails of messages that a source (a
+  backup copy, or a profile copy with its downloads) has and this one lacks are copied from it, also for
+  an account only the sources have (a file the machine lacks is then not missing); so are the avatars of
+  contacts and chats this copy lacks, by the id Viber downloaded the picture by.
 
 ## Working with an agent
 

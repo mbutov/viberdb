@@ -54,13 +54,19 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 5: Files and avatars
 
-- [ ] T014 Files of source messages by the `attachments` rules, stored once by md5 (FR-011)
-  In part (2026-12-25): the files and thumbnails a source backup copy has are copied from it under the
-  same relative name (`plan_source_files`); the files of a profile copy or a plain file as a source, and
-  of accounts only the sources have, are not taken yet.
-- [ ] T015 Avatars from sources (FR-025); the membership log of a source backup
-  In part (2026-12-25): the journal of members of a source goes in without repeats (the same member,
-  chat, change and time); avatars of sources are not taken yet (their keys are ids of another machine).
+- [x] T014 Files of source messages by the `attachments` rules, stored once by md5 (FR-011)
+  The files and thumbnails a source backup copy has are copied from it under the same relative name
+  (`plan_source_files`); those of a profile copy are found by the `attachments` rules in its downloads and
+  thumbnails (`Source::ProfileCopy`, `plan_profile_source_files`, 2026-12-25); accounts only the sources
+  have get them too (`only_sources::copy_files`). A plain file has no files. Test
+  `files_a_profile_copy_has_come_from_it`.
+- [x] T015 Avatars from sources (FR-025); the membership log of a source backup
+  The journal of members of a source goes in without repeats (the same member, chat, change and time).
+  Avatars (2026-12-25): the key of an avatar is the id of a contact or chat on one machine, but its file
+  name is the id Viber downloaded the picture by, the same everywhere: an avatar of a contact or chat of
+  the profile that the copy lacks is taken from a profile copy (`Avatars`, `Icons`) or from the stored
+  avatars of a backup copy by that name (`plan_source_avatars`). An account only the sources have gets no
+  avatars (no profile names its contacts here).
 
 ## Phase 6: Documentation and live checks
 

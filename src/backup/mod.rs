@@ -19,7 +19,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use self::files::{Copy, copy_file, plan_avatars, plan_message_files, plan_source_files};
+use self::files::{
+    Copy, copy_file, plan_avatars, plan_message_files, plan_profile_source_files, plan_source_avatars,
+    plan_source_files,
+};
 use self::manifest::{AccountEntry, FileEntry, Kept, Manifest};
 use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths::{self, abspath, show};
@@ -50,11 +53,39 @@ pub struct Options<'a> {
     pub forget_in: &'a [String],
 }
 
-/// A source of `backup --add` (spec 004 FR-002): another backup copy, or histories ready to merge (the
-/// synced caches of a profile copy, a plain decrypted file) by the account they belong to.
+/// A source of `backup --add` (spec 004 FR-002): another backup copy, a profile copy (its directory and the
+/// synced caches of its accounts) or a plain decrypted file (its account and path).
 pub enum Source {
     Copy(PathBuf),
+    ProfileCopy(PathBuf, Vec<(String, PathBuf)>),
     Histories(Vec<(String, PathBuf)>),
+}
+
+impl Source {
+    /// The histories ready to merge by account; None for a backup copy (its manifest names them).
+    fn histories(&self) -> Option<&[(String, PathBuf)]> {
+        match self {
+            Source::Copy(_) => None,
+            Source::ProfileCopy(_, list) | Source::Histories(list) => Some(list),
+        }
+    }
+
+    /// The directories of the backup copies among `add`.
+    fn copies(add: &[Source]) -> Vec<&Path> {
+        add.iter().filter_map(|s| if let Source::Copy(d) = s { Some(d.as_path()) } else { None }).collect()
+    }
+
+    /// The profile copies among `add` that have the account `id`: their directory and its synced cache.
+    fn profiles<'a>(add: &'a [Source], id: &str) -> Vec<(&'a Path, &'a Path)> {
+        add.iter()
+            .filter_map(|s| match s {
+                Source::ProfileCopy(dir, list) => {
+                    list.iter().find(|(acc, _)| acc == id).map(|(_, cache)| (dir.as_path(), cache.as_path()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// The result of a run: a record per account for stdout, lines for stderr (warnings, problems of
@@ -278,9 +309,14 @@ fn plan_files(
     let data = Data::open(&d.cache.db, Some(&acc.id))?;
     let (mut copies, lacking) = plan_message_files(profile, acc, &data, entry)?;
     copies.extend(plan_avatars(acc, &data, entry)?);
-    let dirs: Vec<&Path> =
-        add.iter().filter_map(|s| if let Source::Copy(d) = s { Some(d.as_path()) } else { None }).collect();
-    let from_sources = plan_source_files(&dirs, &acc.id, entry, &copies)?;
+    let (dirs, profiles) = (Source::copies(add), Source::profiles(add, &acc.id));
+    let mut from_sources = plan_source_files(&dirs, &acc.id, entry, &copies)?;
+    let planned: Vec<&Copy> = copies.iter().chain(&from_sources).collect();
+    let from_profiles = plan_profile_source_files(&profiles, &acc.id, entry, &planned)?;
+    let planned: Vec<&Copy> = copies.iter().chain(&from_sources).chain(&from_profiles).collect();
+    let avatars = plan_source_avatars(&acc.id, &data, entry, &planned, (&dirs, &profiles))?;
+    from_sources.extend(from_profiles);
+    from_sources.extend(avatars);
     // a file the machine lacks and a source has is not missing (004 FR-011)
     let missing = count_of_missing(&lacking, &from_sources);
     copies.extend(from_sources);
@@ -334,7 +370,7 @@ fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String)>> 
                 let Some(e) = m.account(id).filter(|e| !e.history.is_empty()) else { continue };
                 manifest::path_in(dir, &e.history)
             }
-            Source::Histories(list) => match list.iter().find(|(acc, _)| acc == id) {
+            other => match other.histories().and_then(|list| list.iter().find(|(acc, _)| acc == id)) {
                 Some((_, p)) => p.clone(),
                 None => continue,
             },

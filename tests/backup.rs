@@ -1166,6 +1166,7 @@ fn files_a_source_copy_has_come_from_it() {
     for f in ["report.pdf", "photo.jpg"] {
         fs::remove_file(v.profile.join("ViberDownloads").join(f)).unwrap();
     }
+    fs::remove_file(v.profile.join(PHONE).join("Avatars").join("av-alice")).unwrap();
     let alone = v.backup(&["--no-files"]);
     assert_eq!(alone[0]["files"].as_i64(), Some(0));
     fs::remove_dir_all(v.backup_dir()).unwrap();
@@ -1191,10 +1192,92 @@ fn files_a_source_copy_has_come_from_it() {
         assert_eq!(fs::read(v.backup_dir().join(&f.2)).unwrap(), fs::read(old.join(&f.2)).unwrap());
     }
     assert_eq!(r["missing_files"], first[0]["missing_files"], "the two the source lacks too: {r}");
+    assert_eq!(stored_avatar(&v.backup_dir(), "contact-2").as_deref(), Some("alice"), "the avatar of the old copy");
     assert_eq!(check(&v, false), (0, vec![]));
     // again: nothing more
     let again = v.backup(&["--add", old.to_str().unwrap()]);
     assert_eq!(again[0]["files"].as_i64(), Some(0), "{again:?}");
+}
+
+/// `from` copied to `to` with everything in it.
+fn copy_tree(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for e in fs::read_dir(from).unwrap() {
+        let e = e.unwrap();
+        if e.file_type().unwrap().is_dir() {
+            copy_tree(&e.path(), &to.join(e.file_name()));
+        } else {
+            fs::copy(e.path(), to.join(e.file_name())).unwrap();
+        }
+    }
+}
+
+/// The content of the stored file of the message `token` of the kind `kind` in the copy at `dir`.
+fn stored(dir: &Path, token: &str, kind: &str) -> Option<String> {
+    let m: Value = serde_json::from_str(&fs::read_to_string(dir.join("viberdb-backup.json")).unwrap()).unwrap();
+    let f = m["accounts"][0]["files"]
+        .as_array()?
+        .iter()
+        .find(|f| {
+            f["kind"] == kind && (f["token"] == token || f["token"].as_i64().is_some_and(|t| t.to_string() == token))
+        })?
+        .clone();
+    fs::read_to_string(dir.join(f["path"].as_str()?)).ok()
+}
+
+/// The content of the stored avatar `key` (`contact-ID`, `chat-ID`) in the copy at `dir`.
+fn stored_avatar(dir: &Path, key: &str) -> Option<String> {
+    let m: Value = serde_json::from_str(&fs::read_to_string(dir.join("viberdb-backup.json")).unwrap()).unwrap();
+    let f = m["accounts"][0]["files"].as_array()?.iter().find(|f| f["kind"] == "avatar" && f["key"] == key)?.clone();
+    fs::read_to_string(dir.join(f["path"].as_str()?)).ok()
+}
+
+#[test]
+fn files_a_profile_copy_has_come_from_it() {
+    // spec 004 FR-011: the laptop (a copy of the profile with its downloads) has the report and the photo;
+    // this machine lost them; a backup with --add the laptop gets them from it
+    let v = with_files();
+    let laptop = v.dir.path().join("laptop").join("ViberPC");
+    copy_tree(&v.profile, &laptop);
+    let alone = {
+        let r = v.backup(&[]);
+        fs::remove_dir_all(v.backup_dir()).unwrap();
+        fs::create_dir(v.backup_dir()).unwrap();
+        r[0]["missing_files"].as_i64().unwrap()
+    };
+    for f in ["report.pdf", "photo.jpg"] {
+        fs::remove_file(v.profile.join("ViberDownloads").join(f)).unwrap();
+    }
+    // and the avatars of Alice and of the group (004 FR-025)
+    fs::remove_file(v.profile.join(PHONE).join("Avatars").join("av-alice")).unwrap();
+    fs::remove_file(v.profile.join(PHONE).join("Icons").join("icon-family.jpg")).unwrap();
+    let r = &v.backup(&["--add", laptop.to_str().unwrap()])[0];
+    assert_eq!(stored_avatar(&v.backup_dir(), "contact-2").as_deref(), Some("alice"), "{r}");
+    assert_eq!(stored_avatar(&v.backup_dir(), "chat-20").as_deref(), Some("family"), "{r}");
+    assert_eq!(stored(&v.backup_dir(), "2000", "file").as_deref(), Some("the report"), "{r}");
+    assert_eq!(stored(&v.backup_dir(), "2001", "file").as_deref(), Some("a photo"), "{r}");
+    assert_eq!(r["missing_files"].as_i64(), Some(alone), "the two the laptop lacks too: {r}");
+    assert_eq!(check(&v, false), (0, vec![]));
+    // again: nothing more
+    let again = v.backup(&["--add", laptop.to_str().unwrap()]);
+    assert_eq!(again[0]["files"].as_i64(), Some(0), "{again:?}");
+
+    // no profile on this machine (FR-024): the account of the laptop gets its files too
+    let empty = v.dir.path().join("no-profile");
+    let other = v.dir.path().join("other-copy");
+    fs::create_dir(&empty).unwrap();
+    fs::create_dir(&other).unwrap();
+    let (rc, _, err) = v.bare(&[
+        "--profile",
+        empty.to_str().unwrap(),
+        "backup",
+        other.to_str().unwrap(),
+        "--add",
+        laptop.to_str().unwrap(),
+    ]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(stored(&other, "2000", "file").as_deref(), Some("the report"));
+    assert_eq!(stored(&other, "2001", "thumbnail").as_deref(), Some("small"));
 }
 
 /// Every file under `dir` whose bytes hold `text`.

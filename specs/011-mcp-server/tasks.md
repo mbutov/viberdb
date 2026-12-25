@@ -68,6 +68,12 @@ list the tools, call each with the arguments of a golden case, compare the recor
 
 - [ ] T016 Claude Code and MCP Inspector on Linux, macOS and Windows: connect, `chats`, `messages`,
   `search`, `events` with `wait` 30 s while a message is sent from the phone (SC-003, SC-007, SC-008)
+  In part (2026-12-25, Linux, the work profile): Claude Code 2.1.328 connects (2026-07-28); MCP Inspector
+  2.20.0 (`--cli`) speaks 2025-11-25 (`initialize`) and, since T020, lists the tools and gets `chats` (a
+  page of 100, `next` offset 100); before T020 it could not connect. macOS (the Mac mini, a build of
+  master, no account): MCP Inspector 2.20.0 speaks 2025-11-25, 9 tools, `docs` answers; Claude Code
+  2.1.277 also opens with `initialize` 2025-11-25 and connects, so Claude Code before about 2.1.3xx could
+  not use viberdb before T020. Windows and `events` with `wait` are left.
 - [x] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
   are the same byte for byte, no file outside the cache (SC-002)
   Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,
@@ -78,8 +84,10 @@ list the tools, call each with the arguments of a golden case, compare the recor
   Done 2026-12-25 on the work computer (131 124 events): 600 s idle after the first calls, CPU 0.00 s
   (0.000% of a core), 0 bytes written to disk, no write calls; stdin closed, exit 0 after 0.001 s; `chats`
   (all 294) 0.15 s warm.
-- [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23). Since
-  T020 a client of the earlier revisions connects too.
+- [x] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23). Since
+  T020 a client of the earlier revisions connects too, so the question is moot: Claude Code 2.1.328
+  speaks 2026-07-28; Claude Code 2.1.277, MCP Inspector 2.20.0 and Glama's `mcp-proxy` 6.9.0 speak
+  2025-11-25; all work (2026-12-25).
 - [x] T020 The earlier era (owner decision 2026-12-25, R1): `initialize` 2024-11-05 to 2025-11-25 selects it
   for the process; `ping`; the results without the fields of 2026-07-28; tests in `protocol.rs` and
   `tests/mcp.rs` (`the_earlier_revisions_after_initialize`); checked through `mcp-proxy` 6.9.0 of Glama
