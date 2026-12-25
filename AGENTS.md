@@ -434,7 +434,11 @@ have the same SQL.
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
 `.github/workflows/site.yml`: the newest release at the root, master under
-`/dev/`, Russian under `/ru/`). Change both languages in the same PR: the
+`/dev/`, Russian under `/ru/`). A change of the documentation alone goes to
+the root without a release: run the workflow with `site_from_master`
+(`gh workflow run site.yml -f site_from_master=true`); it moves the tag `site`
+to master and refuses when `src/`, `build.rs` or `Cargo.*` changed since the
+release. Change both languages in the same PR: the
 pages and their headings must match (`tests/docs.rs`).
 `llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
 short version of this file for agents outside the repository; keep both in
