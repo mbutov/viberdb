@@ -195,7 +195,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 ```sh
 viberdb search "счёт"                             # текст, имена файлов, ссылки, контакты, закрепы
 viberdb search --from Иван --type photo,file      # что прислал Иван, без текста
-viberdb search "гараж" --kind group --since 2026-08-01
+viberdb search "дача" --kind group --since 2026-08-01
 viberdb --format json search --deleted            # сообщения, удалённые в Viber
 ```
 
@@ -275,7 +275,7 @@ file, pin, deleted, service, call, reaction (с `--reactions`), `typeN` для �
 
 ```sh
 viberdb watch --format json                       # всё с этого момента
-viberdb watch --chat "Гаражи" --since 1h          # один чат, сначала последний час
+viberdb watch --chat "Дача" --since 1h            # один чат, сначала последний час
 viberdb events --format json                        # только текущий курсор
 viberdb events --after 141146.1908.12 --format json  # что появилось с тех пор, в конце новый курсор
 viberdb events --after 141146.1908.12 --wait 60      # то же, с ожиданием до минуты
@@ -431,7 +431,7 @@ viberdb сделан и для агентов: вывод - JSON Lines, ошиб
 
     "Сколько сообщений я получил от каждого контакта в этом месяце?"
 
-    "Следи за Viber и скажи, когда кто-то предложит гараж на продажу."
+    "Следи за Viber и скажи, когда кто-то предложит дачу на продажу."
 
 Агенту стоит держаться правил (они есть в `llms.txt` и `AGENTS.md`):
 
