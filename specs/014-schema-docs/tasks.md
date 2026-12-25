@@ -93,15 +93,25 @@ In the PR of Phase 3: the pages link each other.
 
 ## Phase 6: Live checks (the owner)
 
-- [ ] T018 `viberdb info --format json` on Linux 27.3 (69), Linux 29.7 (83), macOS 29.9.2, Windows
+- [x] T018 `viberdb info --format json` on Linux 27.3 (69), Linux 29.7 (83), macOS 29.9.2, Windows
   29.9.2 (85): `schema_version`, `schema_described` true, `viber_version`; write down the schema
   number of macOS 29.9.2 in `versions.md`
-- [ ] T019 the 10 samples through `viberdb sql` on each of these profiles: no error, the answer
+  Done 2026-12-25 (master build): work computer Linux 27.3 schema 69, the Linux 29.7 stage of the Ubuntu
+  VM 83, Mac mini 29.9.2 (a profile updated from 18.6) 85, Windows VM 29.11 86; `schema_described` true
+  on each. A new macOS 29.9.2 profile showed the tables of 83 before (2026-12-21); the updated one is 85:
+  versions.md says so.
+- [x] T019 the 10 samples through `viberdb sql` on each of these profiles: no error, the answer
   plausible against `messages` and Viber
+  Done 2026-12-25 on the same four profiles: the 10 samples (the block of each schema) ran with exit 0
+  and no error on each. On the work computer samples 2, 4, 6-10 give rows; on the small test profiles the
+  samples that name the chat ids, tokens and words of the example data of the page (1, 3, 5, 6, 8, 9)
+  give none, and there are no calls (7).
 - [ ] T020 `search --type service` on the laptop (29.7): the group service messages 66, 69, 77 are
   there; `search --deleted` has only code 72 (and marked messages of a backup copy)
-- [ ] T021 `viberdb info --plain` on the copies of the Windows research profile (`13.9.0.2`, 40, 67,
+- [x] T021 `viberdb info --plain` on the copies of the Windows research profile (`13.9.0.2`, 40, 67,
   69): `schema_version` is `"13.9.0.2"`, 40, 67, 69, `schema_described` true
+  Done 2026-12-25 on the kept profiles of the study in the VM (spec 016 T014): `info` gives
+  `schema_version` `"13.9.0.2"`, 18, 40, 48, 51, 59, 60, 67, 69 and `schema_described` true.
 - [ ] T022 SC-004: no real name, phone, text or token of the owner's profiles in `docs/{en,ru}` (a
   list made on the owner's machine, not published)
 - [ ] T023 SC-001: an agent with only `viberdb docs` and `viberdb sql` solves at least 8 of 10 control

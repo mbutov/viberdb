@@ -27,7 +27,7 @@ the codes on [the codes page](codes.md).
 | 24.4.0, 24.6.0 | macOS | 51 | plain | read |
 | 27.3.0.2 | Linux | 69 | SEE | read |
 | 29.7.0.15 | Linux | 83 | SEE; an updated profile plain | read |
-| 29.9.2 | macOS | the tables of 83; an updated profile 85 | SEE; an updated profile plain | read |
+| 29.9.2 | macOS | 85 (a new profile: the tables of 83) | SEE; an updated profile plain | read |
 | 29.9.2 | Windows | 85 | SEE | read |
 | 29.11 | Windows | 86 | SEE | read |
 

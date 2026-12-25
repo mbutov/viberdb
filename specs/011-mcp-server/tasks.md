@@ -73,8 +73,11 @@ list the tools, call each with the arguments of a golden case, compare the recor
   Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,
   messages, search, events; 0 errors; all 433 files of the profile byte-identical; median chats 113 ms,
   messages 302 ms, search 223 ms; stdin closed - exit at once, code 0.
-- [ ] T018 10 minutes idle: CPU below 0.1% of a core, no writes; closing stdin ends the process within
+- [x] T018 10 minutes idle: CPU below 0.1% of a core, no writes; closing stdin ends the process within
   1 s (SC-004); `chats` within 0.3 s on the largest account (SC-006)
+  Done 2026-12-25 on the work computer (131 124 events): 600 s idle after the first calls, CPU 0.00 s
+  (0.000% of a core), 0 bytes written to disk, no write calls; stdin closed, exit 0 after 0.001 s; `chats`
+  (all 294) 0.15 s warm.
 - [ ] T019 Check that each client speaks 2026-07-28 (R1); Claude Code 2.1.328 does (2026-12-23)
 
 ## Dependencies & Execution Order
