@@ -238,6 +238,8 @@ pub struct Added {
     pub total: i64,
     /// messages whose time in the source is more than a minute away from the history: (token, seconds)
     pub apart: Vec<(i64, i64)>,
+    /// the schema of the history after it (a newer source translates the history up)
+    pub schema: Option<i64>,
 }
 
 /// A history of an account only the added sources have (004 FR-004), at `part` (a copy of the history of
@@ -270,7 +272,9 @@ pub fn holding(path: &Path) -> Result<Built> {
 /// Merges the history of the same account from `source` (a history of a backup copy, spec 004) into
 /// `history`, a history being built: what the source has and the history lacks is carried over as not seen
 /// in the profile; nothing is marked deleted for its absence from the source (FR-007, FR-023). A source of
-/// an older schema is translated up in a temporary copy; a newer one is refused.
+/// an older schema is translated up in a temporary copy; for a newer one the history itself is translated up
+/// first (004 edge cases, 002 FR-026: the copy keeps the newest schema; the caller keeps the previous history
+/// aside, FR-025).
 pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Result<Added> {
     let con = Connection::open(history)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
@@ -290,12 +294,9 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
             mark_translated(&c, theirs)?;
         }
         Meeting::HistoryUp => {
-            return crate::base::error::fail(format!(
-                "{}: the source has a newer schema ({}) than the copy ({}); update the copy from a newer profile first",
-                source.display(),
-                theirs.unwrap_or_default(),
-                mine.unwrap_or_default()
-            ));
+            // the source is newer: the history being built goes up to it, the source stays as it is
+            crate::viber::migrate::to_83(&con)?;
+            mark_translated(&con, mine)?;
         }
     }
     con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
@@ -316,7 +317,7 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
         let _ = std::fs::remove_file(&attached);
     }
     let total = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
-    Ok(Added { messages, total, apart })
+    Ok(Added { messages, total, apart, schema: schema_version(&con, "main") })
 }
 
 /// The indexes of the previous history on the tables a translation made anew (a profile older than the

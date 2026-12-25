@@ -559,6 +559,22 @@ fn the_journal_of_a_source_is_merged_without_repeats() {
 }
 
 #[test]
+fn a_newer_source_takes_the_history_up() {
+    // the copy in 69, the source in 83 with a message of its own: the history goes up to 83 and gets it
+    let copy = run(true, None, &first());
+    let mut other = first();
+    other.messages.push((10, 6, 0, 10, 2, 110, 1, "from the laptop"));
+    let source = run(false, None, &other);
+    let added = add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+    assert_eq!((added.messages, added.total, added.schema), (1, 10, Some(83)));
+    assert!(texts(&copy.history, 10).contains(&("from the laptop".to_string(), String::new())));
+    let con = Connection::open(&copy.history).unwrap();
+    assert_eq!(count(&con, "select count(*) from sqlite_master where name = 'Messages'").unwrap(), 0);
+    assert_eq!(count(&con, "select count(*) from ViberdbOrigin where Schema = 69").unwrap(), 9, "translated");
+    assert_eq!(count(&con, "select count(*) from ViberdbDeleted").unwrap(), 0);
+}
+
+#[test]
 fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
     // spec 020: Alice's "hi" deleted for everyone by her, the owner's own "hello" deleted for everyone by the
     // owner, Alice's "secret" deleted for the owner (the row is gone)

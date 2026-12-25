@@ -692,6 +692,39 @@ fn an_update_of_viber_translates_the_copy_and_keeps_the_old_one() {
     assert_eq!(check(&v, false), (0, vec![]));
 }
 
+#[test]
+fn a_source_of_a_newer_schema_takes_the_copy_up() {
+    // 004 edge cases, 002 FR-026: the copy is in 69 (Viber 27.3 here), the other machine has 29.7 (83) and
+    // a message this one lacks; the copy goes up to 83, the old history is kept aside (FR-025)
+    let v = Viber::with_history(HISTORY_69);
+    assert_eq!(v.backup(&[])[0]["messages"].as_i64(), Some(5));
+    let old = fs::read(v.history()).unwrap();
+    let laptop = Viber::with_history(&format!("{HISTORY}\n{NEW_MESSAGE}"));
+    laptop.backup(&[]);
+    let r = &v.backup(&["--add", laptop.backup_dir().to_str().unwrap()])[0];
+    assert_eq!(
+        (r["messages"].as_i64(), r["added_messages"].as_i64(), r["deleted"].as_i64()),
+        (Some(6), Some(1), Some(0)),
+        "{r}"
+    );
+    let acc = &v.manifest()["accounts"][0];
+    assert_eq!((acc["schema_version"].as_i64(), acc["profile_schema_version"].as_i64()), (Some(83), Some(69)), "{acc}");
+    let change = &acc["schema_changes"][0];
+    assert_eq!((change["from"].as_i64(), change["to"].as_i64()), (Some(69), Some(83)), "{change}");
+    assert_eq!(fs::read(v.backup_dir().join(change["previous"].as_str().unwrap())).unwrap(), old);
+    let alice = v.on_copy(&["--format", "json", "messages", "Alice"]);
+    assert!(
+        alice.iter().any(|m| m["type"] == "sticker" && m.get("deleted_for").is_none()),
+        "the sticker stays: {alice:?}"
+    );
+    assert_eq!(check(&v, false), (0, vec![]));
+    // the profile of 27.3 again: it is translated up to the copy, nothing is lost or marked
+    let r = &v.backup(&["--refresh"])[0];
+    assert_eq!((r["messages"].as_i64(), r["deleted"].as_i64()), (Some(6), Some(0)), "{r}");
+    assert_eq!(v.manifest()["accounts"][0]["schema_version"].as_i64(), Some(83));
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
 /// HISTORY_69 as Viber 13.9 keeps it (spec 016): the string schema in a Versions of five columns.
 fn history_13_9() -> String {
     HISTORY_69

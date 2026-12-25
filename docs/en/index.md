@@ -430,7 +430,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   this copy lacks is added (`added_messages`); nothing is marked deleted because the source lacks it,
   and a later run from the profile does not mark the added messages deleted either. Each account goes
   into the history of the same account. The same source again changes nothing. A source with a newer
-  schema than the copy is refused. A source is another backup copy, a profile copy (its caches are
+  schema than the copy takes the copy up to that schema, as an update of Viber does (the history before is
+  kept in `previous/`); later runs from the profile of the older Viber are translated up to the copy. A source is another backup copy, a profile copy (its caches are
   decrypted with its `machine-id` file or `--machine-id`, apart from the caches of this machine) or a
   plain decrypted file (with `--account PHONE`: whose history it is). An account of a source that this
   profile does not have gets a history of its own, from the sources alone (`in_profile: false`); with

@@ -25,6 +25,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup --add`: a message the source has deleted (for everyone, or marked in its copy) keeps its content
   in the copy, marked deleted in Viber with the earliest time; a time more than a minute away in a source
   gives a line on stderr and the time of the copy stays (spec 004 FR-009, FR-010, FR-026).
+* `backup --add` of a source with a newer schema than the copy (the copy of Viber 27.3 and a machine with
+  29.x) took nothing and failed; now the copy goes up to the schema of the source and keeps the history
+  before in `previous/`, as an update of Viber does (spec 004, 002 FR-025, FR-026).
 * `backup --add`: an account only a source has gets a history of its own (spec 004 FR-004); without a
   Viber profile on the machine the sources alone go into the copy, with a line on stderr (FR-024).
 * `backup --add`: the files and thumbnails of messages a source copy has are copied from it (spec 004

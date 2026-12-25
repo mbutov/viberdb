@@ -44,7 +44,8 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   (FR-018)
 - [x] T012 A plain SQLite file as a source (one account)
 - [x] T013 Schemas that differ (R4); accounts that differ (FR-004); no profile on the machine (FR-024)
-  An older source schema is translated, a newer one refused; a source account is merged only into the
+  An older source schema is translated, a newer one takes the history up (until 2026-12-25 refused, see
+  T017); a source account is merged only into the
   same account; an account the profile lacks gets a history from the sources alone (`only_sources.rs`,
   every message not seen in a profile), the same sources again write nothing; without a profile `--add`
   adds the sources with a warning, `backup DIR` alone still fails (2026-12-25).
@@ -61,7 +62,15 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 ## Phase 6: Documentation and live checks
 
-- [ ] T016 Docs (en, ru): `backup --add`, what a source may be, the rules in short; `llms.txt`,
+- [x] T016 Docs (en, ru): `backup --add`, what a source may be, the rules in short; `llms.txt`,
   `llms.ru.txt`, `AGENTS.md`, `changes.md`
-- [ ] T017 Live (owner): a backup of the work computer + `--add` a copy of the laptop profile (one
+- [x] T017 Live (owner): a backup of the work computer + `--add` a copy of the laptop profile (one
   number): common messages once, messages of one machine added, no deletion marks from the laptop
+  Done 2026-12-25 on the work computer (Viber 27.3, schema 69, 131 152 events) and a copy of the laptop
+  profile (29.7, schema 83, 130 866 events), one number: 129 936 messages common, 1 216 events of the work
+  computer only (336 messages, 880 likes), 930 of the laptop only. A copy in 69 refused the laptop as a
+  newer source, against the edge case of spec.md (fixed here: the copy goes up to 83, the history before
+  kept in `previous/`). Both ways now give 131 202 messages, each token once, every message of both;
+  deletion marks 59 before and after (none for an absence); the likes of the work computer, all on common
+  messages, stay as the profile has them (FR-026), the 181 reactions of the 930 messages of the laptop come
+  with them; `backup --check` clean; the next run from the 27.3 profile writes nothing.

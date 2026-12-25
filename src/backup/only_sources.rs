@@ -83,6 +83,11 @@ pub(super) fn write(
         }
     }
     built = history::holding(&part)?;
+    let mut bytes = 0;
+    if let Some(h) = &current {
+        // a newer source took the history up (FR-025)
+        bytes += super::keep_previous(dir, &mut entry, h, built.schema)?;
+    }
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
     let target = adir.join(&name);
     fs::rename(&part, &target).at(&target)?;
@@ -100,7 +105,7 @@ pub(super) fn write(
             entry.sources.push(fp.clone());
         }
     }
-    Ok(Only { bytes: entry.history_size, entry, added })
+    Ok(Only { bytes: bytes + entry.history_size, entry, added })
 }
 
 /// The accounts only the added sources have (004 FR-004): their histories written, their entries in `m`.
