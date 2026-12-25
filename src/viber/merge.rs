@@ -140,6 +140,12 @@ pub fn delete_message(generation: Generation) -> &'static [&'static str] {
 
 /// Every message of the history as translated from the schema ?1 (`ViberdbOrigin`), unless it has an
 /// origin already.
+/// Every message of a history built from a source alone (004 FR-004) as not seen in a profile: a later run
+/// from a profile never marks them deleted for their absence there.
+pub const MARK_UNSEEN: &str =
+    "insert or ignore into ViberdbOrigin (EventID, Token, Profile) select EventID, Token, 0 from Events;
+     update ViberdbOrigin set Profile = 0;";
+
 pub const MARK_TRANSLATED: &str =
     "insert or ignore into ViberdbOrigin (EventID, Token, Schema, Profile) select EventID, Token, ?1, 1 from Events";
 

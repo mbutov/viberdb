@@ -43,10 +43,11 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 - [x] T011 A profile copy as a source: its cache synced with its `machine-id` / the global options
   (FR-018)
 - [x] T012 A plain SQLite file as a source (one account)
-- [ ] T013 Schemas that differ (R4); accounts that differ (FR-004); no profile on the machine (FR-024)
-  Done in part: an older source schema is translated, a newer one refused; a source account is merged
-  only into the same account of the profile - an account the profile lacks is not added yet; FR-024
-  not done.
+- [x] T013 Schemas that differ (R4); accounts that differ (FR-004); no profile on the machine (FR-024)
+  An older source schema is translated, a newer one refused; a source account is merged only into the
+  same account; an account the profile lacks gets a history from the sources alone (`only_sources.rs`,
+  every message not seen in a profile), the same sources again write nothing; without a profile `--add`
+  adds the sources with a warning, `backup DIR` alone still fails (2026-12-25).
 
 ## Phase 5: Files and avatars
 

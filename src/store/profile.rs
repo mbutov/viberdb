@@ -61,19 +61,31 @@ impl Profile {
         user: Option<&str>,
         downloads: Option<&str>,
     ) -> Result<Profile> {
+        let p = Profile::unchecked(path, machine_id, user, downloads);
+        if !p.config_db.is_file() {
+            return fail(format!(
+                "no config.db in {} - not a Viber profile directory (use --profile DIR)",
+                p.path.display()
+            ));
+        }
+        Ok(p)
+    }
+
+    /// The profile at `path` (or the default place) whether or not it is there: `backup --add` works without
+    /// a profile on the machine (spec 004 FR-024); reading its accounts fails then.
+    pub fn unchecked(
+        path: Option<&str>,
+        machine_id: Option<&str>,
+        user: Option<&str>,
+        downloads: Option<&str>,
+    ) -> Profile {
         let path = match path.filter(|p| !p.is_empty()) {
             Some(p) => abspath(expand_user(p)),
             None => platform::default_profile(),
         };
         let config_db = path.join("config.db");
-        if !config_db.is_file() {
-            return fail(format!(
-                "no config.db in {} - not a Viber profile directory (use --profile DIR)",
-                path.display()
-            ));
-        }
         let own = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(str::to_string);
-        Ok(Profile { path, config_db, machine_id: own(machine_id), user: own(user), downloads: own(downloads) })
+        Profile { path, config_db, machine_id: own(machine_id), user: own(user), downloads: own(downloads) }
     }
 
     // --- accounts ---------------------------------------------------------------------

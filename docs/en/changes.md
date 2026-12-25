@@ -25,6 +25,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup --add`: a message the source has deleted (for everyone, or marked in its copy) keeps its content
   in the copy, marked deleted in Viber with the earliest time; a time more than a minute away in a source
   gives a line on stderr and the time of the copy stays (spec 004 FR-009, FR-010, FR-026).
+* `backup --add`: an account only a source has gets a history of its own (spec 004 FR-004); without a
+  Viber profile on the machine the sources alone go into the copy, with a line on stderr (FR-024).
 
 ## 0.8.0 (2026-12-24)
 
