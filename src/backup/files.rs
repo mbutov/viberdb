@@ -82,10 +82,10 @@ pub(super) fn plan_message_files(
     acc: &Account,
     data: &Data,
     entry: &AccountEntry,
-) -> Result<(Vec<Copy>, i64)> {
+) -> Result<(Vec<Copy>, HashSet<String>)> {
     let have: HashSet<(&str, &str)> = entry.files.iter().map(|f| (f.key.as_str(), f.kind.as_str())).collect();
     let att = Attachments::with_dirs(profile.downloads_dirs(), acc.dir.join("Thumbnails"));
-    let (mut copies, mut missing) = (Vec::new(), 0);
+    let (mut copies, mut missing) = (Vec::new(), HashSet::new());
     let mut planned = HashSet::new();
     data.messages(&Query::default(), |m| {
         if !m.has_file() {
@@ -106,7 +106,9 @@ pub(super) fn plan_message_files(
                     };
                     copies.push(copy_of(&owner, from, &rel, "file", name));
                 }
-                None => missing += 1,
+                None => {
+                    missing.insert(key.clone());
+                }
             }
         }
         if truthy(&m.thumbnail_path)
@@ -121,6 +123,43 @@ pub(super) fn plan_message_files(
         Ok(())
     })?;
     Ok((copies, missing))
+}
+
+/// The files and thumbnails of messages that the backup copies among the added sources have and this copy
+/// lacks (spec 004 FR-011): the same relative name (it holds only the time and the key of the message), so a
+/// file is stored once. Avatars are named by the ids of one machine and are left (T015).
+pub(super) fn plan_source_files(dirs: &[&Path], id: &str, entry: &AccountEntry, planned: &[Copy]) -> Result<Vec<Copy>> {
+    let mut have: HashSet<(String, String)> = entry.files.iter().map(|f| (f.key.clone(), f.kind.clone())).collect();
+    have.extend(planned.iter().map(|c| (c.entry.key.clone(), c.entry.kind.clone())));
+    let mut out = Vec::new();
+    for dir in dirs {
+        let m = super::manifest::load(dir)?;
+        let Some(theirs) = m.account(id) else { continue };
+        for f in theirs.files.iter().filter(|f| f.kind == "file" || f.kind == "thumbnail") {
+            let from = super::manifest::path_in(dir, &f.path);
+            if !safe_relative(&f.path) || have.contains(&(f.key.clone(), f.kind.clone())) {
+                continue;
+            }
+            let Some((size, mtime)) = stamp(&from) else { continue };
+            have.insert((f.key.clone(), f.kind.clone()));
+            let entry = FileEntry {
+                source: show(&from),
+                source_size: size,
+                source_mtime: mtime,
+                size: 0,
+                md5: String::new(),
+                added: String::new(),
+                ..f.clone()
+            };
+            out.push(Copy { from, entry });
+        }
+    }
+    Ok(out)
+}
+
+/// A path of a manifest that stays inside the copy: relative, without `..`.
+fn safe_relative(p: &str) -> bool {
+    !p.is_empty() && !p.starts_with('/') && !p.contains('\\') && !p.split('/').any(|c| c == ".." || c.contains(':'))
 }
 
 /// A name from the database that may be used as a file name: no separators, not hidden.

@@ -409,7 +409,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   no Viber profile on the machine, `backup DIR --add SOURCE` adds the sources and says so on stderr. A message the source has deleted (for everyone, or marked in
   its copy) keeps its content here, marked deleted in Viber with the earliest time it was noticed; a
   message whose time in the source is more than a minute away keeps the time of this copy, with a line on
-  stderr; the reactions of a source come only with the messages it brings.
+  stderr; the reactions of a source come only with the messages it brings. The files and thumbnails of
+  messages that a source copy has and this one lacks are copied from it (a file the machine lacks is then
+  not missing); avatars of a source are not taken yet.
 
 ## Working with an agent
 
