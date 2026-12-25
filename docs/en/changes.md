@@ -29,6 +29,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   Viber profile on the machine the sources alone go into the copy, with a line on stderr (FR-024).
 * `backup --add`: the files and thumbnails of messages a source copy has are copied from it (spec 004
   FR-011).
+* `backup --add`: the journal of members of a source copy no longer repeats the events the copy has (spec
+  004 FR-025).
 
 ## 0.8.0 (2026-12-24)
 

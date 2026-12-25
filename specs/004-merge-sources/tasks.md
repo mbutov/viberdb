@@ -56,6 +56,8 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   same relative name (`plan_source_files`); the files of a profile copy or a plain file as a source, and
   of accounts only the sources have, are not taken yet.
 - [ ] T015 Avatars from sources (FR-025); the membership log of a source backup
+  In part (2026-12-25): the journal of members of a source goes in without repeats (the same member,
+  chat, change and time); avatars of sources are not taken yet (their keys are ids of another machine).
 
 ## Phase 6: Documentation and live checks
 
