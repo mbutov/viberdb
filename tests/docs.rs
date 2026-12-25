@@ -124,3 +124,59 @@ fn russian_texts_link_the_russian_llms_txt() {
         }
     }
 }
+
+/// The column of the comment of a line of code: the `#` after two or more spaces, in characters.
+fn comment_column(line: &str) -> Option<usize> {
+    let chars: Vec<char> = line.chars().collect();
+    (2..chars.len()).find(|&i| {
+        chars[i] == '#' && chars[i - 1] == ' ' && chars[i - 2] == ' ' && chars[..i].iter().any(|c| !c.is_whitespace())
+    })
+}
+
+/// In a code block, the comments of consecutive lines start in one column: they were lined up by hand and
+/// drift apart when a command is edited.
+#[test]
+fn comments_in_code_blocks_line_up() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files: Vec<std::path::PathBuf> = ["en", "ru"]
+        .iter()
+        .flat_map(|lang| pages(lang).into_iter().map(move |p| root.join("docs").join(lang).join(p)))
+        .collect();
+    for f in [
+        "README.md",
+        "README.ru.md",
+        "AGENTS.md",
+        "llms.txt",
+        "llms.ru.txt",
+        "skills/viberdb/SKILL.md",
+        "npm/viberdb/README.md",
+    ] {
+        files.push(root.join(f));
+    }
+    let mut bad = Vec::new();
+    for f in &files {
+        let text = std::fs::read_to_string(f).unwrap();
+        let mut fence = false;
+        let mut group: Vec<(usize, usize)> = Vec::new();
+        let mut check = |group: &mut Vec<(usize, usize)>| {
+            let cols: std::collections::BTreeSet<usize> = group.iter().map(|g| g.1).collect();
+            // columns far apart are separate tables of comments, not one that drifted
+            if cols.len() > 1 && cols.last().unwrap() - cols.first().unwrap() <= 6 {
+                bad.push(format!("{}:{} columns {cols:?}", f.display(), group[0].0));
+            }
+            group.clear();
+        };
+        for (n, line) in text.lines().enumerate() {
+            if line.trim_start().starts_with("```") {
+                check(&mut group);
+                fence = !fence;
+                continue;
+            }
+            match comment_column(line).filter(|_| fence) {
+                Some(c) => group.push((n + 1, c)),
+                None => check(&mut group),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "comments that do not line up:\n{}", bad.join("\n"));
+}

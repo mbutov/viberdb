@@ -272,9 +272,9 @@ codes, `unknown` without a code.
 prints what came after a cursor and exits, for an agent that looks from time to time:
 
 ```sh
-viberdb watch --format json                       # everything from now on
-viberdb watch --chat "Cottage" --since 1h         # one chat, the last hour first
-viberdb events --format json                        # only the current cursor
+viberdb watch --format json                          # everything from now on
+viberdb watch --chat "Cottage" --since 1h            # one chat, the last hour first
+viberdb events --format json                         # only the current cursor
 viberdb events --after 141146.1908.12 --format json  # what came since, the new cursor last
 viberdb events --after 141146.1908.12 --wait 60      # the same, waiting up to a minute for something
 ```
@@ -474,7 +474,7 @@ The agent should keep to these rules (they are in `llms.txt` and `AGENTS.md`):
 the command line. Add it to the agent once:
 
 ```sh
-claude mcp add viberdb -- viberdb mcp                        # Claude Code
+claude mcp add viberdb -- viberdb mcp                         # Claude Code
 claude mcp add viberdb -- viberdb --backup /backup/viber mcp  # the same over a backup copy
 ```
 
@@ -487,7 +487,7 @@ or, in the settings of another client:
 Or in one step, without installing viberdb first (the npm package brings it):
 
 ```sh
-claude plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: skill + MCP
+claude plugin install viberdb --marketplace mbutov/viberdb   # Claude Code: skill + MCP
 gemini extensions install https://github.com/mbutov/viberdb  # Gemini CLI
 npx skills add mbutov/viberdb                                # the skill (skills.sh)
 ```
