@@ -15,8 +15,8 @@ use crate::base::error::{IoContext, Result};
 use crate::base::paths::show;
 use crate::store::profile::Account;
 
-/// The histories of an account in the sources, with their fingerprints.
-type Histories = Vec<(PathBuf, String)>;
+/// The histories of an account in the sources, with their fingerprints and the sources as given.
+type Histories = Vec<(PathBuf, String, String)>;
 
 /// An account of the sources the profile does not have, and what its run did.
 pub(super) struct Only {
@@ -53,8 +53,8 @@ fn rejected(part: &Path, id: &str, filter: &ChatFilter) -> Result<std::collectio
 
 /// The history at `part` (a copy of the one of the copy, or of a source when `new`) made a history of a
 /// source alone; a new one without what the filter does not take (spec 021 FR-005).
-fn start(part: &Path, id: &str, filter: &ChatFilter, new: bool) -> Result<history::Built> {
-    let built = history::start_from_source(part)?;
+fn start(part: &Path, (id, label): (&str, &str), filter: &ChatFilter, new: bool) -> Result<history::Built> {
+    let built = history::start_from_source(part, new.then_some(label))?;
     if !new || filter.is_default() {
         return Ok(built);
     }
@@ -77,14 +77,15 @@ fn finish(part: &Path, id: &str, filter: &ChatFilter) -> Result<history::Built> 
 pub(super) fn write(
     dir: &Path,
     m: &Manifest,
-    (id, sources): (&str, &[(PathBuf, String)]),
+    (id, sources): (&str, &[(PathBuf, String, String)]),
     (add, filter): (Option<&[Source]>, &ChatFilter),
     notes: &mut Vec<String>,
 ) -> Result<Only> {
     let mut entry = m.account(id).cloned().unwrap_or_else(|| AccountEntry::new(id));
     entry.in_profile = false;
     let current = (!entry.history.is_empty()).then(|| manifest::path_in(dir, &entry.history)).filter(|h| h.is_file());
-    let fresh: Vec<&(PathBuf, String)> = sources.iter().filter(|(_, fp)| !entry.sources.contains(fp)).collect();
+    let fresh: Vec<&(PathBuf, String, String)> =
+        sources.iter().filter(|(_, fp, _)| !entry.sources.contains(fp)).collect();
     if fresh.is_empty() && current.is_some() {
         return Ok(Only { entry, added: 0, bytes: 0 });
     }
@@ -92,18 +93,18 @@ pub(super) fn write(
     let generation = entry.generation + 1;
     let name = format!("history-{generation}.db");
     let part = adir.join(format!(".{name}.part"));
-    let (base, rest) = match &current {
-        Some(h) => (h.clone(), &fresh[..]),
-        None => (fresh[0].0.clone(), &fresh[1..]),
+    let (base, label, rest) = match &current {
+        Some(h) => (h.clone(), String::new(), &fresh[..]),
+        None => (fresh[0].0.clone(), fresh[0].2.clone(), &fresh[1..]),
     };
     fs::copy(&base, &part).at(&part)?;
     crate::base::paths::chmod(&part, 0o600).at(&part)?;
-    let built = start(&part, id, filter, current.is_none())?;
+    let built = start(&part, (id, &label), filter, current.is_none())?;
     let mut added = if current.is_none() { built.messages } else { 0 };
     let now_ms = chrono::Utc::now().timestamp_millis();
-    for (src, _) in rest {
+    for (src, _, from) in rest {
         let skip = rejected(&part, id, filter)?;
-        let a = history::add_source_filtered(&part, src, id, now_ms, (&skip, filter))?;
+        let a = history::add_source_filtered(&part, src, id, now_ms, (&skip, filter, from))?;
         added += a.messages;
         for (token, seconds) in &a.apart {
             notes.push(format!(
@@ -130,7 +131,7 @@ pub(super) fn write(
     entry.viber_version = built.viber_version;
     entry.messages = built.messages;
     entry.deleted = built.deleted;
-    for (_, fp) in sources {
+    for (_, fp, _) in sources {
         if !entry.sources.contains(fp) {
             entry.sources.push(fp.clone());
         }

@@ -258,9 +258,10 @@ Times are epoch ms (UTC), as `TimeStamp`. Viber's triggers are not in the copy.
   (gone from the profile: deleted for oneself, the chat cleared, the history not restored). A message
   older than the oldest message of the profile, or a post of a community older than the oldest one left
   there (pins aside), is kept without a mark.
-* `ViberdbOrigin(EventID, Token, Schema, Profile)` - only messages that are not as Viber stores them:
-  `Schema` is the schema viberdb translated the row from (69); `Profile` is 0 for a message the copy
-  never saw in the profile. No row: the message is as Viber stores it.
+* `ViberdbOrigin(EventID, Token, Schema, Profile, Source)` - only messages that are not as Viber stores
+  them: `Schema` is the schema viberdb translated the row from (69); `Profile` is 0 for a message the copy
+  never saw in the profile; `Source` is the source of `backup --add` that brought it, as it was given
+  (since viberdb 0.11.0; null before). No row: the message is as Viber stores it.
 * `ViberdbMembers(ChatID, ContactID, Change, Noticed)` - changes of the members of chats noticed by the
   copy: `Change` is `joined` or `left`. `ChatRelation` holds the members of the profile; who left stays
   in `Contact`.

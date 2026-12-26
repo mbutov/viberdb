@@ -119,10 +119,15 @@ pub(super) fn carry_viberdb_tables(con: &Connection, fates: &[Fated], picked: &P
         }
     }
     if has_table(con, "old", "ViberdbOrigin")? {
-        con.execute_batch(
-            "insert or replace into main.ViberdbOrigin (EventID, Token, Schema, Profile)
-             select p.new, o.Token, o.Schema, o.Profile from old.ViberdbOrigin o join temp.vdb_events p on p.old = o.EventID",
-        )?;
+        // the source of a message (spec 021) when both histories record it
+        let source = crate::viber::schema::has_column(con, "old", "ViberdbOrigin", "Source")?
+            && crate::viber::schema::has_column(con, "main", "ViberdbOrigin", "Source")?;
+        let (col, val) = if source { (", Source", ", o.Source") } else { ("", "") };
+        con.execute_batch(&format!(
+            "insert or replace into main.ViberdbOrigin (EventID, Token, Schema, Profile{col})
+             select p.new, o.Token, o.Schema, o.Profile{val} from old.ViberdbOrigin o
+               join temp.vdb_events p on p.old = o.EventID",
+        ))?;
     }
     if has_table(con, "old", "ViberdbMembers")? {
         // an event the history has already (the same member, chat, change and time) is not repeated (004 FR-025)

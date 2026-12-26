@@ -444,9 +444,22 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   (`messages.jsonl`, the pages written anew, the copied files), and DIR of the copy may be left out then.
   A message still in Viber comes back at the next `backup` unless it is deleted there too.
 
+  More filters, for the copy only (not with `--export`): `--kind KIND` (repeatable) - the chats of a kind;
+  `--excluded` - the chats the chat filter of `config.toml` does not take (what got in before it);
+  `--from-sources` - the messages no profile showed, brought by `backup --add`; `--origin SOURCE`
+  (repeatable) - those one source brought, as it was given to `--add` (`info --backup` lists them in
+  `origins`; a copy records them since viberdb 0.11.0). A chat chosen as a whole (`--chat`, `--kind`,
+  `--excluded` without a filter of messages), or whose last message goes, leaves with its record, members
+  and icon; when the chat filter still takes such a chat, `forget` says that the next `backup` brings back
+  what Viber has of it. `--files-only` removes only the copied files and thumbnails of the chosen messages:
+  the messages stay, and `backup` does not copy those files again.
+
   ```bash
   viberdb forget /backup/viber --chat "Alice" --until 2025-01-01 --dry-run
   viberdb forget /backup/viber --deleted-by-me
+  viberdb forget /backup/viber --kind community             # every community and channel, whole
+  viberdb forget /backup/viber --origin /media/old-copy     # what a wrong --add brought
+  viberdb forget /backup/viber --chat "Family" --files-only # room: the files go, the messages stay
   ```
 * When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
   translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in

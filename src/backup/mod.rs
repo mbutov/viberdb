@@ -178,8 +178,9 @@ struct Plan<'a> {
     schema: Option<i64>,
     /// the profile is in a schema newer than viberdb knows: its history is only kept aside (FR-026)
     unsupported: bool,
-    /// the histories of this account in the added sources, with their fingerprints (spec 004)
-    sources: Vec<(PathBuf, String)>,
+    /// the histories of this account in the added sources, with their fingerprints (spec 004) and the source
+    /// as given to `--add` (spec 021 FR-012)
+    sources: Vec<(PathBuf, String, String)>,
     /// where the deletions of the owner leave the copy (spec 020)
     forget: history::Forget,
     /// files of messages the owner deleted that leave the copy after the commit
@@ -284,7 +285,7 @@ fn plan<'a>(
     }
     let have_history = !entry.history.is_empty() && manifest::path_in(dir, &entry.history).is_file();
     let sources = source_histories(add, &acc.id)?;
-    let fps: Vec<String> = sources.iter().map(|(_, fp)| fp.clone()).collect();
+    let fps: Vec<String> = sources.iter().map(|(_, fp, _)| fp.clone()).collect();
     let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
     let data = Data::open(&d.cache.db, Some(&acc.id))?;
     let skip = scope
@@ -390,10 +391,15 @@ fn forget_files(p: &mut Plan<'_>, dropped: &[i64]) {
 }
 
 /// The history of the account `id` in each added source (spec 004) with its fingerprint
-/// `<path>|<size>|<mtime>`; a source without this account adds nothing to it.
-fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String)>> {
+/// `<path>|<size>|<mtime>` and the source as given (its directory or file, spec 021 FR-012); a source without
+/// this account adds nothing to it.
+fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String, String)>> {
     let mut out = Vec::new();
     for src in add {
+        let label = match src {
+            Source::Copy(dir) | Source::ProfileCopy(dir, _) => show(dir),
+            Source::Histories(list) => list.iter().find(|(acc, _)| acc == id).map(|(_, p)| show(p)).unwrap_or_default(),
+        };
         let path = match src {
             Source::Copy(dir) => {
                 let m = manifest::load(dir)?;
@@ -408,7 +414,7 @@ fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String)>> 
         let meta = fs::metadata(&path).at(&path)?;
         let mtime =
             meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-        out.push((path.clone(), format!("{}|{}|{mtime}", show(&path), meta.len())));
+        out.push((path.clone(), format!("{}|{}|{mtime}", show(&path), meta.len()), label));
     }
     Ok(out)
 }
@@ -563,8 +569,8 @@ fn add_sources(
     filter: &filter::ChatFilter,
 ) -> Result<Option<history::Added>> {
     let mut last = None;
-    for (src, fp) in &p.sources {
-        let added = history::add_source_filtered(part, src, &p.acc.id, now_ms, (&p.skip, filter))?;
+    for (src, fp, label) in &p.sources {
+        let added = history::add_source_filtered(part, src, &p.acc.id, now_ms, (&p.skip, filter, label))?;
         done.added += added.messages;
         for (token, seconds) in &added.apart {
             done.notes.push(format!(
@@ -796,7 +802,19 @@ pub fn info(dir: &Path) -> Result<Map<String, Value>> {
     }
     info.insert("machine".into(), Value::from(m.machine.clone()));
     info.insert("platform".into(), Value::from(m.platform.clone()));
-    info.insert("accounts".into(), m.accounts.iter().map(account_info).collect());
+    let mut accounts = Vec::new();
+    for a in &m.accounts {
+        let mut v = account_info(a);
+        let path = manifest::path_in(dir, &a.history);
+        if !a.history.is_empty() && path.is_file() {
+            let origins = history::origins(&path)?;
+            if !origins.is_empty() {
+                v["origins"] = origins.into();
+            }
+        }
+        accounts.push(v);
+    }
+    info.insert("accounts".into(), accounts.into());
     Ok(info)
 }
 

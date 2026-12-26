@@ -102,6 +102,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--exclude`) are the chat filter of the copy (spec 021, `backup/filter.rs`):
   the messages of skipped chats are taken out of the page copy before the
   merge (`history::strip`), so they are never marked deleted; `--dry-run`.
+  `forget` also takes `--kind`, `--excluded`, `--from-sources`, `--origin`
+  (`ViberdbOrigin.Source`, recorded by `--add`) and `--files-only`
+  (`dropped_files` in the manifest); emptied chats leave whole
+  (`history::remove_chats`).
 * `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - `llms.txt` (or the
   pages of the database, `docs/en/{schema,codes,queries,versions}.md`; or
   `llms-full.txt`, or one section of it) from the binary; `--lang ru` - the same in

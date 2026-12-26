@@ -11,6 +11,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `backup --kinds`, `--include`, `--exclude` for one run; `backup DIR --dry-run` shows what it takes and
   skips. A skipped chat gives the copy no messages, files or icons, from the profile or from `--add`; a
   change in it alone writes nothing; what the copy has of a chat skipped later stays, not marked deleted.
+* `forget` (spec 021): `--kind`, `--excluded` (the chats the chat filter does not take), `--from-sources`,
+  `--origin SOURCE` (what one source of `--add` brought; the copy records it now, `info --backup` lists
+  `origins`), `--files-only` (the files go, the messages stay, and `backup` does not copy them again); a
+  chat chosen whole or left without messages leaves with its record, members and icon.
 
 ## 0.10.1 (2026-12-25)
 

@@ -60,11 +60,7 @@ impl Params {
     /// The chat filter of the run (spec 021 FR-003): the options when one of them is given, else the config.
     pub(super) fn filter(&self, cfg: &crate::base::config::Config) -> backup::filter::ChatFilter {
         if self.kinds.is_empty() && self.include.is_empty() && self.exclude.is_empty() {
-            return backup::filter::ChatFilter {
-                kinds: cfg.backup_kinds.clone(),
-                include: cfg.backup_include.clone(),
-                exclude: cfg.backup_exclude.clone(),
-            };
+            return backup::filter::ChatFilter::of_config(cfg);
         }
         let kinds =
             (!self.kinds.is_empty()).then(|| self.kinds.iter().filter(|k| *k != "none").cloned().collect::<Vec<_>>());
