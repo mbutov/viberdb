@@ -28,6 +28,9 @@
 * `links` (spec 010): адреса сообщений со ссылками и `http(s)://` в текстах с `url`, `title`, `domain`; `--from`,
   `--since`, `--until`, `--domain` (с поддоменами), `--deleted`, `--summary --by domain|chat|from|month`;
   инструмент MCP; адреса не открываются.
+* `stats` (spec 007): счётчики сообщений без текста; сводка или `--by` одно-два измерения из chat, from, type,
+  year, month, week, day, hour, weekday (с нулями для периодов, часов и дней); фильтры `search`; `--sort`,
+  `--limit`; инструмент MCP.
 
 ## 0.10.1 (2026-12-25)
 

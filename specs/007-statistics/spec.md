@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-27)
 
 **Input**: User description: "History statistics: number of messages by chats, contacts and periods, activity by time of day and day of week, the most active contacts and chats, media volume, the first and the last message; output for people and agents."
 

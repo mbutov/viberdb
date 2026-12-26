@@ -22,6 +22,7 @@ mod messages;
 mod render;
 mod search;
 mod sql;
+mod stats;
 mod watch;
 
 use clap::Subcommand;
@@ -56,6 +57,8 @@ pub enum Command {
     Search(search::Params),
     /// the call log: calls with the other party, direction, outcome and duration, newest first; totals
     Calls(calls::Params),
+    /// how many messages, by chat, author, type, period, hour or day of week; without --by a summary
+    Stats(stats::Params),
     /// files of a chat: where they are, copy them out
     Attachments(attachments::Params),
     /// the links of a chat or of every chat: the address, the site, the title of the preview; totals
@@ -97,7 +100,9 @@ pub fn accepts(name: &str) -> Accepts {
     let all = Accepts { source: true, plain: None, backup: None, mcp: None };
     let writes = Some("it writes or changes files; it is not a tool");
     match name {
-        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "attachments" | "links" | "sql" => all,
+        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "stats" | "attachments" | "links" | "sql" => {
+            all
+        }
         "decrypt" => Accepts {
             backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"),
             mcp: writes,
@@ -133,6 +138,7 @@ impl Command {
             Command::Messages(_) => "messages",
             Command::Search(_) => "search",
             Command::Calls(_) => "calls",
+            Command::Stats(_) => "stats",
             Command::Attachments(_) => "attachments",
             Command::Links(_) => "links",
             Command::Sql(_) => "sql",
@@ -188,6 +194,7 @@ impl Command {
             Command::Messages(p) => messages::run(ctx, p, sink),
             Command::Search(p) => search::run(ctx, p, sink),
             Command::Calls(p) => calls::run(ctx, p, sink),
+            Command::Stats(p) => stats::run(ctx, p, sink),
             Command::Attachments(p) => attachments::run(ctx, p, sink),
             Command::Links(p) => links::run(ctx, p, sink),
             Command::Sql(p) => sql::run(ctx, p, sink),

@@ -177,6 +177,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 | `contacts` | номера, телефоны и имена контактов (`--grep`) |
 | `messages ЧАТ` | один чат по времени (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [ТЕКСТ]` | сообщения по тексту и фильтрам, сначала новые ([поиск](#поиск)) |
+| `stats` | сколько сообщений по чатам, авторам, типам, периодам, часам или дням недели; без `--by` - сводка ([статистика](#статистика)) |
 | `calls` | журнал звонков: собеседник, направление, исход, длительность, сначала новые; итоги ([звонки](#звонки)) |
 | `links [ЧАТ]` | ссылки чата или всех чатов: адрес, сайт, заголовок превью; не открываются ([ссылки](#ссылки)) |
 | `attachments [ЧАТ]` | где на диске файлы чата (или всех чатов), с фильтрами; `--copy-to КАТАЛОГ` копирует их, `--summary` - итоги ([вложения](#вложения)) |
@@ -280,6 +281,29 @@ file, pin, deleted, service, call, reaction (с `--reactions`), `typeN` для �
 `unknown` без кода. У записи типа `call` есть ещё `call_media` (null: Viber не различает аудио и видео),
 `call_outcome` (`connected`, `not_connected`, `answered_elsewhere`), `call_type` и `call_status` (коды
 Viber, см. [коды](codes.md#звонки)) и `duration` (секунды, null, если не записана).
+
+### Статистика
+
+`stats` считает сообщения истории (как их показывает `messages`: правка не считается отдельно, реакции
+не считаются) и не выводит никакого текста. Без `--by` - одна запись-сводка: `messages`, `incoming`,
+`outgoing`, `first`, `last`, `files`, `bytes`, `unsized`, `chats` с `direct_chats`, `group_chats`,
+`community_chats` и `authors`.
+
+```bash
+viberdb stats                                  # вся история одной записью
+viberdb stats --by chat --limit 10             # десять чатов, где больше всего сообщений
+viberdb stats --by month --since 2026-01-01    # каждый месяц года, и пустые тоже
+viberdb stats --by from,type --chat Семья      # кто что присылает в Семье
+```
+
+`--by` принимает одно или два измерения из `chat`, `from`, `type`, `year`, `month`, `week` (ISO,
+`2026-W33`), `day`, `hour`, `weekday` (1 - понедельник). В строке - значения её измерений (`chat_id`,
+`chat`, `kind`; `contact_id`, `contact`, `phone`; `type`; `period`; `hour`; `weekday`, `weekday_name`) и
+счётчики сводки. Строки чатов, авторов и типов - сначала с большим числом сообщений (`--sort
+messages|bytes|first|last|name`); периоды, часы и дни - по времени, с нулями (каждый час и день, каждый
+период от первого до последнего или в пределах `--since` и `--until`). Фильтры - как в `search`: `--chat`,
+`--kind`, `--from`, `--type`, `--deleted`, `--since`, `--until`; `--limit N` пишет в stderr, сколько строк
+не показано. Размеры в тексте - КБ, МБ, ГБ, в TSV и JSON - байты.
 
 ### Звонки
 

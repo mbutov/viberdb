@@ -90,6 +90,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   the same chat around each match, `hit` false for them, `block` numbers the blocks. `--oldest`: oldest
   first. With many matches start with `--summary` (a row per chat: `messages`, `first`, `last`, no
   texts) and narrow the query.
+- `stats [--by DIM[,DIM]] [--chat CHAT] [--kind K] [--from CONTACT|me] [--type T[,T]] [--deleted]
+  [--since T] [--until T] [--sort messages|bytes|first|last|name] [--limit N]` - counts, no text: without
+  `--by` one summary (`messages`, `incoming`, `outgoing`, `chats`, `authors`, `files`, `bytes`, `first`,
+  `last`); `--by` chat, from, type, year, month, week, day, hour, weekday (periods and hours with zeros).
+  "How many messages did each contact send this month": `stats --by from --since T`.
 - `calls [--with CONTACT] [--chat CHAT] [--since T] [--until T] [--direction incoming|outgoing]
   [--outcome O[,O]] [--missed] [--deleted] [--oldest] [--limit N] [--summary [--by with|chat|month|year]]`
   - the call log, newest first: `contact_id`, `contact`, `phone`, `direction`, `call_outcome`

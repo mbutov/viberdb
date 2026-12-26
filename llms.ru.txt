@@ -92,6 +92,11 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   (`--context-before N`, `--context-after N`): N сообщений того же чата вокруг каждого совпадения, у них
   `hit` false, `block` нумерует блоки. `--oldest`: сначала старые. При многих совпадениях начинайте с
   `--summary` (строка на чат: `messages`, `first`, `last`, без текстов) и сужайте запрос.
+- `stats [--by DIM[,DIM]] [--chat CHAT] [--kind K] [--from CONTACT|me] [--type T[,T]] [--deleted]
+  [--since T] [--until T] [--sort messages|bytes|first|last|name] [--limit N]` - счётчики без текста: без
+  `--by` одна сводка (`messages`, `incoming`, `outgoing`, `chats`, `authors`, `files`, `bytes`, `first`,
+  `last`); `--by` chat, from, type, year, month, week, day, hour, weekday (периоды и часы - с нулями).
+  "Сколько сообщений прислал каждый контакт за месяц": `stats --by from --since T`.
 - `calls [--with CONTACT] [--chat CHAT] [--since T] [--until T] [--direction incoming|outgoing]
   [--outcome O[,O]] [--missed] [--deleted] [--oldest] [--limit N] [--summary [--by with|chat|month|year]]`
   - журнал звонков, сначала новые: `contact_id`, `contact`, `phone`, `direction`, `call_outcome`

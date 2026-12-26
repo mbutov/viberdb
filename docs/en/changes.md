@@ -27,6 +27,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `links` (spec 010): the addresses of link messages and of `http(s)://` in texts with `url`, `title`, `domain`;
   `--from`, `--since`, `--until`, `--domain` (with subdomains), `--deleted`, `--summary --by
   domain|chat|from|month`; an MCP tool; never opened.
+* `stats` (spec 007): counts of messages without any text; a summary, or `--by` one or two of chat, from, type,
+  year, month, week, day, hour, weekday (with zeros for periods, hours and days); the filters of `search`;
+  `--sort`, `--limit`; an MCP tool.
 
 ## 0.10.1 (2026-12-25)
 

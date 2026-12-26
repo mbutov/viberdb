@@ -295,6 +295,7 @@ mod tests {
                 "messages",
                 "search",
                 "calls",
+                "stats",
                 "attachments",
                 "links",
                 "sql",
