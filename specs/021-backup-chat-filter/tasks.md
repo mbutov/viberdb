@@ -39,7 +39,9 @@
 
 ## Phase 4: Checks
 
-- [ ] T016 live check on the laptop copy (counts only): `backup --dry-run` with `kinds = ["direct", "group"]`
-  and `forget --kind community --dry-run` (SC-003)
+- [x] T016 live check (counts only): `backup --dry-run` with `kinds = ["direct", "group"]` and `forget --kind
+  community --dry-run` (SC-003). Done 2026-12-26 on the copy of the work machine (the laptop was off): the
+  filter takes 279 chats (129 458 messages) and skips 15 (633); the copy has 16 communities with 2 546
+  messages and 115 files that `forget --kind community` would remove
 - [ ] T017 `business`: check the hypothesis on the test account (a business account, a bot); add the kind only
   if it holds
