@@ -24,7 +24,7 @@ use rusqlite::Connection;
 use serde_json::Value;
 
 pub use chats::Chat;
-pub use contacts::{Contact, Grep};
+pub use contacts::{Contact, Extras, Grep};
 pub use context::Key;
 pub use files::{Attachments, CopyFiles, Found};
 pub use fold::fold;

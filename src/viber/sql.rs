@@ -24,6 +24,14 @@ pub const NOT_A_SHOWN_EDIT: &str = "coalesce(case when e.Info like '%\"edit\"%' 
 
 /// Contacts: id, name, client name, phone.
 pub const CONTACTS: &str = "select ContactID, Name, ClientName, Number from Contact";
+/// The contacts with what only `contacts` shows and exports (spec 006): id, birthday (`DateOfBirth`), the id of
+/// the avatar (`DownloadID`); null for a column the table lacks. Not in `CONTACTS`, which a backup hashes.
+pub fn contact_extras(con: &Connection) -> Result<String> {
+    let cols = columns(con, "main", "Contact")?;
+    let col = |c: &str| if cols.iter().any(|x| x == c) { c.to_string() } else { "null".to_string() };
+    Ok(format!("select ContactID, {}, {} from Contact", col("DateOfBirth"), col("DownloadID")))
+}
+
 /// Members of chats: chat, contact.
 pub const MEMBERS: &str = "select ChatID, ContactID from ChatRelation";
 

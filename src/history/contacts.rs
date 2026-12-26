@@ -74,7 +74,32 @@ impl Grep {
     }
 }
 
+/// What `contacts` adds to a contact (spec 006): the birthday (`YYYY-MM-DD`, or empty) and the id of its
+/// avatar.
+#[derive(Clone, Debug, Default)]
+pub struct Extras {
+    pub birthday: String,
+    pub avatar: String,
+}
+
 impl Data {
+    /// The birthday and the avatar of every contact that has one (spec 006 FR-002, FR-007); a birthday that is
+    /// not `YYYY-MM-DD` is left out.
+    pub fn contact_extras(&self) -> Result<std::collections::HashMap<i64, Extras>> {
+        let mut st = self.con.prepare(&crate::viber::sql::contact_extras(&self.con)?)?;
+        let mut rows = st.query([])?;
+        let mut out = std::collections::HashMap::new();
+        while let Some(r) = rows.next()? {
+            let Some(id) = crate::base::sqlite::json(r.get_ref(0)?).as_i64() else { continue };
+            let birthday = crate::base::sqlite::text(r.get_ref(1)?);
+            let ok = birthday.len() == 10
+                && birthday.char_indices().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() });
+            let avatar = crate::base::sqlite::text(r.get_ref(2)?);
+            out.insert(id, Extras { birthday: if ok { birthday } else { String::new() }, avatar });
+        }
+        Ok(out)
+    }
+
     /// The author of `--from` (FR-006): `me`; an id; an exact name; a phone (every contact with it); a
     /// unique part of a name. The owner's own contact is `me`.
     pub fn resolve_author(&self, spec: &str) -> Result<Author> {

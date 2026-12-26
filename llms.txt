@@ -74,7 +74,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `--grep` matches the chat name, the phone of the other person, names and phones of group members.
 - `contacts [--grep T]` - contact ids, phones, names; `--grep` matches the name, the name in Viber and
   the phone. Names ignore case and "ё"/"е"; a phone matches in any form (`80291234567`,
-  `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`.
+  `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`. Rows also
+  have `client_name`, `birthday`, `in_address_book`. `--chat CHAT` (members), `--with-messages`. `-o FILE`
+  writes vCard (`.vcf`) or CSV (`.csv`) of the address book (`--all-known`: every contact; `--photos`;
+  `--force`) and prints a summary; it writes a file: only when the user asked.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - one chat in
   time order.
 - `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me] [--type T[,T]] [--deleted]

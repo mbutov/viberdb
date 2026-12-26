@@ -39,7 +39,9 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   message counts, last activity; `--grep` also finds groups by members.
 * `contacts [--grep T]` - contact ids, phones, names; `--grep` also the name in
   Viber. Names ignore case, "ё"/"е" and the isolation marks; a phone matches in
-  any form by its last 9 digits; rows get `match`.
+  any form by its last 9 digits; rows get `match`. Also `client_name`,
+  `birthday`, `in_address_book`; `--chat`, `--with-messages`; `-o FILE` (spec
+  006, `cmd/contacts_file.rs`): vCard 3.0 or CSV, private, never in the profile.
 * `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]
   [--deleted]` - one chat in time order; `--files` adds `local_path` of
   attachments; `--deleted` only messages deleted in Viber (type `deleted`, or

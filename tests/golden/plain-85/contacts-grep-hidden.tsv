@@ -1,2 +1,2 @@
-id	name	phone	match
-4			phone
+id	name	phone	client_name	birthday	in_address_book	match
+4					false	phone

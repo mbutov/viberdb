@@ -1688,3 +1688,68 @@ fn attachments_orphans_a_plain_copy_and_copies_by_chat() {
     assert_eq!(rc, 1);
     assert!(err.contains("inside the Viber profile"), "{err}");
 }
+
+#[test]
+fn contacts_into_vcard_and_csv() {
+    // spec 006: the address book as vCard and CSV, private, never inside the profile, photos with --photos
+    let v = with_files();
+    let listed = v.live(&["--format", "json", "contacts"]);
+    let alice = listed.iter().find(|c| c["name"] == "Alice").unwrap();
+    assert_eq!((alice["client_name"].as_str(), alice["in_address_book"].as_bool()), (Some(""), Some(true)), "{alice}");
+    assert_eq!(alice["birthday"].as_str(), Some(""));
+    let names = |args: &[&str]| -> Vec<String> {
+        v.live(&[&["--format", "json", "contacts"], args].concat())
+            .iter()
+            .map(|c| c["name"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(names(&["--chat", "Family"]), ["Alice", "Bob"]);
+    assert_eq!(names(&["--with-messages"]), ["Alice", "Bob"], "Alice in a direct chat, Bob wrote in the group");
+
+    let vcf = v.dir.path().join("book.vcf");
+    let summary = v.live(&["--format", "json", "contacts", "-o", vcf.to_str().unwrap(), "--photos"]);
+    let s = &summary[0];
+    assert_eq!(
+        (s["format"].as_str(), s["contacts"].as_i64(), s["no_photo"].as_i64()),
+        (Some("vcard"), Some(2), Some(1)),
+        "{s}"
+    );
+    let text = fs::read_to_string(&vcf).unwrap();
+    assert_eq!(text.matches("BEGIN:VCARD\r\n").count(), 2);
+    assert!(text.contains("TEL;TYPE=CELL:+375000000002\r\n") && text.contains("CATEGORIES:Viber\r\n"), "{text}");
+    assert!(text.contains("PHOTO;ENCODING=b;TYPE=JPEG:"), "the photo of Alice");
+    assert!(!text.contains("+375000000001"), "not the owner");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&vcf).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let uids = |t: &str| t.lines().filter(|l| l.starts_with("UID:")).map(str::to_string).collect::<Vec<_>>();
+    v.live(&["--format", "json", "contacts", "-o", vcf.to_str().unwrap()]);
+    assert_eq!(uids(&fs::read_to_string(&vcf).unwrap()), uids(&text), "the same cards between runs");
+}
+
+#[test]
+fn contacts_csv_and_the_refusals() {
+    let v = with_files();
+    let csv = v.dir.path().join("book.csv");
+    v.live(&["--format", "json", "contacts", "-o", csv.to_str().unwrap()]);
+    let table = fs::read_to_string(&csv).unwrap();
+    assert!(table.starts_with("\u{feff}id;name;client_name;phone;birthday;in_address_book\r\n"), "{table}");
+    assert_eq!(table.lines().count(), 3);
+
+    let other = v.dir.path().join("notes.vcf");
+    fs::write(&other, "my notes").unwrap();
+    for (args, why) in
+        [(vec!["contacts", "-o", "-"], "not stdout"), (vec!["contacts", "-o", other.to_str().unwrap()], "pass --force")]
+    {
+        let (rc, _, err) = v.run(&args);
+        assert_eq!(rc, 1, "{args:?}");
+        assert!(err.contains(why), "{err}");
+    }
+    let inside = v.profile.join("book.vcf");
+    let (rc, _, err) = v.run(&["contacts", "-o", inside.to_str().unwrap(), "--force"]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("inside the Viber profile"), "{err}");
+    assert_eq!(v.run(&["contacts", "-o", other.to_str().unwrap(), "--force"]).0, 0);
+}
