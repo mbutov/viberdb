@@ -295,7 +295,7 @@ mod tests {
         let props = &search["inputSchema"]["properties"];
         assert_eq!(props["text"]["type"], "string");
         assert_eq!(props["type"]["type"], "array");
-        assert_eq!(props["kind"]["enum"], json!(["group", "direct"]));
+        assert_eq!(props["kind"]["enum"], json!(["group", "direct", "community"]));
         assert_eq!(props["limit"]["type"], "integer");
         assert_eq!(props["context_before"]["type"], "integer");
         assert_eq!(props["word"]["type"], "boolean");

@@ -11,21 +11,21 @@
 
 ## Phase 2: US1-US3 - the filter
 
-- [ ] T002 `history/chats.rs`: the kind `community` (`PGType = 3`); `chats --kind community`; the MCP enum;
+- [x] T002 `history/chats.rs`: the kind `community` (`PGType = 3`); `chats --kind community`; the MCP enum;
   golden outputs of communities
-- [ ] T003 `base/config.rs`: `[backup] kinds`, `include`, `exclude`; unknown kinds refused; parser tests
-- [ ] T004 `backup/filter.rs`: `ChatFilter` (the rule of FR-002, `describe`), the match of a chat (id, exact
+- [x] T003 `base/config.rs`: `[backup] kinds`, `include`, `exclude`; unknown kinds refused; parser tests
+- [x] T004 `backup/filter.rs`: `ChatFilter` (the rule of FR-002, `describe`), the match of a chat (id, exact
   name, whole phone), notes for a spec that matches nothing or several chats; unit tests
-- [ ] T005 `backup/history`: `strip` of skipped chats before the merge, no marks for them, empty skipped chats
+- [x] T005 `backup/history`: `strip` of skipped chats before the merge, no marks for them, empty skipped chats
   removed after it, no member journal for them; unit tests on 27.x and 29.x
-- [ ] T006 `backup`: the filter per account, files and icons of skipped chats not planned, the content
+- [x] T006 `backup`: the filter per account, files and icons of skipped chats not planned, the content
   fingerprint without them, `AccountEntry::filter`; `--kinds`, `--include`, `--exclude`
-- [ ] T007 `--add` with the filter: source chats left out, files of messages not taken removed; accounts only
+- [x] T007 `--add` with the filter: source chats left out, files of messages not taken removed; accounts only
   sources have stripped
-- [ ] T008 `backup --dry-run`
-- [ ] T009 integration tests: the filter on a new copy (SC-001), a chat excluded later and included again,
+- [x] T008 `backup --dry-run`
+- [x] T009 integration tests: the filter on a new copy (SC-001), a chat excluded later and included again,
   `--add`, the service writing nothing for a skipped chat (SC-005), no filter = the same copy (SC-002)
-- [ ] T010 docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.md`
+- [x] T010 docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.md`
 
 ## Phase 3: US4 - removing what got into the copy
 

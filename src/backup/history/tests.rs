@@ -645,7 +645,8 @@ fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
             let dir = tempfile::tempdir().unwrap();
             let history = dir.path().join("h.db");
             make(&history, split, &later);
-            let built = build_forgetting(&history, Some(previous), "375000000001", NOW, forget).unwrap();
+            let built =
+                build_forgetting(&history, Some(previous), "375000000001", NOW, (forget, &HashSet::new())).unwrap();
             (dir, history, built)
         };
         let (_d, kept, built) = build_with(&one.history, &Forget::Nothing);
@@ -673,5 +674,57 @@ fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
         dropped.sort_unstable();
         assert_eq!(dropped, [102, 103], "{name}");
         assert!(!texts(&again, 10).iter().any(|(t, _)| t == "hello" || t == "secret"), "{name}");
+    });
+}
+
+/// Builds the history of `profile` with `previous` carried over and the chats of `skip` left out (spec 021).
+fn run_skipping(split: bool, previous: Option<&Path>, profile: &Hist, skip: &[i64]) -> Run {
+    let dir = tempfile::tempdir().unwrap();
+    let history = dir.path().join("history.db");
+    make(&history, split, profile);
+    let skip: HashSet<i64> = skip.iter().copied().collect();
+    let built = build_forgetting(&history, previous, "375000000001", NOW, (&Forget::Nothing, &skip)).unwrap();
+    drop_skipped(&history, &skip).unwrap();
+    Run { _dir: dir, history, built }
+}
+
+fn chat_ids(path: &Path) -> Vec<i64> {
+    let con = Connection::open(path).unwrap();
+    let mut st = con.prepare("select ChatID from ChatInfo order by ChatID").unwrap();
+    st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn a_skipped_chat_is_not_in_a_new_history() {
+    both(|split, name| {
+        let r = run_skipping(split, None, &first(), &[30]);
+        assert_eq!((r.built.messages, r.built.new_messages), (4, 4), "{name}");
+        assert_eq!(chat_ids(&r.history), [10, 20], "{name}: no record either");
+        assert!(texts(&r.history, 30).is_empty(), "{name}");
+    });
+}
+
+#[test]
+fn a_chat_skipped_later_keeps_its_messages_unmarked() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        // later the profile lost a post and the group got a new message; both chats are skipped now
+        let mut later = first();
+        later.messages.retain(|m| m.5 != 109);
+        later.messages.push((12, 9, 0, 20, 3, 112, 1, "later"));
+        later.members.push((20, 4));
+        let two = run_skipping(split, Some(&one.history), &later, &[20, 30]);
+        assert_eq!(texts(&two.history, 20), pairs(&[("family news", "")]), "{name}: nothing new, no mark");
+        assert_eq!(
+            texts(&two.history, 30),
+            pairs(&[("pinned", ""), ("post 1", ""), ("post 2", ""), ("post 3", ""), ("post 4", "")]),
+            "{name}: what the profile lost is not marked deleted"
+        );
+        assert_eq!(chat_ids(&two.history), [10, 20, 30], "{name}");
+        let con = Connection::open(&two.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from ViberdbMembers").unwrap(), 0, "{name}: no journal of members");
+        assert_eq!(count(&con, "select count(*) from ViberdbDeleted").unwrap(), 0, "{name}");
+        // the reaction of Alice on the family news stays with its message
+        assert_eq!(records(&two.history, 20, true).len(), 2, "{name}: the message and its reaction");
     });
 }

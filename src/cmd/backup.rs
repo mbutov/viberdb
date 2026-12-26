@@ -41,6 +41,35 @@ pub struct Params {
     /// write what would go to stdout and stderr into this file instead (appended; for a service)
     #[arg(long, value_name = "FILE", requires = "follow")]
     pub log: Option<String>,
+    /// the kinds of chats the copy keeps, instead of `[backup] kinds` (`none`: only those of --include)
+    #[arg(long, value_name = "KIND,...", value_delimiter = ',',
+          value_parser = ["direct", "group", "community", "none"])]
+    pub kinds: Vec<String>,
+    /// a chat (id or name) the copy keeps whatever its kind (repeatable), instead of `[backup] include`
+    #[arg(long, value_name = "CHAT")]
+    pub include: Vec<String>,
+    /// a chat (id or name) the copy does not keep (repeatable), instead of `[backup] exclude`
+    #[arg(long, value_name = "CHAT")]
+    pub exclude: Vec<String>,
+    /// report what the chat filter takes and skips, and which chats of the copy it skips; change nothing
+    #[arg(long, conflicts_with_all = ["check", "follow", "add"])]
+    pub dry_run: bool,
+}
+
+impl Params {
+    /// The chat filter of the run (spec 021 FR-003): the options when one of them is given, else the config.
+    pub(super) fn filter(&self, cfg: &crate::base::config::Config) -> backup::filter::ChatFilter {
+        if self.kinds.is_empty() && self.include.is_empty() && self.exclude.is_empty() {
+            return backup::filter::ChatFilter {
+                kinds: cfg.backup_kinds.clone(),
+                include: cfg.backup_include.clone(),
+                exclude: cfg.backup_exclude.clone(),
+            };
+        }
+        let kinds =
+            (!self.kinds.is_empty()).then(|| self.kinds.iter().filter(|k| *k != "none").cloned().collect::<Vec<_>>());
+        backup::filter::ChatFilter { kinds, include: self.include.clone(), exclude: self.exclude.clone() }
+    }
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
@@ -48,6 +77,18 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         return super::backup_follow::run(ctx, p, sink);
     }
     let dir = abspath(paths::expand_user(p.dir.as_deref().unwrap_or_default()));
+    if p.dry_run {
+        let (cfg, _) = crate::base::config::load();
+        let outcome =
+            backup::dry_run(&ctx.profile()?, &dir, (ctx.source.account.as_deref(), ctx.key()?), &p.filter(&cfg))?;
+        for line in &outcome.notes {
+            sink.note(line);
+        }
+        for r in &outcome.rows {
+            sink.record(&Row { json: r.clone(), text: backup::dry_run_text(r) })?;
+        }
+        return Ok(Status::Ok);
+    }
     let outcome = if p.check { backup::check(&dir, p.repair)? } else { update(ctx, p, &dir)? };
     print(&outcome, sink, |_| true)?;
     Ok(if outcome.failed { Status::Failed } else { Status::Ok })
@@ -70,6 +111,7 @@ pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcom
     let add = sources(ctx, &p.add, dir)?;
     // the warning of a config viberdb cannot read is printed by the entry of the program
     let (cfg, _) = crate::base::config::load();
+    let filter = p.filter(&cfg);
     let opts = backup::Options {
         dir,
         no_files: p.no_files,
@@ -81,6 +123,7 @@ pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcom
         add: &add,
         keep_own: cfg.keep_own_deletions,
         forget_in: &cfg.forget_own_deletions_in,
+        filter: &filter,
     };
     backup::run(&prof, &opts)
 }

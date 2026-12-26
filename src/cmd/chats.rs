@@ -13,6 +13,7 @@ use crate::out::{Row, Sink};
 pub enum Kind {
     Group,
     Direct,
+    Community,
 }
 
 impl Kind {
@@ -21,6 +22,7 @@ impl Kind {
         match self {
             Kind::Group => "group",
             Kind::Direct => "direct",
+            Kind::Community => "community",
         }
     }
 }

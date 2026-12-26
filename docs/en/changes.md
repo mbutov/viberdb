@@ -3,6 +3,15 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.11.0 (not released yet)
+
+* The kind `community` (communities and channels) in `chats`, `--kind` of `chats` and `search`, and the
+  records; they were `group` before.
+* A chat filter of the backup copy (spec 021): `[backup] kinds`, `include`, `exclude` in `config.toml`, or
+  `backup --kinds`, `--include`, `--exclude` for one run; `backup DIR --dry-run` shows what it takes and
+  skips. A skipped chat gives the copy no messages, files or icons, from the profile or from `--add`; a
+  change in it alone writes nothing; what the copy has of a chat skipped later stays, not marked deleted.
+
 ## 0.10.1 (2026-12-25)
 
 * The site: a page of questions (opening an encrypted viber.db, export, backup, moving the history, search,

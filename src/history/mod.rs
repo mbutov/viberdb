@@ -106,15 +106,26 @@ impl Data {
 
     /// A fingerprint of what the history shows (SHA-256 over the rows of `sql::content`): the same while
     /// Viber changes only read marks, statuses and other columns no record shows (backup, #191).
-    pub fn content_fingerprint(&self) -> Result<String> {
+    ///
+    /// Without the chats of `skip` (spec 021: the chats the filter of a copy skips, so that their changes do not
+    /// make the copy write); with none skipped, the fingerprint of every chat.
+    pub fn content_fingerprint_without(&self, skip: &std::collections::HashSet<i64>) -> Result<String> {
         use sha2::{Digest, Sha256};
         let reactions = self.layout.generation == crate::viber::schema::Generation::V27 || self.layout.reactions_table;
         let mut h = Sha256::new();
+        let without = if skip.is_empty() {
+            String::new()
+        } else {
+            let mut ids: Vec<i64> = skip.iter().copied().collect();
+            ids.sort_unstable();
+            format!("not in ({})", ids.iter().map(i64::to_string).collect::<Vec<_>>().join(", "))
+        };
         // and what the merge of a backup tells chats and contacts apart by (tokens, kinds, MIDs)
-        let mut queries = sql::content(self.layout, reactions.then_some(self.self_id));
-        for q in [crate::viber::merge::chats(&self.con, "main")?, crate::viber::merge::contacts(&self.con, "main")?] {
-            queries.push(format!("select * from ({q}) order by 1"));
-        }
+        let mut queries = sql::content(self.layout, reactions.then_some(self.self_id), &without);
+        let chats = crate::viber::merge::chats(&self.con, "main")?;
+        let where_ = if without.is_empty() { String::new() } else { format!(" where ChatID {without}") };
+        queries.push(format!("select * from ({chats}){where_} order by 1"));
+        queries.push(format!("select * from ({}) order by 1", crate::viber::merge::contacts(&self.con, "main")?));
         for query in queries {
             let mut st = self.con.prepare(&query)?;
             let columns = st.column_count();

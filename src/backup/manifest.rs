@@ -72,6 +72,12 @@ pub struct AccountEntry {
     /// the sources added with `backup --add` (spec 004): `<path>|<size>|<mtime>` of the history taken
     /// from each, so that the same source again changes nothing (FR-015)
     pub sources: Vec<String>,
+    /// the chat filter the history was built under (spec 021, `ChatFilter::describe`); empty for none, and then
+    /// not written
+    pub filter: String,
+    /// the keys (`<key>|<kind>`) of files `forget --files-only` removed: never copied again (spec 021 FR-011);
+    /// not written when empty
+    pub dropped_files: Vec<String>,
 }
 
 /// A history kept as it was: the one before a change of the schema (`from` -> `to`), or the profile in a
@@ -219,6 +225,12 @@ impl AccountEntry {
         m.insert("unsupported".into(), self.unsupported.iter().map(|k| k.to_json(false)).collect());
         m.insert("files".into(), self.files.iter().map(FileEntry::to_json).collect());
         m.insert("sources".into(), self.sources.iter().map(|s| Value::from(s.clone())).collect());
+        if !self.filter.is_empty() {
+            m.insert("filter".into(), self.filter.clone().into());
+        }
+        if !self.dropped_files.is_empty() {
+            m.insert("dropped_files".into(), self.dropped_files.iter().map(|s| Value::from(s.clone())).collect());
+        }
         Value::Object(m)
     }
 
@@ -247,6 +259,8 @@ impl AccountEntry {
             unsupported: list("unsupported").iter().map(|k| Kept::from_json(k, false)).collect(),
             files: list("files").iter().map(FileEntry::from_json).collect(),
             sources: list("sources").iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
+            filter: text(v, "filter"),
+            dropped_files: list("dropped_files").iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
         }
     }
 }

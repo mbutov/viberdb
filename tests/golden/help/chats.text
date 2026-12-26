@@ -4,7 +4,7 @@ Usage: viberdb chats [OPTIONS]
 
 Options:
       --grep <TEXT>    the name, the phone (in any form) or a member of the chat contains TEXT
-      --kind <KIND>    [possible values: group, direct]
+      --kind <KIND>    [possible values: group, direct, community]
       --all            also chats without messages
       --limit <LIMIT>  
   -h, --help           Print help

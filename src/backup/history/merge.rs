@@ -141,10 +141,19 @@ struct Judge {
     now_ms: i64,
     mode: Mode,
     forget: Forget,
+    /// chats of the history the filter of the copy skips (spec 021): their messages in the previous history
+    /// are carried over as they were, never marked deleted for their absence from the profile
+    skip: HashSet<i64>,
 }
 
 impl Judge {
-    fn new(con: &Connection, mine: &[Msg], new: &Side, (now_ms, mode, forget): (i64, Mode, Forget)) -> Result<Judge> {
+    fn new(
+        con: &Connection,
+        mine: &[Msg],
+        new: &Side,
+        (now_ms, mode, forget): (i64, Mode, Forget),
+        skip: HashSet<i64>,
+    ) -> Result<Judge> {
         let marks: HashMap<i64, Mark> = if has_table(con, "old", "ViberdbDeleted")? {
             let mut st = con.prepare("select EventID, Noticed, DeletedFor from old.ViberdbDeleted")?;
             st.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect::<rusqlite::Result<_>>()?
@@ -177,6 +186,7 @@ impl Judge {
             now_ms,
             mode,
             forget,
+            skip,
         })
     }
 
@@ -190,6 +200,14 @@ impl Judge {
     /// carried over takes its id from `event_ids`.
     fn fate(&self, m: &Msg, chat: i64, event_ids: &mut Ids) -> Fated {
         let mark = self.marks.get(&m.id).cloned();
+        if self.mode == Mode::Previous && self.skip.contains(&chat) {
+            // the profile side has none of its messages: the filter, not Viber, left them out
+            let fate = match self.in_profile.get(&m.key(chat)) {
+                Some(_) => Fate::Kept,
+                None => Fate::CarriedOver(event_ids.take(m.id)),
+            };
+            return Fated { old_id: m.id, fate, mark, token: m.token };
+        }
         let fate = match self.in_profile.get(&m.key(chat)) {
             Some(&(id, code, _)) if code == Some(DELETED_FOR_EVERYONE) && m.code != Some(DELETED_FOR_EVERYONE) => {
                 let mark = mark.filter(|(_, f)| f == "everyone").unwrap_or((self.now_ms, "everyone".into()));
@@ -342,9 +360,23 @@ pub(super) struct Merged {
     pub(super) dropped: Vec<i64>,
 }
 
+/// The chats the filter of the copy skips (spec 021): `chats` of the history being built (the profile's
+/// numbering), and for an added source `rejected`, its own chats (its numbering) the filter does not take by
+/// kind or name; these count only for a chat the history does not have.
+#[derive(Default)]
+pub(super) struct Skip<'a> {
+    pub(super) chats: Option<&'a HashSet<i64>>,
+    pub(super) rejected: HashSet<i64>,
+}
+
 /// Merges the history attached as `old` (the previous history, or an added source: `mode`) into `main`:
 /// research R4 - R6 of 002, R1 of 004.
-pub(super) fn merge(con: &Connection, phone: &str, (now_ms, mode, forget): (i64, Mode, &Forget)) -> Result<Merged> {
+pub(super) fn merge(
+    con: &Connection,
+    phone: &str,
+    (now_ms, mode, forget): (i64, Mode, &Forget),
+    skip: &Skip<'_>,
+) -> Result<Merged> {
     let lay = Generation::of(con, "main")?;
     if Generation::of(con, "old")? != lay {
         return crate::base::error::fail(
@@ -353,13 +385,25 @@ pub(super) fn merge(con: &Connection, phone: &str, (now_ms, mode, forget): (i64,
     }
     let new = load_side(con, "main", phone)?;
     let old = load_side(con, "old", phone)?;
-    let map = map_sides(&old, &new);
+    let mut map = map_sides(&old, &new);
     let mine = load_messages(con, lay, "main")?;
-    let theirs = load_messages(con, lay, "old")?;
+    let mut theirs = load_messages(con, lay, "old")?;
+    let skipped = skip.chats.cloned().unwrap_or_default();
+    if mode == Mode::Source {
+        // what the filter does not take does not come in from a source (spec 021 FR-005)
+        let left_out: HashSet<i64> = map
+            .chats
+            .iter()
+            .filter(|&(o, n)| skipped.contains(n) || (map.kept_chats.contains_key(o) && skip.rejected.contains(o)))
+            .map(|(&o, _)| o)
+            .collect();
+        theirs.retain(|m| !left_out.contains(&m.chat));
+        map.kept_chats.retain(|o, _| !left_out.contains(o));
+    }
     let before: HashSet<Key> = theirs.iter().map(|m| m.key(map.chat(m.chat))).collect();
     let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
 
-    let judge = Judge::new(con, &mine, &new, (now_ms, mode, forget.clone()))?;
+    let judge = Judge::new(con, &mine, &new, (now_ms, mode, forget.clone()), skipped.clone())?;
     let mut event_ids = Ids::new(ids(con, sql::EVENT_IDS)?);
     let fates: Vec<Fated> = theirs.iter().map(|m| judge.fate(m, map.chat(m.chat), &mut event_ids)).collect();
     let apart = theirs.iter().filter_map(|m| judge.time_apart(m, map.chat(m.chat))).collect();
@@ -368,7 +412,7 @@ pub(super) fn merge(con: &Connection, phone: &str, (now_ms, mode, forget): (i64,
     carry_viberdb_tables(con, &fates, &picked)?;
     let carried = count_of(fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_))).count());
     match mode {
-        Mode::Previous => record_member_changes(con, &old, &new, &map, now_ms)?,
+        Mode::Previous => record_member_changes(con, &old, &new, &map, (now_ms, &skipped))?,
         Mode::Source => mark_from_source(con, &fates)?,
     }
     drop_maps(con)?;

@@ -33,6 +33,8 @@ pub struct Layout {
     pub reactions_table: bool,
     /// ChatInfo.Flags (the bit of a group)
     pub chat_flags: bool,
+    /// ChatInfo.PGType (a community or a channel)
+    pub chat_kind: bool,
     /// the flag of a message: Messages.Flag (27.x), Events.MessageFlag (29.x)
     pub message_flag: bool,
     /// the client flag of a message: Messages.ClientFlag (27.x), Events.ClientFlag (29.x)
@@ -61,6 +63,7 @@ impl Layout {
             generation,
             reactions_table: generation == Generation::V29 && has_column(con, "main", "Reactions", "ReactionID")?,
             chat_flags: has_column(con, "main", "ChatInfo", "Flags")?,
+            chat_kind: has_column(con, "main", "ChatInfo", "PGType")?,
             message_flag: has_column(con, "main", table, flag)?,
             client_flag: has_column(con, "main", table, "ClientFlag")?,
             calls_table: generation == Generation::V27 && has_column(con, "main", "Calls", "EventID")?,
