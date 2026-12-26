@@ -178,6 +178,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `contacts` | contact ids, phones, names (`--grep`) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
+| `stats` | how many messages by chat, author, type, period, hour or day of week; without `--by` a summary ([statistics](#statistics)) |
 | `calls` | the call log: the other party, direction, outcome, duration, newest first; totals ([calls](#calls)) |
 | `links [CHAT]` | the links of a chat or of every chat: address, site, title of the preview; never opened ([links](#links)) |
 | `attachments [CHAT]` | where the files of a chat (or of every chat) are on disk, with filters; `--copy-to DIR` copies them, `--summary` totals ([attachments](#attachments)) |
@@ -280,6 +281,29 @@ codes, `unknown` without a code. A record of type `call` also has `call_media` (
 audio from video), `call_outcome` (`connected`, `not_connected`, `answered_elsewhere`), `call_type` and
 `call_status` (the codes of Viber, see [codes](codes.md#calls)) and `duration` (seconds, null when not
 recorded).
+
+### Statistics
+
+`stats` counts the messages of the history (as `messages` shows them: an edit is not counted apart,
+reactions are not counted) and prints no text. Without `--by` one summary record: `messages`,
+`incoming`, `outgoing`, `first`, `last`, `files`, `bytes`, `unsized`, `chats` with `direct_chats`,
+`group_chats`, `community_chats`, and `authors`.
+
+```bash
+viberdb stats                                  # the whole history in one record
+viberdb stats --by chat --limit 10             # the ten chats with the most messages
+viberdb stats --by month --since 2026-01-01    # every month of the year, empty ones too
+viberdb stats --by from,type --chat Family     # who sends what in Family
+```
+
+`--by` takes one or two of `chat`, `from`, `type`, `year`, `month`, `week` (ISO, `2026-W33`), `day`,
+`hour`, `weekday` (1 = Monday). A row has the values of its dimensions (`chat_id`, `chat`, `kind`;
+`contact_id`, `contact`, `phone`; `type`; `period`; `hour`; `weekday`, `weekday_name`) and the counts of
+the summary. Rows of chats, authors and types: the most messages first (`--sort
+messages|bytes|first|last|name`); periods, hours and days in time order, with zeros (every hour and day,
+every period from the first to the last, or within `--since` and `--until`). Filters as in `search`:
+`--chat`, `--kind`, `--from`, `--type`, `--deleted`, `--since`, `--until`; `--limit N` says on stderr how
+many rows are left out. Sizes in the text are KB, MB, GB, in TSV and JSON bytes.
 
 ### Calls
 

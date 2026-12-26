@@ -57,6 +57,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   (`--context-before`, `--context-after`) adds the messages around each match
   in blocks; `--oldest`; `--summary [--by chat]` gives a row per chat
   (`messages`, `first`, `last`) instead of messages.
+* `stats [--by DIM[,DIM]] [--chat] [--kind] [--from] [--type] [--deleted]
+  [--since] [--until] [--sort] [--limit]` - counts of the messages of `messages`
+  (spec 007, `cmd/stats.rs`): one pass, rows keyed by the dimensions, zeros for
+  hours, days and periods; no text.
 * `calls [--with CONTACT] [--chat] [--since] [--until] [--direction]
   [--outcome] [--missed] [--deleted] [--summary --by with|chat|month|year]` -
   the call log (spec 009, `cmd/calls.rs`): every call read once with its
