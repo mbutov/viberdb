@@ -12,7 +12,7 @@ use super::time::ts_local;
 use crate::base::error::{Result, fail};
 use crate::base::json::clean;
 use crate::base::sqlite;
-use crate::viber::codes::GROUP_FLAG;
+use crate::viber::codes::{COMMUNITY, GROUP_FLAG};
 use crate::viber::sql;
 
 #[derive(Clone, Debug)]
@@ -113,7 +113,14 @@ impl Data {
                 .map(|m| m.iter().copied().filter(|&c| c != self.self_id).collect())
                 .unwrap_or_default();
             let mut name = clean(&sqlite::text(r.get_ref(1)?));
-            let kind = if group_flag || !name.is_empty() || others.len() > 1 { "group" } else { "direct" };
+            let community = sqlite::json(r.get_ref(3)?).as_i64() == Some(COMMUNITY);
+            let kind = if community {
+                "community"
+            } else if group_flag || !name.is_empty() || others.len() > 1 {
+                "group"
+            } else {
+                "direct"
+            };
             if name.is_empty() {
                 let names: Vec<String> =
                     others.iter().map(|&c| self.contact_name(&Value::from(c))).filter(|n| !n.is_empty()).collect();
@@ -177,6 +184,35 @@ impl Data {
         let listing: Vec<String> =
             many.iter().take(20).map(|c| format!("  {}\t{}\t{} messages", c.id, c.name, c.messages)).collect();
         fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+    }
+
+    /// The chats a filter of the backup names by `spec` (spec 021): the chat of that id when `ids` (ids belong
+    /// to the profile of this machine), every chat of that exact name (case and "ё" folded), or the direct
+    /// chats with that whole phone; a part of a name names nothing.
+    pub fn chats_named(&self, spec: &str, ids: bool) -> Result<Vec<i64>> {
+        let chats = self.chats()?;
+        let spec = spec.trim();
+        if ids
+            && !spec.is_empty()
+            && spec.chars().all(|c| c.is_ascii_digit())
+            && spec.len() < 9
+            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id))
+        {
+            return Ok(vec![c.id]);
+        }
+        let low = fold(spec);
+        let exact: Vec<i64> = chats.iter().filter(|c| fold(&c.name) == low).map(|c| c.id).collect();
+        if !exact.is_empty() {
+            return Ok(exact);
+        }
+        Ok(match PhoneQuery::parse(spec).filter(PhoneQuery::is_whole) {
+            Some(phone) => chats
+                .iter()
+                .filter(|c| c.kind == "direct" && c.phones.iter().any(|p| phone.matches(p)))
+                .map(|c| c.id)
+                .collect(),
+            None => Vec::new(),
+        })
     }
 
     /// What a chat matched `--grep` by (FR-004, FR-022): `name` (the chat, or the names of the other

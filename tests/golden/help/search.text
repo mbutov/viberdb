@@ -7,7 +7,7 @@ Arguments:
 
 Options:
       --chat <CHAT>         only this chat (id, name, part of the name or phone of a direct chat)
-      --kind <KIND>         only chats of this kind [possible values: group, direct]
+      --kind <KIND>         only chats of this kind [possible values: group, direct, community]
       --from <CONTACT|me>   only messages of this author: a contact (id, name, part of the name, phone) or me
       --type <TYPE>         only messages of these types (text, photo, file, link, ...), comma separated or repeated
       --deleted             only messages deleted in Viber (type deleted, or marked in a backup copy)

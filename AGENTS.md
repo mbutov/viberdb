@@ -35,7 +35,7 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   cache and its sync (`sync`: fresh, current, stale; `sync_report`), schema
   and Viber version, counts, time of the last event.
   Start here when something fails.
-* `chats [--grep T] [--kind group|direct] [--limit N]` - ids, names,
+* `chats [--grep T] [--kind group|direct|community] [--limit N]` - ids, names,
   message counts, last activity; `--grep` also finds groups by members.
 * `contacts [--grep T]` - contact ids, phones, names; `--grep` also the name in
   Viber. Names ignore case, "ё"/"е" and the isolation marks; a phone matches in
@@ -44,7 +44,7 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   [--deleted]` - one chat in time order; `--files` adds `local_path` of
   attachments; `--deleted` only messages deleted in Viber (type `deleted`, or
   marked in a backup copy).
-* `search [TEXT] [--chat CHAT] [--kind group|direct] [--from CONTACT|me]
+* `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me]
   [--type T[,T]] [--deleted] [--since T] [--until T] [--limit N] [--meta]` -
   case-insensitive substring search ("ё" = "е"), newest first, in the message
   text, file names, link previews (text, title, URL), shared contacts (name,
@@ -98,6 +98,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   deletion journal of the cache (spec 020, `backup/forget.rs`); only on the
   user's request. `[backup] keep_own_deletions` / `forget_own_deletions_in`
   let the owner's deletions leave the copy at each run (`history::Forget`).
+  `[backup] kinds` / `include` / `exclude` (or `--kinds`, `--include`,
+  `--exclude`) are the chat filter of the copy (spec 021, `backup/filter.rs`):
+  the messages of skipped chats are taken out of the page copy before the
+  merge (`history::strip`), so they are never marked deleted; `--dry-run`.
 * `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - `llms.txt` (or the
   pages of the database, `docs/en/{schema,codes,queries,versions}.md`; or
   `llms-full.txt`, or one section of it) from the binary; `--lang ru` - the same in

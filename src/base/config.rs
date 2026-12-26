@@ -27,7 +27,16 @@ pub struct Config {
     pub keep_own_deletions: bool,
     /// `[backup] forget_own_deletions_in`: chats (ids or names) where the owner's deletions leave the copy
     pub forget_own_deletions_in: Vec<String>,
+    /// `[backup] kinds`: the kinds of chats the copy keeps; None (absent) keeps every kind (spec 021 FR-002)
+    pub backup_kinds: Option<Vec<String>>,
+    /// `[backup] include`: chats (ids or names) the copy keeps whatever their kind
+    pub backup_include: Vec<String>,
+    /// `[backup] exclude`: chats (ids or names) the copy does not keep, unless `include` names them
+    pub backup_exclude: Vec<String>,
 }
+
+/// The kinds of chats `[backup] kinds` and `backup --kinds` take (spec 021 FR-001).
+pub const CHAT_KINDS: [&str; 3] = ["direct", "group", "community"];
 
 impl Config {
     pub fn defaults(path: PathBuf) -> Config {
@@ -38,6 +47,9 @@ impl Config {
             backup_every: None,
             keep_own_deletions: true,
             forget_own_deletions_in: Vec::new(),
+            backup_kinds: None,
+            backup_include: Vec::new(),
+            backup_exclude: Vec::new(),
         }
     }
 }
@@ -192,14 +204,36 @@ fn parse(text: &str) -> Result<Config, String> {
                 Value::Str(v) if v == "none" => c.keep_own_deletions = false,
                 _ => return Err(at("keep_own_deletions must be \"all\" or \"none\"")),
             },
-            ("backup", "forget_own_deletions_in") => match value {
-                Value::List(chats) => c.forget_own_deletions_in = chats,
-                _ => return Err(at("forget_own_deletions_in must be a list of chats: [\"Name\", 123]")),
-            },
+            ("backup", "forget_own_deletions_in" | "kinds" | "include" | "exclude") => {
+                backup_list(&mut c, key, value).map_err(|e| at(&e))?;
+            }
             _ => {}
         }
     }
     Ok(c)
+}
+
+/// A list of `[backup]`: the chats of `forget_own_deletions_in` (spec 020), and the chat filter (spec 021).
+fn backup_list(c: &mut Config, key: &str, value: Value) -> Result<(), String> {
+    let Value::List(items) = value else {
+        return Err(if key == "kinds" {
+            "kinds must be a list of kinds: [\"direct\", \"group\"]".to_string()
+        } else {
+            format!("{key} must be a list of chats: [\"Name\", 123]")
+        });
+    };
+    match key {
+        "kinds" => {
+            if let Some(k) = items.iter().find(|k| !CHAT_KINDS.contains(&k.as_str())) {
+                return Err(format!("kinds: unknown kind \"{k}\"; the kinds are {}", CHAT_KINDS.join(", ")));
+            }
+            c.backup_kinds = Some(items);
+        }
+        "include" => c.backup_include = items,
+        "exclude" => c.backup_exclude = items,
+        _ => c.forget_own_deletions_in = items,
+    }
+    Ok(())
 }
 
 /// The value after `=`, with a trailing comment dropped.
@@ -312,6 +346,20 @@ mod tests {
         assert!(parse("[backup]\nkeep_own_deletions = \"some\"").unwrap_err().contains("\"all\" or \"none\""));
         assert!(parse("[backup]\nforget_own_deletions_in = [[1]]").unwrap_err().contains("a list of chats"));
         assert!(parse("[other]\nlist = [[1], {a = 1}]").is_ok(), "an array viberdb does not read elsewhere");
+    }
+
+    #[test]
+    fn the_chat_filter_of_the_backup() {
+        let c = parse("").unwrap();
+        assert_eq!((c.backup_kinds, c.backup_include.len(), c.backup_exclude.len()), (None, 0, 0), "every chat");
+        let c = parse("[backup]\nkinds = [\"direct\", \"group\"]\ninclude = [\"News\"]\nexclude = [\"Shop\", 12]\n")
+            .unwrap();
+        assert_eq!(c.backup_kinds, Some(vec!["direct".to_string(), "group".to_string()]));
+        assert_eq!((c.backup_include, c.backup_exclude), (vec!["News".to_string()], vec!["Shop".into(), "12".into()]));
+        assert_eq!(parse("[backup]\nkinds = []").unwrap().backup_kinds, Some(Vec::new()), "only `include`");
+        assert!(parse("[backup]\nkinds = [\"business\"]").unwrap_err().contains("unknown kind \"business\""));
+        assert!(parse("[backup]\nkinds = \"direct\"").unwrap_err().contains("a list of kinds"));
+        assert!(parse("[backup]\nexclude = 5").unwrap_err().contains("a list of chats"));
     }
 
     #[test]

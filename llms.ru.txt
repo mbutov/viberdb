@@ -70,7 +70,7 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
 
 - `info` - профиль, аккаунты, схема ключа, кэш и его сверка (`sync`: fresh, current, stale), версии
   схемы и Viber, счётчики, время последнего события.
-- `chats [--grep T] [--kind group|direct] [--all] [--limit N]` - номера чатов, названия, счётчики,
+- `chats [--grep T] [--kind group|direct|community] [--all] [--limit N]` - номера чатов, названия, счётчики,
   сначала новые; `--grep` ищет в названии чата, телефоне собеседника, именах и телефонах участников
   групп.
 - `contacts [--grep T]` - номера, телефоны и имена контактов; `--grep` ищет в имени, имени в Viber и
@@ -79,7 +79,7 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   у строк есть `match`.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - один чат по
   времени.
-- `search [TEXT] [--chat CHAT] [--kind group|direct] [--from CONTACT|me] [--type T[,T]] [--deleted]
+- `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me] [--type T[,T]] [--deleted]
   [--since T] [--until T] [--limit N] [--meta]` - поиск без учёта регистра ("ё" = "е"), сначала новые.
   Ищет в тексте сообщений, именах файлов, предпросмотре ссылок, присланных контактах, закрепах и
   приглашениях; без TEXT нужен хотя бы один фильтр. Задавайте автора и тип сразу ("фото от Ивана":
@@ -127,7 +127,11 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   `install --service backup DIR [--every S] [--dry-run]` регистрирует его службой пользователя при
   входе (`uninstall --service` удаляет; `info` показывает `service`); только по просьбе пользователя.
   `backup DIR --add SOURCE` сливает в копию другую резервную копию, копию профиля или обычный файл (с
-  `--account`).
+  `--account`). Какие чаты хранит копия: `[backup] kinds = ["direct", "group", "community"]` (без ключа -
+  все), `include`, `exclude` (номера чатов, точные названия или телефоны) в `config.toml`, или `--kinds`,
+  `--include`, `--exclude` на один запуск; `backup DIR --dry-run` считает, что фильтр берёт и пропускает.
+  Чат, пропущенный позже, остаётся в копии как был, пока его не уберёт `forget`. Менять фильтр - только по
+  просьбе пользователя.
 - `forget DIR [--chat CHAT]... [--since TIME] [--until TIME] [--message TOKEN]... [--deleted-by-me]
   [--export DIR]... [--dry-run]` - убрать выбранные сообщения (все фильтры сразу, хотя бы один) из резервной копии в DIR
   (текущая и старые истории, их файлы) и из журнала удалений кэша, не оставив ни байта, и из экспортов, заданных `--export` (тогда DIR можно не указывать); запись на каждое

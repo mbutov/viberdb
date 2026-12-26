@@ -174,7 +174,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | Command | What it does |
 | --- | --- |
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
-| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct`, `--all`, `--limit`) |
+| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--all`, `--limit`) |
 | `contacts` | contact ids, phones, names (`--grep`) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
@@ -234,7 +234,7 @@ words with `--forms` or `--fuzzy` must follow each other in the text.
 
 Filters, joined by "and"; without a text at least one is needed:
 
-* `--chat CHAT`, `--kind group|direct`, `--since`, `--until`;
+* `--chat CHAT`, `--kind group|direct|community`, `--since`, `--until`;
 * `--from CONTACT|me` - the author: a contact as a chat is given (id, exact name, unique part of a
   name, phone in any form) or `me`; an ambiguous name fails with the candidates;
 * `--type TYPE[,TYPE...]` - the values of the field `type` (`text`, `photo`, `file`, `link`, `voice`,
@@ -414,6 +414,28 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   when an earlier run kept it; the history is then written compactly, so no free page holds its text.
   `export` follows the same settings (in `forget_own_deletions_in` a chat by its id or its exact name):
   such a message leaves `messages.jsonl`, the pages and the copied files of the export.
+* Which chats the copy keeps: every chat, unless `config.toml` or the options of a run say otherwise. A
+  chat is kept when `include` names it, or when its kind is in `kinds` and `exclude` does not name it.
+  The kinds are `direct`, `group` and `community` (communities and channels; `chats --kind community`
+  lists them). A chat is named by its id, its exact name (case aside) or the whole phone of a direct
+  chat, not by a part of its name; a name that names no chat, or several, is a line on stderr.
+
+  ```toml
+  [backup]
+  # only direct chats and groups (absent: every kind; [] keeps only what include names)
+  kinds = ["direct", "group"]
+  # these whatever their kind
+  include = ["Our street"]
+  # never these
+  exclude = ["Shop", 123]
+  ```
+
+  `--kinds K,...` (`none`: no kind), `--include CHAT` and `--exclude CHAT` replace the three for one run.
+  `backup DIR --dry-run` counts the chats and messages the filter takes and skips, and the chats of the
+  copy it skips now, and changes nothing. A skipped chat gives the copy no messages, files or icons, from
+  the profile or from a source of `--add`, and a change in it alone writes nothing. What the copy already
+  has of a chat skipped later stays as it was, not marked deleted, until `forget` removes it. The history
+  is written compactly, so no free page holds a text of a skipped chat.
 * `viberdb forget DIR` removes chosen messages from the copy for good: its current and older histories
   (rewritten so that no byte of them is left), the files copied for them, and the deletion journal of
   the cache. All the filters given must hold, at least one: `--chat CHAT` (repeatable), `--since`,

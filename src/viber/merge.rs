@@ -208,3 +208,64 @@ pub const KEEP_VERSIONS: &str = "insert into main.Versions select * from old.Ver
 /// The indexes of the previous history on the tables a translation from 69 makes anew.
 pub const OLD_INDEXES: &str = "select sql from old.sqlite_master where type = 'index' and sql is not null \
      and tbl_name in ('Events', 'Reactions')";
+
+/// The tokens of the messages of a history.
+pub const EVENT_TOKENS: &str = "select Token from main.Events where Token is not null";
+
+/// The tables of `main` with the column `col`.
+fn tables_with(con: &Connection, col: &str) -> Result<Vec<String>> {
+    let mut st = con.prepare(
+        "select m.name from main.sqlite_master m where m.type = 'table'
+           and exists (select 1 from pragma_table_info(m.name) p where p.name = ?1) order by m.name",
+    )?;
+    let names = st.query_map([col], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?;
+    Ok(names)
+}
+
+/// The messages of the chats of `temp.vdb_skip` out of `main` (spec 021): their events and every row that
+/// refers to them (a table with `EventID`, the likes of 27.x), and the rows of other tables that name those
+/// chats (reactions, reminders); the records of the chats (`ChatInfo`) and their members stay, and so do the
+/// tables of viberdb.
+pub fn strip_chats(con: &Connection) -> Result<()> {
+    con.execute_batch(
+        "drop table if exists temp.vdb_gone; create temp table vdb_gone(id INTEGER PRIMARY KEY);
+         insert into temp.vdb_gone select EventID from main.Events where ChatID in (select id from temp.vdb_skip);",
+    )?;
+    for t in tables_with(con, "EventID")? {
+        if t != "Events" && !t.starts_with("Viberdb") {
+            con.execute_batch(&format!("delete from main.\"{t}\" where EventID in (select id from temp.vdb_gone)"))?;
+        }
+    }
+    if !columns(con, "main", "LikeRelation")?.is_empty() {
+        con.execute_batch("delete from main.LikeRelation where LikeEventID in (select id from temp.vdb_gone)")?;
+    }
+    for t in tables_with(con, "ChatID")? {
+        if !["Events", "ChatInfo", "ChatRelation"].contains(&t.as_str()) && !t.starts_with("Viberdb") {
+            con.execute_batch(&format!("delete from main.\"{t}\" where ChatID in (select id from temp.vdb_skip)"))?;
+        }
+    }
+    con.execute_batch(
+        "delete from main.Events where EventID in (select id from temp.vdb_gone); drop table temp.vdb_gone;",
+    )?;
+    Ok(())
+}
+
+/// The chats of `temp.vdb_skip` that keep no message out of `main` (spec 021): their records, members, the
+/// journal of members, the metadata Viber keeps by their token, every row that names them.
+pub fn drop_empty_chats(con: &Connection) -> Result<()> {
+    con.execute_batch(
+        "delete from temp.vdb_skip where id in (select ChatID from main.Events where ChatID is not null);",
+    )?;
+    if has_column(con, "main", "ChatsMetaData", "ChatToken")? && has_column(con, "main", "ChatInfo", "Token")? {
+        con.execute_batch(
+            "delete from main.ChatsMetaData where ChatToken in
+               (select Token from main.ChatInfo where ChatID in (select id from temp.vdb_skip) and coalesce(Token, 0) <> 0)",
+        )?;
+    }
+    for t in tables_with(con, "ChatID")? {
+        if t != "Events" {
+            con.execute_batch(&format!("delete from main.\"{t}\" where ChatID in (select id from temp.vdb_skip)"))?;
+        }
+    }
+    Ok(())
+}

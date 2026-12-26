@@ -184,12 +184,13 @@ pub(super) fn record_member_changes(
     old: &Side,
     new: &Side,
     map: &Mapping,
-    now_ms: i64,
+    (now_ms, skipped): (i64, &HashSet<i64>),
 ) -> Result<()> {
     let mut st =
         con.prepare("insert into main.ViberdbMembers (ChatID, ContactID, Change, Noticed) values (?1, ?2, ?3, ?4)")?;
     for (old_chat, to) in &map.chats {
-        if map.kept_chats.contains_key(old_chat) || !new.chats.contains_key(to) {
+        // a chat the filter of the copy skips keeps the journal it had (spec 021 FR-004)
+        if map.kept_chats.contains_key(old_chat) || !new.chats.contains_key(to) || skipped.contains(to) {
             continue;
         }
         let was: BTreeSet<i64> = old

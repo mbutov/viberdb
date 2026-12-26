@@ -16,7 +16,7 @@ use std::path::Path;
 use rusqlite::Connection;
 
 pub use self::merge::Forget;
-use self::merge::{Mode, load_messages, merge};
+use self::merge::{Mode, Skip, load_messages, merge};
 use crate::base::error::Result;
 use crate::base::sqlite;
 use crate::viber::merge as sql;
@@ -158,18 +158,34 @@ fn meeting(profile: Option<i64>, history: Option<i64>) -> Result<Meeting> {
 /// schemas differ, the older side is translated first; the history never goes to an older schema.
 #[cfg(test)]
 pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Result<Built> {
-    build_forgetting(work, old, phone, now_ms, &Forget::Nothing)
+    build_forgetting(work, old, phone, now_ms, (&Forget::Nothing, &HashSet::new()))
 }
 
-/// `build`, with the deletions of the owner leaving the history where `forget` says (spec 020).
-pub fn build_forgetting(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64, forget: &Forget) -> Result<Built> {
+/// The page copy at `work` made ready to be a history: no foreign keys (as Viber; the bundled SQLite turns
+/// them on, and rows are carried over in any order, so a cascade must not delete anything), no triggers, the
+/// tables of viberdb, without the messages of the chats of `skip` (spec 021).
+fn prepare(work: &Path, skip: &HashSet<i64>) -> Result<Connection> {
     let con = Connection::open(work)?;
-    let mut dropped = Vec::new();
-    // as Viber: no foreign keys (the bundled SQLite turns them on); rows are carried over in any order,
-    // and a cascade must not delete anything
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
     drop_triggers(&con)?;
     con.execute_batch(TABLES)?;
+    strip(&con, skip)?;
+    Ok(con)
+}
+
+/// `build`, with the deletions of the owner leaving the history where `forget` says (spec 020), and without
+/// the messages of the chats of the profile in `skip` (spec 021): the messages of those chats the previous
+/// history has are carried over as they were. Their records stay for the sources; `drop_skipped` removes those
+/// left without messages.
+pub fn build_forgetting(
+    work: &Path,
+    old: Option<&Path>,
+    phone: &str,
+    now_ms: i64,
+    (forget, skip): (&Forget, &HashSet<i64>),
+) -> Result<Built> {
+    let con = prepare(work, skip)?;
+    let mut dropped = Vec::new();
     let mut new_messages = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
     if let Some(old) = old {
         let profile = schema_version(&con, "main");
@@ -191,7 +207,8 @@ pub fn build_forgetting(work: &Path, old: Option<&Path>, phone: &str, now_ms: i6
         }
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
-        let merged = merge(&con, phone, (now_ms, Mode::Previous, forget)).and_then(|m| {
+        let skipped = Skip { chats: Some(skip), ..Skip::default() };
+        let merged = merge(&con, phone, (now_ms, Mode::Previous, forget), &skipped).and_then(|m| {
             dropped = m.dropped;
             let n = m.new_messages;
             if let Meeting::ProfileUp = how {
@@ -218,15 +235,19 @@ pub fn build_forgetting(work: &Path, old: Option<&Path>, phone: &str, now_ms: i6
             let _ = std::fs::remove_file(&source);
         }
     }
-    let layout = Generation::of(&con, "main")?;
-    Ok(Built {
-        messages: count_of(load_messages(&con, layout, "main")?.len()),
-        new_messages,
-        deleted: count(&con, "select count(*) from ViberdbDeleted")?,
-        schema: schema_version(&con, "main"),
-        viber_version: viber_version(&con, "main"),
-        dropped,
-    })
+    Ok(Built { new_messages, dropped, ..holds(&con)? })
+}
+
+/// `add_source_filtered` without a chat filter.
+#[cfg(test)]
+pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Result<Added> {
+    add_source_filtered(
+        history,
+        source,
+        phone,
+        now_ms,
+        (&HashSet::new(), &crate::backup::filter::ChatFilter::default()),
+    )
 }
 
 /// What adding a source to a history did (spec 004).
@@ -275,7 +296,16 @@ pub fn holding(path: &Path) -> Result<Built> {
 /// an older schema is translated up in a temporary copy; for a newer one the history itself is translated up
 /// first (004 edge cases, 002 FR-026: the copy keeps the newest schema; the caller keeps the previous history
 /// aside, FR-025).
-pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Result<Added> {
+///
+/// The filter of the copy (spec 021 FR-005): the chats of the history in `skip` take nothing from the
+/// source, nor do the chats only the source has that `filter` does not take by kind or name.
+pub fn add_source_filtered(
+    history: &Path,
+    source: &Path,
+    phone: &str,
+    now_ms: i64,
+    (skip, filter): (&HashSet<i64>, &crate::backup::filter::ChatFilter),
+) -> Result<Added> {
     let con = Connection::open(history)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
     con.execute_batch(TABLES)?;
@@ -299,9 +329,11 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
             mark_translated(&con, mine)?;
         }
     }
+    let rejected = filter.skipped(&crate::history::Data::open(&attached, Some(phone))?, false, |_| ())?;
+    let skipped = Skip { chats: Some(skip), rejected };
     con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
     con.execute_batch("begin")?;
-    let (messages, apart) = match merge(&con, phone, (now_ms, Mode::Source, &Forget::Nothing)) {
+    let (messages, apart) = match merge(&con, phone, (now_ms, Mode::Source, &Forget::Nothing), &skipped) {
         Ok(m) => {
             con.execute_batch("commit")?;
             (m.carried, m.apart)
@@ -318,6 +350,52 @@ pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Re
     }
     let total = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
     Ok(Added { messages, total, apart, schema: schema_version(&con, "main") })
+}
+
+/// The ids of `ids` as the temporary table `temp.<name>(id)`.
+fn temp_ids(con: &Connection, name: &str, ids: &HashSet<i64>) -> Result<()> {
+    con.execute_batch(&format!("drop table if exists temp.{name}; create temp table {name}(id INTEGER PRIMARY KEY);"))?;
+    let mut st = con.prepare(&format!("insert or ignore into temp.{name} values (?1)"))?;
+    for id in ids {
+        st.execute([id])?;
+    }
+    Ok(())
+}
+
+/// The messages of the chats `chats` out of the history `con` (spec 021): their events and every row that
+/// refers to them, and the rows of other tables that name those chats; the records of the chats and their
+/// members stay.
+pub fn strip(con: &Connection, chats: &HashSet<i64>) -> Result<()> {
+    if chats.is_empty() {
+        return Ok(());
+    }
+    temp_ids(con, "vdb_skip", chats)?;
+    sql::strip_chats(con)?;
+    con.execute_batch("drop table temp.vdb_skip")?;
+    Ok(())
+}
+
+/// The chats of `skip` that the history at `path` keeps no message of: out, with their members and the
+/// metadata Viber keeps by their token (spec 021 FR-004: a chat the filter skips is not in a copy that never
+/// had it).
+pub fn drop_skipped(path: &Path, skip: &HashSet<i64>) -> Result<()> {
+    if skip.is_empty() {
+        return Ok(());
+    }
+    let con = Connection::open(path)?;
+    con.execute_batch("PRAGMA foreign_keys = OFF")?;
+    temp_ids(&con, "vdb_skip", skip)?;
+    sql::drop_empty_chats(&con)?;
+    con.execute_batch("drop table temp.vdb_skip")?;
+    Ok(())
+}
+
+/// The tokens of the messages of the history at `path`.
+pub fn tokens(path: &Path) -> Result<HashSet<i64>> {
+    let con = Connection::open(path)?;
+    let mut st = con.prepare(sql::EVENT_TOKENS)?;
+    let tokens = st.query_map([], |r| r.get::<_, i64>(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(tokens)
 }
 
 /// The indexes of the previous history on the tables a translation made anew (a profile older than the

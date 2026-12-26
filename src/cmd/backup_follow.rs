@@ -104,6 +104,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let mut pace = Pace { every, seen: None, last: None };
     let mut accounts = Accounts::default();
     let mut failing = false;
+    // a note of the chat filter (a name that names no chat) is said once, not at every update (spec 021 FR-007)
+    let mut said = std::collections::HashSet::new();
     let mut next_look = Instant::now();
     loop {
         let stop = interrupt::stop_asked();
@@ -121,7 +123,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         if (pace.due(&files, now) || (stop && pace.changed(&files) && !failing)) && !files.is_empty() {
             pace.last = Some(now);
             match update(ctx, p, dir) {
-                Ok(outcome) => {
+                Ok(mut outcome) => {
+                    outcome.notes.retain(|n| !n.contains(": backup filter: ") || said.insert(n.clone()));
                     pace.seen = Some(files);
                     if failing {
                         sink.note("viberdb: the backup is updated again");

@@ -127,7 +127,13 @@ impl Viber {
 
     /// viberdb with the cache in a directory of the test, without --profile.
     fn bare(&self, args: &[&str]) -> (i32, String, String) {
-        let r = Command::new(BIN).args(args).env("XDG_CACHE_HOME", self.cache()).output().unwrap();
+        // the config of the test, never the one of the user (it may have a chat filter)
+        let r = Command::new(BIN)
+            .args(args)
+            .env("XDG_CACHE_HOME", self.cache())
+            .env("VIBERDB_CONFIG", self.dir.path().join("config.toml"))
+            .output()
+            .unwrap();
         let (out, err) = (String::from_utf8(r.stdout).unwrap(), String::from_utf8(r.stderr).unwrap());
         let hexkey = keys::machine_id_key(MACHINE_ID, TIMESTAMP);
         assert!(!out.contains(&hexkey) && !err.contains(&hexkey), "the key is never printed");
@@ -1381,4 +1387,142 @@ fn forget_leaves_no_byte_of_the_messages_in_the_copy() {
     let (rc, _, err) = v.bare(&["forget", d]);
     assert_eq!(rc, 1);
     assert!(err.contains("at least one of"), "{err}");
+}
+
+/// HISTORY with posts in the community News (30), one of them with a marker text.
+const WITH_NEWS: &str = "
+    insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body) values
+        (20, 1765000200000, 0, 30, 3, 2000, 1, 'MARKER-news-c41d'),
+        (21, 1765000210000, 0, 30, 3, 2001, 1, 'more news');";
+
+impl Viber {
+    /// Writes the config of the test.
+    fn config(&self, text: &str) {
+        fs::write(self.dir.path().join("config.toml"), text).unwrap();
+    }
+
+    /// The ids of the chats of the copy.
+    fn copy_chats(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> =
+            self.on_copy(&["--format", "json", "chats", "--all"]).iter().filter_map(|c| c["id"].as_i64()).collect();
+        ids.sort_unstable();
+        ids
+    }
+}
+
+#[test]
+fn the_filter_keeps_only_the_chats_it_takes() {
+    // spec 021 SC-001: no message, file or byte of a community in a copy that keeps direct chats and groups
+    let v = Viber::with_history(&format!("{HISTORY}{WITH_NEWS}"));
+    let kinds: Vec<(i64, String)> = v
+        .live(&["--format", "json", "chats", "--all"])
+        .iter()
+        .map(|c| (c["id"].as_i64().unwrap(), c["kind"].as_str().unwrap().to_string()))
+        .collect();
+    assert!(kinds.contains(&(30, "community".to_string())), "{kinds:?}");
+    let news: Vec<i64> =
+        v.live(&["--format", "json", "chats", "--kind", "community"]).iter().filter_map(|c| c["id"].as_i64()).collect();
+    assert_eq!(news, [30]);
+    v.config("[backup]\nkinds = [\"direct\", \"group\"]\n");
+    let rows = v.backup(&[]);
+    assert_eq!(rows[0]["messages"].as_i64(), Some(4), "{rows:?}");
+    assert_eq!(v.copy_chats(), [10, 20]);
+    assert_eq!(files_holding(&v.backup_dir(), "MARKER-news-c41d"), Vec::<PathBuf>::new(), "no byte of it");
+    assert_eq!(v.manifest()["accounts"][0]["filter"].as_str(), Some("kinds=direct\u{1f}group;include=;exclude="));
+    assert_eq!(check(&v, false), (0, vec![]));
+
+    // the options of a run replace the config: only News
+    let (rc, out, err) = v.run(&[
+        "--format",
+        "json",
+        "backup",
+        v.backup_dir().to_str().unwrap(),
+        "--dry-run",
+        "--kinds",
+        "none",
+        "--include",
+        "News",
+    ]);
+    assert_eq!(rc, 0, "{err}");
+    let r: Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
+    let got: Vec<i64> = ["chats_taken", "messages_taken", "chats_skipped", "messages_skipped", "copy_chats_skipped"]
+        .iter()
+        .map(|k| r[k].as_i64().unwrap())
+        .collect();
+    assert_eq!(got, [1, 2, 2, 4, 2], "{r}");
+    assert_eq!(v.copy_chats(), [10, 20], "--dry-run changes nothing");
+
+    // a name that names no chat: a note, and the run goes on
+    v.config("[backup]\nexclude = [\"Nobody\"]\n");
+    let (rc, _, err) = v.run(&["backup", v.backup_dir().to_str().unwrap()]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("backup filter: exclude: no chat is named 'Nobody'"), "{err}");
+}
+
+#[test]
+fn a_chat_excluded_later_stays_as_it_was() {
+    // spec 021 US2: the copy keeps what it had of an excluded chat, unmarked, and takes nothing new of it
+    let mut v = Viber::new();
+    v.backup(&[]);
+    v.config("[backup]\nexclude = [\"Family\"]\n");
+    v.writes(
+        "delete from Events where Token = 1003;
+         insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body)
+         values (6, 1765000300000, 0, 20, 3, 1006, 1, 'later in the family');",
+    );
+    v.backup(&[]);
+    let family = |v: &Viber| -> Vec<(String, bool)> {
+        v.on_copy(&["--format", "json", "messages", "Family"])
+            .iter()
+            .map(|m| (m["text"].as_str().unwrap_or("").to_string(), m.get("deleted_for").is_some()))
+            .collect()
+    };
+    assert_eq!(family(&v), [("family news".to_string(), false)], "not marked, nothing new");
+    assert_eq!(check(&v, false), (0, vec![]));
+    // included again: what Viber has now comes in; what it lost meanwhile is marked as a deletion of Viber
+    v.config("");
+    v.backup(&[]);
+    assert_eq!(family(&v), [("family news".to_string(), true), ("later in the family".to_string(), false)]);
+}
+
+#[test]
+fn a_change_only_in_a_skipped_chat_writes_nothing() {
+    // spec 021 FR-006, SC-005: the service updates the copy after Viber writes; a post in a skipped community
+    // writes nothing, a message in a kept chat does
+    let mut v = Viber::with_history(&format!("{HISTORY}{WITH_NEWS}"));
+    v.config("[backup]\nkinds = [\"direct\", \"group\"]\n");
+    v.backup(&[]);
+    let before = snapshot(&v.backup_dir());
+    v.writes(
+        "insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body)
+         values (22, 1765000400000, 0, 30, 3, 2002, 1, 'a new post');",
+    );
+    let rows = v.backup(&[]);
+    assert_eq!(rows[0]["bytes"].as_i64(), Some(0), "{rows:?}");
+    assert_eq!(snapshot(&v.backup_dir()), before);
+    v.writes(NEW_MESSAGE);
+    let rows = v.backup(&[]);
+    assert_eq!(rows[0]["new_messages"].as_i64(), Some(1), "{rows:?}");
+}
+
+#[test]
+fn a_source_brings_nothing_the_filter_skips() {
+    // spec 021 FR-005: the old copy has the community; with the filter a new copy takes nothing of it from
+    // the source, whether the profile has the community or not
+    let mut v = Viber::with_history(&format!("{HISTORY}{WITH_NEWS}"));
+    v.backup(&[]);
+    let source = v.dir.path().join("source");
+    fs::rename(v.backup_dir(), &source).unwrap();
+    let src = source.to_str().unwrap();
+    v.config("[backup]\nkinds = [\"direct\", \"group\"]\n");
+    for profile_has_it in [true, false] {
+        if !profile_has_it {
+            v.replace(&HISTORY.replace(", (30, 'News', 7002, 4, 3, null)", "").replace(", (30, 1, 1)", ""));
+        }
+        let _ = fs::remove_dir_all(v.backup_dir());
+        fs::create_dir(v.backup_dir()).unwrap();
+        v.backup(&["--add", src]);
+        assert_eq!(v.copy_chats(), [10, 20], "profile has the community: {profile_has_it}");
+        assert_eq!(files_holding(&v.backup_dir(), "MARKER-news-c41d"), Vec::<PathBuf>::new(), "{profile_has_it}");
+    }
 }

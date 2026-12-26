@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::files::{Copy, copy_file, plan_profile_source_files, plan_source_files};
+use super::filter::ChatFilter;
 use super::manifest::{self, AccountEntry, FileEntry, Manifest};
 use super::{Options, Source, account_dir, history, size_of, source_histories};
 use crate::base::error::{IoContext, Result};
@@ -44,13 +45,40 @@ pub(super) fn accounts(add: &[Source], known: &[&str], wanted: Option<&str>) -> 
     ids.into_iter().map(|id| Ok((id.clone(), source_histories(add, &id)?))).collect()
 }
 
+/// The chats of the history at `part` the filter does not take by kind or name (ids belong to another
+/// machine).
+fn rejected(part: &Path, id: &str, filter: &ChatFilter) -> Result<std::collections::HashSet<i64>> {
+    filter.skipped(&crate::history::Data::open(part, Some(id))?, false, |_| ())
+}
+
+/// The history at `part` (a copy of the one of the copy, or of a source when `new`) made a history of a
+/// source alone; a new one without what the filter does not take (spec 021 FR-005).
+fn start(part: &Path, id: &str, filter: &ChatFilter, new: bool) -> Result<history::Built> {
+    let built = history::start_from_source(part)?;
+    if !new || filter.is_default() {
+        return Ok(built);
+    }
+    history::strip(&rusqlite::Connection::open(part)?, &rejected(part, id, filter)?)?;
+    history::holding(part)
+}
+
+/// What the history at `part` holds after the sources; with a filter without the chats it left without
+/// messages, and no free page keeps a text of them (spec 021).
+fn finish(part: &Path, id: &str, filter: &ChatFilter) -> Result<history::Built> {
+    if !filter.is_default() {
+        history::drop_skipped(part, &rejected(part, id, filter)?)?;
+        rusqlite::Connection::open(part)?.execute_batch("VACUUM")?;
+    }
+    history::holding(part)
+}
+
 /// The next history of the account `id` from `sources`: the history the copy has (else the first source)
 /// with the other sources merged; nothing when every source was merged before (FR-015).
 pub(super) fn write(
     dir: &Path,
     m: &Manifest,
     (id, sources): (&str, &[(PathBuf, String)]),
-    add: Option<&[Source]>,
+    (add, filter): (Option<&[Source]>, &ChatFilter),
     notes: &mut Vec<String>,
 ) -> Result<Only> {
     let mut entry = m.account(id).cloned().unwrap_or_else(|| AccountEntry::new(id));
@@ -70,11 +98,12 @@ pub(super) fn write(
     };
     fs::copy(&base, &part).at(&part)?;
     crate::base::paths::chmod(&part, 0o600).at(&part)?;
-    let mut built = history::start_from_source(&part)?;
+    let built = start(&part, id, filter, current.is_none())?;
     let mut added = if current.is_none() { built.messages } else { 0 };
     let now_ms = chrono::Utc::now().timestamp_millis();
     for (src, _) in rest {
-        let a = history::add_source(&part, src, id, now_ms)?;
+        let skip = rejected(&part, id, filter)?;
+        let a = history::add_source_filtered(&part, src, id, now_ms, (&skip, filter))?;
         added += a.messages;
         for (token, seconds) in &a.apart {
             notes.push(format!(
@@ -83,7 +112,7 @@ pub(super) fn write(
             ));
         }
     }
-    built = history::holding(&part)?;
+    let built = finish(&part, id, filter)?;
     let mut bytes = 0;
     if let Some(h) = &current {
         // a newer source took the history up (FR-025)
@@ -107,7 +136,8 @@ pub(super) fn write(
         }
     }
     if let Some(add) = add {
-        bytes += copy_files(dir, &mut entry, add)?;
+        let taken = (!filter.is_default()).then(|| history::tokens(&target)).transpose()?;
+        bytes += copy_files(dir, &mut entry, add, taken.as_ref())?;
     }
     Ok(Only { bytes: bytes + entry.history_size, entry, added })
 }
@@ -115,12 +145,22 @@ pub(super) fn write(
 /// The files and thumbnails of messages of the account of `entry` that the source copies and profile copies
 /// among `add` have and the copy lacks (004 FR-011), copied in; the bytes written. A file that went away
 /// meanwhile is left out.
-fn copy_files(dir: &Path, entry: &mut AccountEntry, add: &[Source]) -> Result<u64> {
+/// `taken`: with a filter (spec 021), the tokens of the messages the history kept; files of other messages are
+/// not copied.
+fn copy_files(
+    dir: &Path,
+    entry: &mut AccountEntry,
+    add: &[Source],
+    taken: Option<&std::collections::HashSet<i64>>,
+) -> Result<u64> {
     let id = entry.id.clone();
     let mut copies = plan_source_files(&Source::copies(add), &id, entry, &[])?;
     let planned: Vec<&Copy> = copies.iter().collect();
     let from_profiles = plan_profile_source_files(&Source::profiles(add, &id), &id, entry, &planned)?;
     copies.extend(from_profiles);
+    if let Some(taken) = taken {
+        copies.retain(|c| c.entry.token.as_i64().is_none_or(|t| t == 0 || taken.contains(&t)));
+    }
     let added = super::now_local();
     let mut bytes = 0;
     for c in copies {
@@ -147,7 +187,7 @@ pub(super) fn run(
     let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();
     let mut out = Vec::new();
     for (id, sources) in accounts(o.add, &known, o.account)? {
-        let only = write(dir, m, (&id, &sources), (!o.no_files).then_some(o.add), notes)?;
+        let only = write(dir, m, (&id, &sources), ((!o.no_files).then_some(o.add), o.filter), notes)?;
         match m.accounts.iter_mut().find(|e| e.id == id) {
             Some(e) => *e = only.entry.clone(),
             None => m.accounts.push(only.entry.clone()),

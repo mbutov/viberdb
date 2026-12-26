@@ -9,6 +9,7 @@
 
 pub mod check;
 mod files;
+pub mod filter;
 pub mod forget;
 pub mod history;
 pub mod manifest;
@@ -51,6 +52,8 @@ pub struct Options<'a> {
     /// chats named (ids or names) - `[backup] keep_own_deletions`, `forget_own_deletions_in` (spec 020)
     pub keep_own: bool,
     pub forget_in: &'a [String],
+    /// the chats the copy keeps (spec 021): `[backup] kinds`, `include`, `exclude` or the options of the run
+    pub filter: &'a filter::ChatFilter,
 }
 
 /// A source of `backup --add` (spec 004 FR-002): another backup copy, a profile copy (its directory and the
@@ -181,6 +184,10 @@ struct Plan<'a> {
     forget: history::Forget,
     /// files of messages the owner deleted that leave the copy after the commit
     gone_files: Vec<String>,
+    /// the chats of the profile the filter of the copy skips (spec 021)
+    skip: std::collections::HashSet<i64>,
+    /// the files this run copied in (paths in the copy)
+    copied: std::collections::HashSet<String>,
 }
 
 /// The size of a file, 0 when it is not there.
@@ -197,6 +204,7 @@ fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
             Ok((size, md5)) => {
                 done.files += 1;
                 done.bytes += size;
+                p.copied.insert(c.entry.path.clone());
                 p.entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
             }
             Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {
@@ -219,6 +227,34 @@ struct Scope<'a> {
     add: &'a [Source],
     keep_own: bool,
     forget_in: &'a [String],
+    filter: &'a filter::ChatFilter,
+}
+
+/// The plan of a profile in a schema newer than viberdb knows: its history is only kept aside (FR-026), once
+/// per state of the profile.
+fn unsupported_plan<'a>(
+    acc: &'a Account,
+    d: &'a Decrypted,
+    entry: AccountEntry,
+    fingerprint: String,
+    schema: Option<i64>,
+) -> Plan<'a> {
+    let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
+    Plan {
+        acc,
+        d,
+        entry,
+        rebuild: (!saved).then_some(fingerprint),
+        copies: Vec::new(),
+        missing: 0,
+        schema,
+        unsupported: true,
+        sources: Vec::new(),
+        forget: history::Forget::Nothing,
+        gone_files: Vec::new(),
+        skip: std::collections::HashSet::new(),
+        copied: std::collections::HashSet::new(),
+    }
 }
 
 /// What the run does for the account `acc` whose cache is synced (`d`), by the manifest `m`.
@@ -237,24 +273,7 @@ fn plan<'a>(
     let fingerprint = crate::store::cache::fingerprint(&d.cache)?;
     let schema = history::describe(&d.cache.db)?.0;
     if schema.is_some_and(|s| s > crate::viber::schema::newest()) {
-        let saved = entry.unsupported.iter().any(|k| k.fingerprint == fingerprint);
-        let rebuild = (!saved).then_some(fingerprint);
-        let sources = Vec::new();
-        let forget = history::Forget::Nothing;
-        let gone_files = Vec::new();
-        return Ok(Plan {
-            acc,
-            d,
-            entry,
-            rebuild,
-            copies: Vec::new(),
-            missing: 0,
-            schema,
-            unsupported: true,
-            sources,
-            forget,
-            gone_files,
-        });
+        return Ok(unsupported_plan(acc, d, entry, fingerprint, schema));
     }
     if schema.is_some_and(|s| crate::viber::schema::family(s).is_none()) {
         return fail(format!(
@@ -267,13 +286,22 @@ fn plan<'a>(
     let sources = source_histories(add, &acc.id)?;
     let fps: Vec<String> = sources.iter().map(|(_, fp)| fp.clone()).collect();
     let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
-    let current = have_history && entry.history_format == history::FORMAT && added_before;
-    // other pages, the same rows: Viber writes read marks and statuses all the time (#191)
+    let data = Data::open(&d.cache.db, Some(&acc.id))?;
+    let skip = scope
+        .filter
+        .skipped(&data, true, |n| notes.push(format!("viberdb: account {}: backup filter: {n}", acc.id)))?;
+    // a history built under another filter is built again (spec 021)
+    let current = have_history
+        && entry.history_format == history::FORMAT
+        && added_before
+        && entry.filter == scope.filter.describe();
+    // other pages, the same rows: Viber writes read marks and statuses all the time (#191); the chats the
+    // filter skips change nothing either (spec 021 FR-006)
     let same = current
         && (entry.fingerprint == fingerprint
-            || (!entry.content.is_empty()
-                && Data::open(&d.cache.db, Some(&acc.id))?.content_fingerprint()? == entry.content));
-    let (copies, missing) = if no_files { (Vec::new(), 0) } else { plan_files(profile, add, acc, d, &entry)? };
+            || (!entry.content.is_empty() && data.content_fingerprint_without(&skip)? == entry.content));
+    let (copies, missing) =
+        if no_files { (Vec::new(), 0) } else { plan_files(profile, add, (acc, d, &data), &entry, &skip)? };
     let rebuild = (!same).then_some(fingerprint);
     let forget = own_policy(scope, acc, d, notes)?;
     Ok(Plan {
@@ -288,6 +316,8 @@ fn plan<'a>(
         sources,
         forget,
         gone_files: Vec::new(),
+        skip,
+        copied: std::collections::HashSet::new(),
     })
 }
 
@@ -299,22 +329,22 @@ fn count_of_missing(lacking: &std::collections::HashSet<String>, from_sources: &
 
 /// The files to copy for the account: of its messages and avatars on the machine, then of the source copies
 /// (004 FR-011); and the files of messages neither has.
+/// The chats of `skip` (spec 021) give no files, thumbnails or icons.
 fn plan_files(
     profile: &Profile,
     add: &[Source],
-    acc: &Account,
-    d: &Decrypted,
+    (acc, _d, data): (&Account, &Decrypted, &Data),
     entry: &AccountEntry,
+    skip: &std::collections::HashSet<i64>,
 ) -> Result<(Vec<Copy>, i64)> {
-    let data = Data::open(&d.cache.db, Some(&acc.id))?;
-    let (mut copies, lacking) = plan_message_files(profile, acc, &data, entry)?;
-    copies.extend(plan_avatars(acc, &data, entry)?);
+    let (mut copies, lacking) = plan_message_files(profile, acc, data, entry, skip)?;
+    copies.extend(plan_avatars(acc, data, entry, skip)?);
     let (dirs, profiles) = (Source::copies(add), Source::profiles(add, &acc.id));
     let mut from_sources = plan_source_files(&dirs, &acc.id, entry, &copies)?;
     let planned: Vec<&Copy> = copies.iter().chain(&from_sources).collect();
     let from_profiles = plan_profile_source_files(&profiles, &acc.id, entry, &planned)?;
     let planned: Vec<&Copy> = copies.iter().chain(&from_sources).chain(&from_profiles).collect();
-    let avatars = plan_source_avatars(&acc.id, &data, entry, &planned, (&dirs, &profiles))?;
+    let avatars = plan_source_avatars(&acc.id, data, entry, &planned, (&dirs, &profiles, skip))?;
     from_sources.extend(from_profiles);
     from_sources.extend(avatars);
     // a file the machine lacks and a source has is not missing (004 FR-011)
@@ -425,24 +455,35 @@ struct Done {
 
 /// Builds the next generation of the history of the account under its final name (not yet in the
 /// manifest); updates the entry.
-fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Done) -> Result<()> {
+fn write_history(
+    dir: &Path,
+    p: &mut Plan<'_>,
+    (fingerprint, filter): (&str, &filter::ChatFilter),
+    done: &mut Done,
+) -> Result<()> {
     let adir = account_dir(dir, &p.acc.id)?;
     let generation = p.entry.generation + 1;
     let name = format!("history-{generation}.db");
     let part = adir.join(format!(".{name}.part"));
     crate::store::cache::copy_to(&p.d.cache, &part)?;
     // what this state of the profile shows, before the history is built on the copy
-    let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint()?;
+    let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint_without(&p.skip)?;
     let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, &p.forget)?;
+    let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, (&p.forget, &p.skip))?;
     forget_files(p, &built.dropped);
-    if let Some(added) = add_sources(&part, p, now_ms, done)? {
+    if let Some(added) = add_sources(&part, p, now_ms, done, filter)? {
         built.messages = added.total;
         built.schema = added.schema;
     }
-    if p.forget != history::Forget::Nothing {
-        // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003)
+    if !filter.is_default() {
+        history::drop_skipped(&part, &p.skip)?;
+        prune_files(p, &part, done)?;
+        built.messages = history::holding(&part)?.messages;
+    }
+    if p.forget != history::Forget::Nothing || !p.skip.is_empty() {
+        // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003),
+        // nor one of a chat the filter skips (spec 021)
         rusqlite::Connection::open(&part)?.execute_batch("VACUUM")?;
     }
     // with write access: Windows flushes only a file opened for writing
@@ -467,8 +508,28 @@ fn write_history(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Don
     e.key_scheme = p.d.key_scheme.to_string();
     e.messages = built.messages;
     e.deleted = built.deleted;
+    e.filter = filter.describe();
     done.new_messages = built.new_messages;
     done.bytes += e.history_size;
+    Ok(())
+}
+
+/// The files this run copied for messages the new history at `part` does not have (an added source brought
+/// them for a chat the filter does not take, spec 021): out of the manifest, removed after the commit.
+fn prune_files(p: &mut Plan<'_>, part: &Path, done: &mut Done) -> Result<()> {
+    if p.copied.is_empty() {
+        return Ok(());
+    }
+    let tokens = history::tokens(part)?;
+    let (gone, kept): (Vec<FileEntry>, Vec<FileEntry>) =
+        std::mem::take(&mut p.entry.files).into_iter().partition(|f| {
+            p.copied.contains(&f.path)
+                && (f.kind == "file" || f.kind == "thumbnail")
+                && f.token.as_i64().is_some_and(|t| t != 0 && !tokens.contains(&t))
+        });
+    p.entry.files = kept;
+    done.files -= i64::try_from(gone.len()).unwrap_or(0);
+    p.gone_files.extend(gone.into_iter().map(|f| f.path));
     Ok(())
 }
 
@@ -494,10 +555,16 @@ fn keep_previous(dir: &Path, entry: &mut AccountEntry, old: &Path, schema: Optio
 
 /// Merges the added sources (spec 004) into the history being built at `part`; what the last one left
 /// (the messages and the schema of the history), None without sources.
-fn add_sources(part: &Path, p: &mut Plan<'_>, now_ms: i64, done: &mut Done) -> Result<Option<history::Added>> {
+fn add_sources(
+    part: &Path,
+    p: &mut Plan<'_>,
+    now_ms: i64,
+    done: &mut Done,
+    filter: &filter::ChatFilter,
+) -> Result<Option<history::Added>> {
     let mut last = None;
     for (src, fp) in &p.sources {
-        let added = history::add_source(part, src, &p.acc.id, now_ms)?;
+        let added = history::add_source_filtered(part, src, &p.acc.id, now_ms, (&p.skip, filter))?;
         done.added += added.messages;
         for (token, seconds) in &added.apart {
             done.notes.push(format!(
@@ -584,15 +651,22 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     };
     let caches = sync_caches(profile, o, &accs, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
-    let scope =
-        Scope { dir: &dir, profile, no_files: o.no_files, add: o.add, keep_own: o.keep_own, forget_in: o.forget_in };
+    let scope = Scope {
+        dir: &dir,
+        profile,
+        no_files: o.no_files,
+        add: o.add,
+        keep_own: o.keep_own,
+        forget_in: o.forget_in,
+        filter: o.filter,
+    };
     let mut plans =
         accs.iter().zip(&caches).map(|(acc, d)| plan(&scope, &m, acc, d, &mut notes)).collect::<Result<Vec<_>>>()?;
     check_space(&dir, &plans)?;
     let mut dones = Vec::new();
     let mut failed = false;
     for p in &mut plans {
-        let (done, unsupported) = carry_out(&dir, p, &mut notes)?;
+        let (done, unsupported) = carry_out(&dir, p, &mut notes, o.filter)?;
         failed |= unsupported;
         dones.push(done);
     }
@@ -647,7 +721,12 @@ fn start_manifest(dir: &Path, before: Option<&Manifest>, notes: &mut Vec<String>
 
 /// Writes what the plan of an account says: its files and its new history, or, for a schema newer than
 /// viberdb knows, the history of the profile kept aside. True in the second case (the run fails).
-fn carry_out(dir: &Path, p: &mut Plan<'_>, notes: &mut Vec<String>) -> Result<(Done, bool)> {
+fn carry_out(
+    dir: &Path,
+    p: &mut Plan<'_>,
+    notes: &mut Vec<String>,
+    filter: &filter::ChatFilter,
+) -> Result<(Done, bool)> {
     let mut done = Done { missing: p.missing, ..Done::default() };
     if p.unsupported {
         if let Some(fp) = p.rebuild.clone() {
@@ -663,7 +742,7 @@ fn carry_out(dir: &Path, p: &mut Plan<'_>, notes: &mut Vec<String>) -> Result<(D
     }
     write_files(dir, p, &mut done)?;
     if let Some(fp) = p.rebuild.clone() {
-        write_history(dir, p, &fp, &mut done)?;
+        write_history(dir, p, (&fp, filter), &mut done)?;
     }
     notes.append(&mut done.notes);
     Ok((done, false))
@@ -734,6 +813,65 @@ fn account_info(a: &AccountEntry) -> Value {
         "key_scheme": a.key_scheme, "messages": a.messages, "deleted": a.deleted, "files": a.files.len(),
         "schema_changes": changes,
     })
+}
+
+/// `backup DIR --dry-run` (spec 021 FR-008): per account, what the chat filter takes and skips of the profile,
+/// and the chats of the copy in DIR it skips now (they stay in the copy until `forget`); nothing is written
+/// into DIR. `access`: `--account` and `--key`.
+pub fn dry_run(
+    profile: &Profile,
+    dir: &Path,
+    (account, key): (Option<&str>, Option<&str>),
+    filter: &filter::ChatFilter,
+) -> Result<Outcome> {
+    let m = if manifest::exists(dir) { Some(manifest::load(dir)?) } else { None };
+    let cache_dir = crate::store::cache::default_dir();
+    let (mut rows, mut notes) = (Vec::new(), Vec::new());
+    for acc in accounts(profile, account)? {
+        let d = decrypt_in(&cache_dir, profile, &acc, key, false)?;
+        notes.extend(d.lag());
+        let data = Data::open(&d.cache.db, Some(&acc.id))?;
+        let skip =
+            filter.skipped(&data, true, |n| notes.push(format!("viberdb: account {}: backup filter: {n}", acc.id)))?;
+        let mut r = Map::new();
+        r.insert("account".into(), acc.id.clone().into());
+        let (taken, skipped): (Vec<&crate::history::Chat>, Vec<&crate::history::Chat>) =
+            data.chats()?.iter().partition(|c| !skip.contains(&c.id));
+        let sum = |v: &[&crate::history::Chat]| v.iter().map(|c| c.messages).sum::<i64>();
+        r.insert("chats_taken".into(), taken.len().into());
+        r.insert("messages_taken".into(), sum(&taken).into());
+        r.insert("chats_skipped".into(), skipped.len().into());
+        r.insert("messages_skipped".into(), sum(&skipped).into());
+        let (mut copy_chats, mut copy_messages) = (0_usize, 0_i64);
+        if let Some(e) = m.as_ref().and_then(|m| m.account(&acc.id)).filter(|e| !e.history.is_empty()) {
+            let copy = Data::open(&manifest::path_in(dir, &e.history), Some(&acc.id))?;
+            let skip = filter.skipped(&copy, true, |_| ())?;
+            for c in copy.chats()?.iter().filter(|c| skip.contains(&c.id) && c.messages > 0) {
+                copy_chats += 1;
+                copy_messages += c.messages;
+            }
+        }
+        r.insert("copy_chats_skipped".into(), copy_chats.into());
+        r.insert("copy_messages_skipped".into(), copy_messages.into());
+        rows.push(r);
+    }
+    Ok(Outcome { rows, notes, failed: false })
+}
+
+/// A record of `backup --dry-run` as a line of text.
+pub fn dry_run_text(r: &Map<String, Value>) -> String {
+    let f = |k: &str| crate::base::json::plain(r.get(k).unwrap_or(&Value::Null));
+    format!(
+        "{}: the filter takes {} chats ({} messages) and skips {} ({} messages); the copy has {} chats it skips \
+         ({} messages), kept until `forget`",
+        f("account"),
+        f("chats_taken"),
+        f("messages_taken"),
+        f("chats_skipped"),
+        f("messages_skipped"),
+        f("copy_chats_skipped"),
+        f("copy_messages_skipped")
+    )
 }
 
 /// A summary record of `backup` as a line of text.

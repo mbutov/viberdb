@@ -27,9 +27,16 @@ pub const CONTACTS: &str = "select ContactID, Name, ClientName, Number from Cont
 pub const MEMBERS: &str = "select ChatID, ContactID from ChatRelation";
 
 /// Chats: id, name, flags (0 when the database has none).
-pub fn chats(layout: Layout) -> String {
+fn chat_rows(layout: Layout) -> String {
     let flags = if layout.chat_flags { "Flags" } else { "0" };
     format!("select ChatID, Name, {flags} from ChatInfo")
+}
+
+/// Chats: id, name, flags (0 when the database has none), PGType (null when it has none).
+pub fn chats(layout: Layout) -> String {
+    let flags = if layout.chat_flags { "Flags" } else { "0" };
+    let kind = if layout.chat_kind { "PGType" } else { "null" };
+    format!("select ChatID, Name, {flags}, {kind} from ChatInfo")
 }
 
 /// One row per message (and, with `reactions_of` = the contact of the owner, per reaction) in the columns
@@ -233,11 +240,15 @@ pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID =
 /// What the history shows, row by row in a fixed order (backup #191): the messages (with the reactions,
 /// `reactions_of` the contact of the owner), the chats, their members, the contacts. Columns that change
 /// without a new record (read marks, statuses, the time a chat was opened) are not in these rows.
-pub fn content(layout: Layout, reactions_of: Option<i64>) -> Vec<String> {
+///
+/// `without`: a condition on `ChatID` that leaves out chats (spec 021: those the filter of a copy skips),
+/// for the messages, chats and members; empty for every chat.
+pub fn content(layout: Layout, reactions_of: Option<i64>, without: &str) -> Vec<String> {
+    let w = |alias: &str| if without.is_empty() { String::new() } else { format!(" where {alias}ChatID {without}") };
     vec![
-        format!("select * from {} e order by e.etype, e.EventID", messages(layout, reactions_of)),
-        format!("select * from ({}) order by 1", chats(layout)),
-        format!("select * from ({MEMBERS}) order by 1, 2"),
+        format!("select * from {} e{} order by e.etype, e.EventID", messages(layout, reactions_of), w("e.")),
+        format!("select * from ({}){} order by 1", chat_rows(layout), w("")),
+        format!("select * from ({MEMBERS}){} order by 1, 2", w("")),
         format!("select * from ({CONTACTS}) order by 1"),
     ]
 }

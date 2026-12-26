@@ -75,20 +75,30 @@ fn copy_of(owner: &Owner<'_>, from: PathBuf, rel: &str, kind: &str, name: String
     Copy { from, entry }
 }
 
+/// The keys of files the copy has, and of those `forget --files-only` removed (spec 021 FR-011), which are
+/// never copied again.
+fn had(entry: &AccountEntry) -> HashSet<(&str, &str)> {
+    let mut have: HashSet<(&str, &str)> = entry.files.iter().map(|f| (f.key.as_str(), f.kind.as_str())).collect();
+    have.extend(entry.dropped_files.iter().filter_map(|k| k.rsplit_once('|')));
+    have
+}
+
 /// The files of messages to copy (research R7): each message with a file or a thumbnail that the copy
-/// does not have yet. Messages whose file is in the copy are not looked up at all.
+/// does not have yet, but in the chats of `skip` (spec 021). Messages whose file is in the copy are not looked
+/// up at all.
 pub(super) fn plan_message_files(
     profile: &Profile,
     acc: &Account,
     data: &Data,
     entry: &AccountEntry,
+    skip: &HashSet<i64>,
 ) -> Result<(Vec<Copy>, HashSet<String>)> {
-    let have: HashSet<(&str, &str)> = entry.files.iter().map(|f| (f.key.as_str(), f.kind.as_str())).collect();
+    let have = had(entry);
     let att = Attachments::with_dirs(profile.downloads_dirs(), acc.dir.join("Thumbnails"));
     let (mut copies, mut missing) = (Vec::new(), HashSet::new());
     let mut planned = HashSet::new();
     data.messages(&Query::default(), |m| {
-        if !m.has_file() {
+        if !m.has_file() || m.chat_id.as_i64().is_some_and(|c| skip.contains(&c)) {
             return Ok(());
         }
         let key = m.key();
@@ -129,7 +139,8 @@ pub(super) fn plan_message_files(
 /// lacks (spec 004 FR-011): the same relative name (it holds only the time and the key of the message), so a
 /// file is stored once. Avatars are named by the ids of one machine and are left (T015).
 pub(super) fn plan_source_files(dirs: &[&Path], id: &str, entry: &AccountEntry, planned: &[Copy]) -> Result<Vec<Copy>> {
-    let mut have: HashSet<(String, String)> = entry.files.iter().map(|f| (f.key.clone(), f.kind.clone())).collect();
+    let mut have: HashSet<(String, String)> =
+        had(entry).into_iter().map(|(k, kind)| (k.to_string(), kind.to_string())).collect();
     have.extend(planned.iter().map(|c| (c.entry.key.clone(), c.entry.kind.clone())));
     let mut out = Vec::new();
     for dir in dirs {
@@ -174,7 +185,7 @@ pub(super) fn plan_profile_source_files(
         let profile = Profile::unchecked(Some(&dir.to_string_lossy()), None, None, None);
         let Some(acc) = profile.accounts()?.into_iter().find(|a| a.id == id) else { continue };
         let data = Data::open(cache, Some(id))?;
-        let (copies, _) = plan_message_files(&profile, &acc, &data, entry)?;
+        let (copies, _) = plan_message_files(&profile, &acc, &data, entry, &HashSet::new())?;
         for c in copies {
             if have.insert((c.entry.key.clone(), c.entry.kind.clone())) {
                 out.push(c);
@@ -197,10 +208,10 @@ fn safe_name(s: &str) -> bool {
 /// The avatars to copy (FR-028): `<account>/Avatars/<Contact.DownloadID>` and
 /// `<account>/Icons/<ChatInfo.IconID>.jpg` of the contacts and chats of the profile, when the copy does
 /// not have that file in that state (size and mtime) yet.
-pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry) -> Result<Vec<Copy>> {
+pub(super) fn plan_avatars(acc: &Account, data: &Data, entry: &AccountEntry, skip: &HashSet<i64>) -> Result<Vec<Copy>> {
     let (avatars, icons) = (acc.dir.join("Avatars"), acc.dir.join("Icons"));
     let find = |what: &str, file: &str| Some(if what == "contact" { avatars.join(file) } else { icons.join(file) });
-    plan_avatars_in(&acc.id, data, entry, None, &find)
+    plan_avatars_in(&acc.id, data, entry, (None, skip), &find)
 }
 
 /// The avatars of the contacts and chats of the profile that the copy and `planned` lack and an added source
@@ -211,7 +222,7 @@ pub(super) fn plan_source_avatars(
     data: &Data,
     entry: &AccountEntry,
     planned: &[&Copy],
-    (copies, profiles): (&[&Path], &[(&Path, &Path)]),
+    (copies, profiles, skip): (&[&Path], &[(&Path, &Path)], &HashSet<i64>),
 ) -> Result<Vec<Copy>> {
     let mut stored: std::collections::HashMap<(String, String), PathBuf> = std::collections::HashMap::new();
     for dir in copies {
@@ -231,16 +242,17 @@ pub(super) fn plan_source_avatars(
     };
     let keys: HashSet<&str> =
         planned.iter().filter(|c| c.entry.kind == "avatar").map(|c| c.entry.key.as_str()).collect();
-    plan_avatars_in(id, data, entry, Some(&keys), &find)
+    plan_avatars_in(id, data, entry, (Some(&keys), skip), &find)
 }
 
 /// The avatars of the contacts and chats of `data` found by `find` (what, file name); `planned`: from an
-/// added source, the keys already planned (a file of a source is taken once, whatever its state).
+/// added source, the keys already planned (a file of a source is taken once, whatever its state); no icon of
+/// a chat of `skip` (spec 021).
 fn plan_avatars_in(
     id: &str,
     data: &Data,
     entry: &AccountEntry,
-    planned: Option<&HashSet<&str>>,
+    (planned, skip): (Option<&HashSet<&str>>, &HashSet<i64>),
     find: &dyn Fn(&str, &str) -> Option<PathBuf>,
 ) -> Result<Vec<Copy>> {
     let mut out = Vec::new();
@@ -257,7 +269,7 @@ fn plan_avatars_in(
             let (Some(row_id), name) = (sqlite::json(r.get_ref(0)?).as_i64(), sqlite::text(r.get_ref(1)?)) else {
                 continue;
             };
-            if !safe_name(&name) {
+            if !safe_name(&name) || (what != "contact" && skip.contains(&row_id)) {
                 continue;
             }
             let file = format!("{name}{suffix}");

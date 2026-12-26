@@ -2,7 +2,7 @@
 name: viberdb
 description: Read the local history of Viber Desktop with the `viberdb` command line tool - list chats and contacts, read and search messages, find received files, export chats to HTML pages with JSON Lines, keep a backup copy, follow new messages. Use when the user asks about their Viber messages, chats, calls or files ("what did X write in Viber", "find in Viber", "export the Viber chat", "back up Viber"), or about the Viber database `viber.db`.
 metadata:
-  version: "0.10.1"
+  version: "0.11.0"
 ---
 
 # Viber history through `viberdb`
@@ -37,6 +37,8 @@ Read `viberdb docs` before the first real task: it lists every command and optio
   for them; stop `watch` when the task is over.
 * Do not run `viberdb uninstall` unless the user asks: it deletes the cache with the decrypted history.
 * Run `viberdb forget` only when the user asks to forget those messages: it removes them for good.
+* Change the chat filter of the backup (`[backup] kinds`, `include`, `exclude` in `config.toml`) only when
+  the user asks which chats the copy keeps; `viberdb backup DIR --dry-run` shows what it takes.
 * When something fails, run `viberdb info` first; `--refresh` builds the decrypted copy anew.
 
 ## Common tasks
