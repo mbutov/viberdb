@@ -7,6 +7,14 @@ description: "How to open an encrypted viber.db, export Viber Desktop chats, bac
 Short answers to what people ask about the history of Viber Desktop; each one links to the details on
 the [main page](index.md).
 
+## How do I install viberdb?
+
+Download the binary of the platform from the [releases](https://github.com/mbutov/viberdb/releases):
+it runs without installation, and `viberdb install` makes it a command. Or let an agent with a
+terminal (Claude Code, Codex, Gemini CLI) do it; tell it:
+"Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill."
+See [installation](index.md#installation).
+
 ## How do I open an encrypted viber.db ("file is not a database")?
 
 Newer Viber versions encrypt the history database `viber.db` (SQLite Encryption Extension), so DB Browser

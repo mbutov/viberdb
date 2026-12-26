@@ -21,6 +21,11 @@ viberdb не умеет отправлять сообщения и ничего 
 viberdb - один бинарник из [релизов](https://github.com/mbutov/viberdb/releases). Он работает и без
 установки: скачали, запустили, удалили.
 
+!!! example "Или напишите агенту с терминалом (Claude Code, Codex, Gemini CLI)"
+    "Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+
+    Агент скачает бинарник для своей платформы, сделает его командой и подключит скилл.
+
 Последний релиз:
 
 - [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)
