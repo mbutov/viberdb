@@ -1,4 +1,4 @@
-time	sender	type	file_name	status	path	copied_to	token
-2025-12-06 06:09:40	Карл	file	lost.zip	missing			1023
+time	sender	type	file_name	status	path	copied_to	token	chat_id	chat	file_size	disk_size	forwarded
+2025-12-06 06:09:40	Карл	file	lost.zip	missing			1023	70	Карл	9		false
 --- stderr
 files 0, thumbnails only 1, missing 1

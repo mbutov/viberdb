@@ -1,3 +1,4 @@
+2025-12-06 05:51:40  no_profile  Alice                 photo.jpg  
+2025-12-06 05:52:40  no_profile  Alice                 report.pdf  
 --- stderr
-viberdb: attachments need a profile: the files are found next to it (not with --plain)
---- exit 1
+files 0, thumbnails only 0, missing 0, not looked for (no profile) 2

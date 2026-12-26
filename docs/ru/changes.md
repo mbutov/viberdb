@@ -21,6 +21,10 @@
   `--since`, `--until`, `--direction`, `--outcome`, `--missed`, `--deleted`; `--summary --by
   with|chat|month|year`; инструмент MCP. У записи `call` в `messages`, `search`, `watch`, `events` и
   выгрузках есть `call_media`, `call_outcome`, `call_type`, `call_status`, `duration`.
+* `attachments` (spec 010): без чата (все чаты, сначала новые), `--type`, `--from`, `--found`, `--orphans`,
+  `--summary --by type|chat|from|month` с итоговой строкой; в записях добавлены `chat_id`, `chat`,
+  `file_size`, `disk_size`, `forwarded`; с `--plain` статус `no_profile`; `--copy-to` без чата пишет каталог
+  на чат, файлы доступны только пользователю, каталог внутри профиля отклоняется.
 
 ## 0.10.1 (2026-12-25)
 

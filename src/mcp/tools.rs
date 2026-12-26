@@ -304,7 +304,7 @@ mod tests {
         assert_eq!(search["annotations"]["readOnlyHint"], true);
         let att = tools.iter().find(|t| t["name"] == "attachments").unwrap();
         assert!(att["inputSchema"]["properties"].get("copy_to").is_none(), "it writes");
-        assert_eq!(att["inputSchema"]["required"], json!(["chat"]));
+        assert_eq!(att["inputSchema"]["required"], json!([]), "a chat is optional (spec 010)");
         let events = tools.iter().find(|t| t["name"] == "events").unwrap();
         assert!(events["description"].as_str().unwrap().contains("only when the owner asked"));
     }

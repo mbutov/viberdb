@@ -179,7 +179,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
 | `calls` | the call log: the other party, direction, outcome, duration, newest first; totals ([calls](#calls)) |
-| `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones, `--deleted` only those of deleted messages |
+| `attachments [CHAT]` | where the files of a chat (or of every chat) are on disk, with filters; `--copy-to DIR` copies them, `--summary` totals ([attachments](#attachments)) |
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md), [codes](codes.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
@@ -346,7 +346,29 @@ was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; n
 
 A file is found by the stored path, then by its name in the download folders, then by its md5 among
 the downloads (only files of the same size are read), then as a thumbnail. Status `missing` means
-Viber never downloaded it on this machine: opening the message in Viber downloads it.
+Viber never downloaded it on this machine: opening the message in Viber downloads it. Viber Desktop does
+not keep voice messages on disk, so they are `missing`. With `--plain` the files are not looked for: the
+status is `no_profile`.
+
+`attachments CHAT` lists the files of a chat in time order; without CHAT those of every chat, newest
+first. Filters (all must hold): `--type photo,video,voice,file`, `--from CONTACT|me`, `--since`,
+`--until`, `--found` (the file or its thumbnail is on disk) or `--missing`, `--deleted`. A record:
+`time`, `sender`, `type`, `file_name`, `status`, `path`, `copied_to`, `token`, `chat_id`, `chat`,
+`file_size` (by Viber), `disk_size` (on disk), `forwarded`.
+
+```bash
+viberdb attachments --type photo --from Ivan --since 2026-06-01   # Ivan's photos since June
+viberdb attachments --summary --by chat                           # where the files are, chat by chat
+viberdb attachments --found --copy-to ./files                     # every file found, by chat and month
+```
+
+`--summary --by type|chat|from|month` gives a row per group (`row` is `group`) and a total row (`row`
+is `total`): `files`, `bytes` (by Viber), `unsized`, `found`, `disk_bytes` (each file on disk once),
+`thumbnails`, `missing`, `no_profile`, `first`, `last`. `--orphans` adds the files of the downloads folders
+that no message refers to (status `orphan`; in the totals the row `orphans`). `--copy-to DIR` copies as
+`DIR/YYYY-MM/<time>_<sender>[_thumb].<ext>` (without a chat in `DIR/<chat id>/`), private to the user; a
+file copied before is not copied again, another file of the same name gets `_N`; DIR may not be inside
+the Viber profile.
 
 ### Export of chats
 

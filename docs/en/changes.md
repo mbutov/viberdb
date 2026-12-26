@@ -20,6 +20,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `--since`, `--until`, `--direction`, `--outcome`, `--missed`, `--deleted`; `--summary --by
   with|chat|month|year`; an MCP tool. A `call` record of `messages`, `search`, `watch`, `events` and exports
   has `call_media`, `call_outcome`, `call_type`, `call_status`, `duration`.
+* `attachments` (spec 010): without a chat (every chat, newest first), `--type`, `--from`, `--found`,
+  `--orphans`, `--summary --by type|chat|from|month` with a total row; records add `chat_id`, `chat`,
+  `file_size`, `disk_size`, `forwarded`; with `--plain` the status is `no_profile`; `--copy-to` without a chat
+  writes a directory per chat, private files, and refuses a directory inside the profile.
 
 ## 0.10.1 (2026-12-25)
 

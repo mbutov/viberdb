@@ -113,6 +113,14 @@ impl Attachments {
         candidates.into_iter().find(|p| self.md5_of(p).as_deref() == Some(md5)).cloned()
     }
 
+    /// Every file of the downloads folders (none for a backup copy): what `attachments --orphans` compares with
+    /// the files of messages (spec 010 FR-013).
+    pub fn downloads(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = self.by_size().values().flatten().cloned().collect();
+        out.sort();
+        out
+    }
+
     /// (path, found); ("", Missing) when nothing is on disk.
     pub fn resolve(&self, m: &Message) -> (String, Found) {
         if let Some(copy) = &self.copy {
