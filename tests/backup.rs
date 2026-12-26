@@ -1677,7 +1677,7 @@ fn attachments_orphans_a_plain_copy_and_copies_by_chat() {
     let to = v.dir.path().join("copies");
     let copied = v.live(&["--format", "json", "attachments", "--found", "--copy-to", to.to_str().unwrap()]);
     let path = copied[0]["copied_to"].as_str().unwrap().to_string();
-    assert!(path.contains("/copies/10/2025-12/"), "{path}");
+    assert!(path.replace('\\', "/").contains("/copies/10/2025-12/"), "{path}");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
