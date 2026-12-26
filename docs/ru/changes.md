@@ -16,6 +16,11 @@
   `--origin ИСТОЧНИК` (то, что принёс один источник `--add`; копия теперь это записывает, `info --backup`
   показывает `origins`), `--files-only` (файлы уходят, сообщения остаются, и `backup` их больше не копирует);
   чат, выбранный целиком или оставшийся без сообщений, уходит вместе с записью, участниками и значком.
+* `calls` (spec 009): журнал звонков с собеседником, `direction`, `call_outcome` (`connected`,
+  `not_connected`, `answered_elsewhere`), `duration`, `called_back` у пропущенного звонка; `--with`, `--chat`,
+  `--since`, `--until`, `--direction`, `--outcome`, `--missed`, `--deleted`; `--summary --by
+  with|chat|month|year`; инструмент MCP. У записи `call` в `messages`, `search`, `watch`, `events` и
+  выгрузках есть `call_media`, `call_outcome`, `call_type`, `call_status`, `duration`.
 
 ## 0.10.1 (2026-12-25)
 

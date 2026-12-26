@@ -7,7 +7,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use super::Data;
-use super::record::{Deletion, Message};
+use super::record::{Call, Deletion, Message};
 use super::search::Matcher;
 use super::time::ts_local;
 use crate::base::error::Result;
@@ -246,37 +246,38 @@ impl Data {
         Ok(self.edited.get_or_init(|| set))
     }
 
+    /// The phone of the sender as shown (005 FR-019): empty for the owner and an unknown contact, None when
+    /// hidden.
+    fn sender_phone(&self, outgoing: bool, contact_id: &Value) -> Option<String> {
+        if outgoing {
+            return Some(String::new());
+        }
+        match contact_id.as_i64().and_then(|i| self.contact(i)) {
+            Some(c) => self.shown_phone(c).map(str::to_string),
+            None => Some(String::new()),
+        }
+    }
+
     /// Columns: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body, Info,
-    /// PayloadPath, ThumbnailPath, flag, cflag (`sql::MESSAGE_COLUMNS`); not edited, no mark of a backup
-    /// copy.
+    /// PayloadPath, ThumbnailPath, flag, cflag, duration (`sql::MESSAGE_COLUMNS`); not edited, no mark of a
+    /// backup copy.
     pub(super) fn message(&self, c: &[Value], chat_names: &HashMap<i64, String>) -> Message {
-        let [id, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb, flag, cflag] = c
+        let [id, ts, direction, etype, chat_id, contact_id, token, mtype, body, info, payload, thumb, flag, cflag] =
+            &c[..14]
         else {
-            unreachable!("the subquery of messages has 14 columns")
+            unreachable!("the subquery of messages has 15 columns")
         };
-        let info: Map<String, Value> = match info.as_str().filter(|s| !s.is_empty()).map(serde_json::from_str) {
-            Some(Ok(Value::Object(m))) => m,
-            _ => Map::new(),
-        };
-        let fi = match info.get("fileInfo") {
-            Some(Value::Object(m)) => m.clone(),
-            _ => Map::new(),
-        };
+        let info = object(&match info.as_str().filter(|s| !s.is_empty()).map(serde_json::from_str) {
+            Some(Ok(v)) => v,
+            _ => Value::Null,
+        });
+        let fi = object(info.get("fileInfo").unwrap_or(&Value::Null));
         let kind = kind(etype, mtype);
-        let quote = match info.get("quote") {
-            Some(Value::Object(m)) => Some(m),
-            _ => None,
-        };
-        let from_quote = |k: &str| quote.and_then(|q| q.get(k)).cloned().unwrap_or(Value::Null);
+        let call = (kind == "call").then(|| call_of(&info, &c[14]));
+        let quote = object(info.get("quote").unwrap_or(&Value::Null));
+        let from_quote = |k: &str| quote.get(k).cloned().unwrap_or(Value::Null);
         let outgoing = direction.as_f64() == Some(1.0);
-        let sender_phone = if outgoing {
-            Some(String::new())
-        } else {
-            match contact_id.as_i64().and_then(|i| self.contact(i)) {
-                Some(c) => self.shown_phone(c).map(str::to_string),
-                None => Some(String::new()),
-            }
-        };
+        let sender_phone = self.sender_phone(outgoing, contact_id);
         let path_or_empty = |v: &Value| if truthy(v) { v.clone() } else { Value::from("") };
         // a message whose content Viber erased may have lost the mark with it
         let forwarded = (kind != "deleted").then(|| {
@@ -308,8 +309,22 @@ impl Data {
             forwarded,
             deleted: None,
             local_path: None,
+            call,
+            contact_id: contact_id.as_i64(),
         }
     }
+}
+
+/// A JSON object, empty for anything else.
+fn object(v: &Value) -> Map<String, Value> {
+    v.as_object().cloned().unwrap_or_default()
+}
+
+/// A call by the codes of its Info (`desktop_info.call_type`, `call_status`) and its duration (spec 009).
+fn call_of(info: &Map<String, Value>, duration: &Value) -> Call {
+    let codes = info.get("desktop_info");
+    let code = |k: &str| codes.and_then(|d| d.get(k)).cloned().unwrap_or(Value::Null);
+    Call::new(code("call_type"), code("call_status"), duration.clone())
 }
 
 /// The kind of a message by its event type and code: text, photo, ... reaction, typeN, unknown.

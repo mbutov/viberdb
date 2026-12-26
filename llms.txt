@@ -90,6 +90,12 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   the same chat around each match, `hit` false for them, `block` numbers the blocks. `--oldest`: oldest
   first. With many matches start with `--summary` (a row per chat: `messages`, `first`, `last`, no
   texts) and narrow the query.
+- `calls [--with CONTACT] [--chat CHAT] [--since T] [--until T] [--direction incoming|outgoing]
+  [--outcome O[,O]] [--missed] [--deleted] [--oldest] [--limit N] [--summary [--by with|chat|month|year]]`
+  - the call log, newest first: `contact_id`, `contact`, `phone`, `direction`, `call_outcome`
+  (`connected`, `not_connected`, `answered_elsewhere`), `duration` (seconds), `kind`, `called_back` (a
+  missed call: when the owner called back). "Who called and did not get through": `calls --missed --since
+  T`. Viber does not store audio or video (`call_media` null) nor calls made only on the phone.
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
   out.
 - `export CHAT... -o DIR [--since T] [--until T] [--deleted] [--force]` - write chats into DIR as pages a

@@ -15,6 +15,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `--origin SOURCE` (what one source of `--add` brought; the copy records it now, `info --backup` lists
   `origins`), `--files-only` (the files go, the messages stay, and `backup` does not copy them again); a
   chat chosen whole or left without messages leaves with its record, members and icon.
+* `calls` (spec 009): the call log with the other party, `direction`, `call_outcome` (`connected`,
+  `not_connected`, `answered_elsewhere`), `duration`, `called_back` of a missed call; `--with`, `--chat`,
+  `--since`, `--until`, `--direction`, `--outcome`, `--missed`, `--deleted`; `--summary --by
+  with|chat|month|year`; an MCP tool. A `call` record of `messages`, `search`, `watch`, `events` and exports
+  has `call_media`, `call_outcome`, `call_type`, `call_status`, `duration`.
 
 ## 0.10.1 (2026-12-25)
 

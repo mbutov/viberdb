@@ -92,6 +92,12 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   (`--context-before N`, `--context-after N`): N сообщений того же чата вокруг каждого совпадения, у них
   `hit` false, `block` нумерует блоки. `--oldest`: сначала старые. При многих совпадениях начинайте с
   `--summary` (строка на чат: `messages`, `first`, `last`, без текстов) и сужайте запрос.
+- `calls [--with CONTACT] [--chat CHAT] [--since T] [--until T] [--direction incoming|outgoing]
+  [--outcome O[,O]] [--missed] [--deleted] [--oldest] [--limit N] [--summary [--by with|chat|month|year]]`
+  - журнал звонков, сначала новые: `contact_id`, `contact`, `phone`, `direction`, `call_outcome`
+  (`connected`, `not_connected`, `answered_elsewhere`), `duration` (секунды), `kind`, `called_back`
+  (пропущенный звонок: когда владелец перезвонил). "Кто звонил и не дозвонился": `calls --missed --since
+  T`. Viber не хранит, аудио это или видео (`call_media` null), и звонки, сделанные только на телефоне.
 - `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - где лежат файлы чата; копирует их в
   другой каталог.
 - `export CHAT... -o DIR [--since T] [--until T] [--deleted] [--force]` - записывает чаты в DIR

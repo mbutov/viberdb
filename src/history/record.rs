@@ -16,6 +16,48 @@ pub struct Deletion {
     pub scope: String,
 }
 
+/// What a call record tells (spec 009 FR-002, FR-006): the source codes, the duration and the outcome read from
+/// them; `media` stays null until a code tells audio from video.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Call {
+    /// `audio`, `video`; None while no code tells them apart
+    pub media: Option<&'static str>,
+    /// `connected`, `not_connected`, `answered_elsewhere`
+    pub outcome: &'static str,
+    pub call_type: Value,
+    pub call_status: Value,
+    /// seconds, null when not recorded
+    pub duration: Value,
+}
+
+/// The status of a call answered on another device of the account (spec 009 FR-006).
+const ANSWERED_ELSEWHERE: i64 = 9;
+/// The status of a call that did not take place on this device: no answer, declined, cancelled.
+const NOT_CONNECTED: i64 = 6;
+
+impl Call {
+    /// A call by its codes and duration (FR-006, FR-007): status 9 answered elsewhere, 6 not connected, any
+    /// other by the duration.
+    pub fn new(call_type: Value, call_status: Value, duration: Value) -> Call {
+        let outcome = match call_status.as_i64() {
+            Some(ANSWERED_ELSEWHERE) => "answered_elsewhere",
+            Some(NOT_CONNECTED) => "not_connected",
+            _ if duration.as_i64().is_some_and(|d| d > 0) => "connected",
+            _ => "not_connected",
+        };
+        Call { media: None, outcome, call_type, call_status, duration }
+    }
+
+    /// The fields of a call in a record, in their order.
+    pub fn insert_into(&self, m: &mut Map<String, Value>) {
+        m.insert("call_media".into(), self.media.map_or(Value::Null, Value::from));
+        m.insert("call_outcome".into(), Value::from(self.outcome));
+        m.insert("call_type".into(), self.call_type.clone());
+        m.insert("call_status".into(), self.call_status.clone());
+        m.insert("duration".into(), self.duration.clone());
+    }
+}
+
 /// One message or reaction, the record of `messages` and `search`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Message {
@@ -48,6 +90,10 @@ pub struct Message {
     pub deleted: Option<Deletion>,
     /// `messages --files`: where the file is on disk ("" when it is not)
     pub local_path: Option<String>,
+    /// a call (type `call`, spec 009)
+    pub call: Option<Call>,
+    /// the contact of the sender (not in the record: `sender` names it)
+    pub contact_id: Option<i64>,
 }
 
 impl Message {
@@ -76,6 +122,9 @@ impl Message {
         }
         m.insert("edited".into(), Value::Bool(self.edited));
         m.insert("forwarded".into(), self.forwarded.map_or(Value::Null, Value::Bool));
+        if let Some(c) = &self.call {
+            c.insert_into(&mut m);
+        }
         if let Some(d) = &self.deleted {
             m.insert("deleted_in_viber".into(), Value::from(d.noticed.clone()));
             m.insert("deleted_for".into(), Value::from(d.scope.clone()));

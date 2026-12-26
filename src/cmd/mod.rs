@@ -5,6 +5,7 @@
 mod attachments;
 mod backup;
 mod backup_follow;
+mod calls;
 mod chats;
 mod contacts;
 mod ctx;
@@ -52,6 +53,8 @@ pub enum Command {
     Messages(messages::Params),
     /// find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
     Search(search::Params),
+    /// the call log: calls with the other party, direction, outcome and duration, newest first; totals
+    Calls(calls::Params),
     /// files of a chat: where they are, copy them out
     Attachments(attachments::Params),
     /// run SQL on the decrypted copy (read-only)
@@ -91,7 +94,7 @@ pub fn accepts(name: &str) -> Accepts {
     let all = Accepts { source: true, plain: None, backup: None, mcp: None };
     let writes = Some("it writes or changes files; it is not a tool");
     match name {
-        "info" | "chats" | "contacts" | "messages" | "search" | "sql" => all,
+        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "sql" => all,
         "attachments" => Accepts {
             plain: Some("attachments need a profile: the files are found next to it (not with --plain)"),
             ..all
@@ -130,6 +133,7 @@ impl Command {
             Command::Contacts(_) => "contacts",
             Command::Messages(_) => "messages",
             Command::Search(_) => "search",
+            Command::Calls(_) => "calls",
             Command::Attachments(_) => "attachments",
             Command::Sql(_) => "sql",
             Command::Watch(_) => "watch",
@@ -183,6 +187,7 @@ impl Command {
             Command::Contacts(p) => contacts::run(ctx, p, sink),
             Command::Messages(p) => messages::run(ctx, p, sink),
             Command::Search(p) => search::run(ctx, p, sink),
+            Command::Calls(p) => calls::run(ctx, p, sink),
             Command::Attachments(p) => attachments::run(ctx, p, sink),
             Command::Sql(p) => sql::run(ctx, p, sink),
             Command::Watch(p) => watch::run(ctx, p, sink),

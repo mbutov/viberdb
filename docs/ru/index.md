@@ -177,6 +177,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 | `contacts` | номера, телефоны и имена контактов (`--grep`) |
 | `messages ЧАТ` | один чат по времени (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [ТЕКСТ]` | сообщения по тексту и фильтрам, сначала новые ([поиск](#поиск)) |
+| `calls` | журнал звонков: собеседник, направление, исход, длительность, сначала новые; итоги ([звонки](#звонки)) |
 | `attachments ЧАТ` | где на диске файлы чата; `--copy-to КАТАЛОГ` копирует их, `--missing` - только отсутствующие, `--deleted` - только у удалённых сообщений |
 | `sql ЗАПРОС` | один читающий SQL-запрос к расшифрованной копии ([таблицы](schema.md), [коды](codes.md)); запись, `ATTACH`, `VACUUM INTO` и прагмы с присваиванием запрещены |
 | `watch` | следить за работающим Viber: новые сообщения, правки, реакции, удаления по мере появления (`--chat`, `--reactions`, `--since`, `--interval`) |
@@ -275,7 +276,31 @@ Viber стёр, тип `deleted`) и `local_path` с `--files`.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact (текст - имя и телефон),
 file, pin, deleted, service, call, reaction (с `--reactions`), `typeN` для неизвестных кодов,
-`unknown` без кода.
+`unknown` без кода. У записи типа `call` есть ещё `call_media` (null: Viber не различает аудио и видео),
+`call_outcome` (`connected`, `not_connected`, `answered_elsewhere`), `call_type` и `call_status` (коды
+Viber, см. [коды](codes.md#звонки)) и `duration` (секунды, null, если не записана).
+
+### Звонки
+
+`calls` выводит звонки истории, сначала новые (`--oldest`, `--limit N`): время, чат, собеседника
+(`contact_id`, `contact`, `phone`), `direction` (`incoming`, `outgoing`), `call_outcome`, `duration`
+(`ч:мм:сс` в тексте), `kind` (`direct`, `group`) и коды. Исход: статус 9 - `answered_elsewhere` (на
+другом устройстве аккаунта), 6 - `not_connected` (не ответили, отклонили или отменили: Viber их не
+различает), иначе `connected`, если длительность больше 0. Viber записывает только звонки этого
+компьютера: звонок, сделанный или принятый только на телефоне, сюда не попадает.
+
+```bash
+viberdb calls --with "Иван" --since 2026-12-01      # звонки с Иваном за месяц
+viberdb calls --missed --since 2026-12-25           # кто звонил и не дозвонился
+viberdb calls --summary --by with                   # с кем и сколько говорили, больше всего сверху
+```
+
+Фильтры (все сразу): `--with КОНТАКТ`, `--chat ЧАТ`, `--since`, `--until`, `--direction
+incoming|outgoing`, `--outcome ИСХОД[,...]`, `--missed` (входящие `not_connected`; в записи есть
+`called_back` - время первого исходящего звонка тому же человеку после него), `--deleted` (с пометкой в
+резервной копии). `--media audio|video` ничего не показывает: Viber этого не хранит. `--summary --by
+with|chat|month|year` даёт строку на значение: `calls`, `incoming`, `outgoing`, `missed`, `duration`
+(секунды), `first`, `last`.
 
 ### Слежение за Viber
 

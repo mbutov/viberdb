@@ -288,7 +288,7 @@ mod tests {
     fn the_reading_commands_are_tools() {
         assert_eq!(
             names(),
-            ["info", "chats", "contacts", "messages", "search", "attachments", "sql", "events", "docs"]
+            ["info", "chats", "contacts", "messages", "search", "calls", "attachments", "sql", "events", "docs"]
         );
         let tools = list();
         let search = tools.iter().find(|t| t["name"] == "search").unwrap();
