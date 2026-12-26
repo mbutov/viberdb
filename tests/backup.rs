@@ -1753,3 +1753,79 @@ fn contacts_csv_and_the_refusals() {
     assert!(err.contains("inside the Viber profile"), "{err}");
     assert_eq!(v.run(&["contacts", "-o", other.to_str().unwrap(), "--force"]).0, 0);
 }
+
+#[test]
+fn members_of_a_group_and_their_history() {
+    // spec 008: the owner is the admin of Family; Alice added Bob, then left; a backup copy notices Bob leave
+    let v = Viber::with_history(&format!(
+        "{HISTORY}
+         insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body) values
+             (8, 1765000100000, 0, 20, 2, 1108, 66, 'mid-bob'),
+             (9, 1765000200000, 0, 20, 2, 1109, 77, 'mid-alice');"
+    ));
+    let rows = v.live(&["--format", "json", "members", "Family"]);
+    let got: Vec<(String, String, i64, bool)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r["name"].as_str().unwrap().to_string(),
+                r["role"].as_str().unwrap().to_string(),
+                r["messages"].as_i64().unwrap(),
+                r["me"].as_bool().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Me".to_string(), "admin".to_string(), 0, true),
+            ("Alice".into(), "member".into(), 2, false),
+            ("Bob".into(), "member".into(), 1, false)
+        ],
+        "admins first, then by name; her service messages count, as messages shows them"
+    );
+    assert_eq!(v.live(&["--format", "json", "members", "Family", "--role", "admin"]).len(), 1);
+    let history: Vec<(String, String, String)> = v
+        .live(&["--format", "json", "members", "Family", "--history"])
+        .iter()
+        .map(|e| {
+            (e["action"].as_str().unwrap().into(), e["name"].as_str().unwrap().into(), e["by"].as_str().unwrap().into())
+        })
+        .collect();
+    assert_eq!(
+        history,
+        [
+            ("joined".to_string(), "Bob".to_string(), "Alice".to_string()),
+            ("left".into(), "Alice".into(), "Alice".into())
+        ]
+    );
+    let chats: Vec<(i64, String)> = v
+        .live(&["--format", "json", "chats", "--member", "Bob"])
+        .iter()
+        .map(|c| (c["id"].as_i64().unwrap(), c["role"].as_str().unwrap().to_string()))
+        .collect();
+    assert_eq!(chats, [(20, "member".to_string())]);
+}
+
+#[test]
+fn a_backup_copy_keeps_who_left() {
+    // spec 008 FR-013, FR-014: a backup copy notices Bob leave Family and keeps him
+    let mut v = Viber::new();
+    v.backup(&[]);
+    v.writes("delete from ChatRelation where ChatID = 20 and ContactID = 3;");
+    v.backup(&[]);
+    let all = v.on_copy(&["--format", "json", "members", "Family", "--all"]);
+    let bob = all.iter().find(|r| r["name"] == "Bob").unwrap();
+    assert_eq!((bob["is_member"].as_bool(), bob["role"].as_str()), (Some(false), Some("former")), "{bob}");
+    assert!(bob["left_noticed"].as_str().is_some_and(|t| !t.is_empty()), "{bob}");
+    assert!(
+        v.on_copy(&["--format", "json", "members", "Family"]).iter().all(|r| r["name"] != "Bob"),
+        "only with --all"
+    );
+    let noticed: Vec<(String, bool)> = v
+        .on_copy(&["--format", "json", "members", "Family", "--history"])
+        .iter()
+        .map(|e| (e["action"].as_str().unwrap().to_string(), e["noticed"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(noticed.last(), Some(&("left".to_string(), true)), "{noticed:?}");
+}

@@ -3,11 +3,12 @@ list chats, newest first
 Usage: viberdb chats [OPTIONS]
 
 Options:
-      --grep <TEXT>    the name, the phone (in any form) or a member of the chat contains TEXT
-      --kind <KIND>    [possible values: group, direct, community]
-      --all            also chats without messages
-      --limit <LIMIT>  
-  -h, --help           Print help
+      --grep <TEXT>       the name, the phone (in any form) or a member of the chat contains TEXT
+      --kind <KIND>       [possible values: group, direct, community]
+      --all               also chats without messages
+      --limit <LIMIT>     
+      --member <CONTACT>  only the chats this contact is in (id, name, part of the name, phone), with its role
+  -h, --help              Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

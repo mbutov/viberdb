@@ -80,6 +80,11 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   (участники), `--with-messages`. `-o FILE` записывает vCard (`.vcf`) или CSV (`.csv`) адресной книги
   (`--all-known` - все контакты; `--photos`; `--force`) и выводит сводку; пишет файл: только по просьбе
   пользователя.
+  у строк есть `match`.
+- `members CHAT [--all] [--role ROLE[,ROLE]] [--sort messages|last|name] [--history]` - участники чата с
+  `role` (member, admin, watcher, limited, former), `messages`, `last`, `is_member`; `--history` - вступления,
+  выходы и удаления (`action`, `by`; `noticed` в резервной копии). `chats --member CONTACT` - чаты, где есть
+  этот человек.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - один чат по
   времени.
 - `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me] [--type T[,T]] [--deleted]

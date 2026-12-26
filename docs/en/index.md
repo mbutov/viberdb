@@ -174,8 +174,9 @@ the chat name, the phone of the other person and the names and phones of group m
 | Command | What it does |
 | --- | --- |
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
-| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--all`, `--limit`) |
+| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--member CONTACT`, `--all`, `--limit`) |
 | `contacts` | contact ids, phones, names (`--grep`, `--chat`, `--with-messages`); `-o FILE` writes them as vCard or CSV ([address book](#address-book)) |
+| `members CHAT` | the members of a chat: role, messages, the last one (`--all`, `--role`, `--sort`); `--history` the joins and leaves ([members](#members)) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
 | `stats` | how many messages by chat, author, type, period, hour or day of week; without `--by` a summary ([statistics](#statistics)) |
@@ -261,6 +262,21 @@ Around the matches and overview:
 * `--summary` (`--by chat`, the only grouping) - a row per chat instead of the messages: `chat_id`,
   `chat`, `kind`, `messages` (matches), `first`, `last`; every match counts, `--limit` limits the rows;
   the most matches first. No texts: a cheap first look before reading.
+
+### Members
+
+`members CHAT` lists the members of a chat: `contact_id`, `name`, `client_name`, `phone`, `me`, `role`
+(`member`, `admin`, `watcher`, `limited`; Viber keeps no owner of a group), `messages` and `last` (theirs
+in this chat), `is_member`. Admins come first, then by name (`--sort messages|last|name`); `--role
+ROLE[,...]` keeps some roles. `--all` adds former members (`former`), those a backup copy noticed leaving
+(`left_noticed`), and authors who are not in the list (`is_member` false). The list of a community or a
+channel may be incomplete: stderr says so. `chats --member CONTACT` lists the chats a person is in, with
+their `role`.
+
+`members CHAT --history` lists who joined, left or was removed and by whom, from the service messages
+Viber keeps (`time`, `contact_id`, `name`, `action` `joined`, `left`, `removed`, `by_contact_id`, `by`);
+on a backup copy also the changes it noticed between two updates (`noticed` true, the time it noticed
+them), unless Viber keeps the same event.
 
 ### Message records
 

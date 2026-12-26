@@ -33,6 +33,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `contacts` (spec 006): the fields `client_name`, `birthday`, `in_address_book`; `--chat`, `--with-messages`;
   `-o FILE` writes the address book (`--all-known`: every contact) as vCard (with `--photos`) or CSV, private,
   never inside the profile, and prints a summary.
+* `members CHAT` (spec 008): the members with `role`, `messages`, `last`, `is_member`; `--all`, `--role`, `--sort`;
+  `--history` the joins, leaves and removals from the service messages of Viber and, in a backup copy, the
+  changes it noticed; `chats --member CONTACT` with the `role` of the person; an MCP tool.
 
 ## 0.10.1 (2026-12-25)
 

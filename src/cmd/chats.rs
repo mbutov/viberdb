@@ -4,9 +4,11 @@ use clap::{Args, ValueEnum};
 
 use super::render::chars;
 use super::{Ctx, Status};
-use crate::base::error::Result;
+use std::collections::HashMap;
+
+use crate::base::error::{Result, fail};
 use crate::base::json::field;
-use crate::history::{Chat, Data, Grep};
+use crate::history::{Author, Chat, Data, Grep};
 use crate::out::{Row, Sink};
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -39,6 +41,9 @@ pub struct Params {
     pub all: bool,
     #[arg(long)]
     pub limit: Option<usize>,
+    /// only the chats this contact is in (id, name, part of the name, phone), with its role
+    #[arg(long, value_name = "CONTACT")]
+    pub member: Option<String>,
 }
 
 /// Whether a chat is listed, and with --grep what it matched by.
@@ -51,13 +56,39 @@ fn wanted(data: &Data, grep: Option<&Grep>, p: &Params, c: &Chat) -> Option<Opti
     (c.kind == kind && (p.all || c.messages != 0)).then_some(matched)
 }
 
+/// `--member`: the role of the contact (any of its contacts) in each chat it is in (spec 008 FR-006).
+fn member_roles(data: &Data, spec: &str) -> Result<HashMap<i64, String>> {
+    let ids = match data.resolve_author(spec)? {
+        Author::Contacts(ids) => ids,
+        Author::Me => return fail("--member needs another person; every chat has you"),
+    };
+    let mut out = HashMap::new();
+    for ((chat, contact), role) in data.roles()? {
+        if ids.contains(&contact) {
+            out.insert(chat, super::members::role_name(role));
+        }
+    }
+    Ok(out)
+}
+
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.open(sink)?;
     let grep = p.grep.as_deref().filter(|g| !g.is_empty()).map(Grep::new);
+    let roles = p.member.as_deref().filter(|m| !m.is_empty()).map(|m| member_roles(&o.data, m)).transpose()?;
     let mut n = 0;
     for c in o.data.chats()? {
         let Some(matched) = wanted(&o.data, grep.as_ref(), p, c) else { continue };
+        let role = match &roles {
+            Some(r) => match r.get(&c.id) {
+                Some(role) => Some(role.clone()),
+                None => continue,
+            },
+            None => None,
+        };
         let mut d = c.json();
+        if let Some(role) = role {
+            d.insert("role".into(), role.into());
+        }
         let phones = field(&d, "phones");
         let mut text = format!(
             "{:>6}  {:6}  {:>6}  {:16}  {}{}",

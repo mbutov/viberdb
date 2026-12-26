@@ -8,6 +8,7 @@ Commands:
   chats        list chats, newest first
   contacts     list contacts
   messages     messages of one chat
+  members      the members of a chat: role, messages, the last one; --history the joins and leaves
   search       find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
   calls        the call log: calls with the other party, direction, outcome and duration, newest first; totals
   stats        how many messages, by chat, author, type, period, hour or day of week; without --by a summary

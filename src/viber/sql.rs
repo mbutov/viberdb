@@ -32,6 +32,12 @@ pub fn contact_extras(con: &Connection) -> Result<String> {
     Ok(format!("select ContactID, {}, {} from Contact", col("DateOfBirth"), col("DownloadID")))
 }
 
+/// The members of chats with their roles (spec 008): chat, contact, `PGRole` (null when the table has none).
+pub fn member_roles(con: &Connection) -> Result<String> {
+    let role = if columns(con, "main", "ChatRelation")?.iter().any(|c| c == "PGRole") { "PGRole" } else { "null" };
+    Ok(format!("select ChatID, ContactID, {role} from ChatRelation"))
+}
+
 /// Members of chats: chat, contact.
 pub const MEMBERS: &str = "select ChatID, ContactID from ChatRelation";
 

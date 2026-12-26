@@ -19,6 +19,7 @@ mod forget;
 mod info;
 mod install;
 mod links;
+mod members;
 mod messages;
 mod render;
 mod search;
@@ -54,6 +55,8 @@ pub enum Command {
     Contacts(contacts::Params),
     /// messages of one chat
     Messages(messages::Params),
+    /// the members of a chat: role, messages, the last one; --history the joins and leaves
+    Members(members::Params),
     /// find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
     Search(search::Params),
     /// the call log: calls with the other party, direction, outcome and duration, newest first; totals
@@ -101,9 +104,8 @@ pub fn accepts(name: &str) -> Accepts {
     let all = Accepts { source: true, plain: None, backup: None, mcp: None };
     let writes = Some("it writes or changes files; it is not a tool");
     match name {
-        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "stats" | "attachments" | "links" | "sql" => {
-            all
-        }
+        "info" | "chats" | "contacts" | "messages" | "members" | "search" | "calls" | "stats" | "attachments"
+        | "links" | "sql" => all,
         "decrypt" => Accepts {
             backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"),
             mcp: writes,
@@ -137,6 +139,7 @@ impl Command {
             Command::Chats(_) => "chats",
             Command::Contacts(_) => "contacts",
             Command::Messages(_) => "messages",
+            Command::Members(_) => "members",
             Command::Search(_) => "search",
             Command::Calls(_) => "calls",
             Command::Stats(_) => "stats",
@@ -193,6 +196,7 @@ impl Command {
             Command::Chats(p) => chats::run(ctx, p, sink),
             Command::Contacts(p) => contacts::run(ctx, p, sink),
             Command::Messages(p) => messages::run(ctx, p, sink),
+            Command::Members(p) => members::run(ctx, p, sink),
             Command::Search(p) => search::run(ctx, p, sink),
             Command::Calls(p) => calls::run(ctx, p, sink),
             Command::Stats(p) => stats::run(ctx, p, sink),

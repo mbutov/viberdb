@@ -42,6 +42,11 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   any form by its last 9 digits; rows get `match`. Also `client_name`,
   `birthday`, `in_address_book`; `--chat`, `--with-messages`; `-o FILE` (spec
   006, `cmd/contacts_file.rs`): vCard 3.0 or CSV, private, never in the profile.
+  any form by its last 9 digits; rows get `match`.
+* `members CHAT [--all] [--role] [--sort] [--history]` - the members of a chat
+  (spec 008, `cmd/members.rs`): roles by `PGRole` (`members::role_name`), counts
+  of `messages`, the left ones of a backup copy (`ViberdbMembers`); `--history`
+  from the service messages 66, 67, 69, 77 (`Body` is the MID). `chats --member`.
 * `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files]
   [--deleted]` - one chat in time order; `--files` adds `local_path` of
   attachments; `--deleted` only messages deleted in Viber (type `deleted`, or
