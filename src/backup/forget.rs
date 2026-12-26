@@ -215,9 +215,10 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
             rows.push(row(&entry.id, "journal", n));
         }
         if back > 0 {
+            let left = if dry_run { "would leave" } else { "left" };
             notes.push(format!(
-                "viberdb: account {}: {back} chats left the copy that the chat filter still takes: the next `backup` \
-                 brings back what Viber has of them; name them in `[backup] exclude` to keep them out",
+                "viberdb: account {}: {back} chats {left} the copy that the chat filter still takes: the next \
+                 `backup` brings back what Viber has of them; name them in `[backup] exclude` to keep them out",
                 entry.id
             ));
         }
