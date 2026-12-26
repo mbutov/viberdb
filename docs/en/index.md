@@ -179,6 +179,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
 | `calls` | the call log: the other party, direction, outcome, duration, newest first; totals ([calls](#calls)) |
+| `links [CHAT]` | the links of a chat or of every chat: address, site, title of the preview; never opened ([links](#links)) |
 | `attachments [CHAT]` | where the files of a chat (or of every chat) are on disk, with filters; `--copy-to DIR` copies them, `--summary` totals ([attachments](#attachments)) |
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md), [codes](codes.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
@@ -369,6 +370,21 @@ that no message refers to (status `orphan`; in the totals the row `orphans`). `-
 `DIR/YYYY-MM/<time>_<sender>[_thumb].<ext>` (without a chat in `DIR/<chat id>/`), private to the user; a
 file copied before is not copied again, another file of the same name gets `_N`; DIR may not be inside
 the Viber profile.
+
+### Links
+
+`links CHAT` lists the addresses of a chat in time order, without CHAT those of every chat, newest first:
+the URL of a link message (with `title`, the title of its preview) and every `http://` or `https://`
+address in texts and captions. A record: `time`, `chat_id`, `chat`, `sender`, `url`, `title`, `domain`
+(the site, without `www.`), `token`, `forwarded`. viberdb never opens them: no network.
+
+```bash
+viberdb links --domain youtube.com --since 2026-01-01   # videos sent this year (with m.youtube.com)
+viberdb links --summary                                 # the sites, most links first
+```
+
+Filters: `--from CONTACT|me`, `--since`, `--until`, `--domain SITE` (and its subdomains), `--deleted`.
+`--summary --by domain|chat|from|month` gives a row per value: `links`, `first`, `last`.
 
 ### Export of chats
 

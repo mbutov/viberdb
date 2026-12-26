@@ -24,6 +24,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `--orphans`, `--summary --by type|chat|from|month` with a total row; records add `chat_id`, `chat`,
   `file_size`, `disk_size`, `forwarded`; with `--plain` the status is `no_profile`; `--copy-to` without a chat
   writes a directory per chat, private files, and refuses a directory inside the profile.
+* `links` (spec 010): the addresses of link messages and of `http(s)://` in texts with `url`, `title`, `domain`;
+  `--from`, `--since`, `--until`, `--domain` (with subdomains), `--deleted`, `--summary --by
+  domain|chat|from|month`; an MCP tool; never opened.
 
 ## 0.10.1 (2026-12-25)
 

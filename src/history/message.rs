@@ -285,6 +285,7 @@ impl Data {
                 || flag.as_i64().is_some_and(|f| f & FORWARDED_FLAG != 0)
                 || (outgoing && cflag.as_i64().is_some_and(|f| f & FORWARDED_CLIENT_FLAG != 0))
         });
+        let link = link_of(&kind, &info);
         Message {
             event_id: id.as_i64().unwrap_or(0),
             time: ts_local(ts),
@@ -311,6 +312,7 @@ impl Data {
             local_path: None,
             call,
             contact_id: contact_id.as_i64(),
+            link,
         }
     }
 }
@@ -325,6 +327,13 @@ fn call_of(info: &Map<String, Value>, duration: &Value) -> Call {
     let codes = info.get("desktop_info");
     let code = |k: &str| codes.and_then(|d| d.get(k)).cloned().unwrap_or(Value::Null);
     Call::new(code("call_type"), code("call_status"), duration.clone())
+}
+
+/// The URL and the title of the preview of a link message (`Info.URL`, `Title`), if it has a URL.
+fn link_of(kind: &str, info: &Map<String, Value>) -> Option<(String, Value)> {
+    let url = info.get("URL").and_then(Value::as_str).filter(|u| kind == "link" && !u.is_empty())?;
+    let title = info.get("Title").filter(|t| t.as_str().is_some_and(|t| !t.is_empty())).cloned();
+    Some((url.to_string(), title.unwrap_or(Value::Null)))
 }
 
 /// The kind of a message by its event type and code: text, photo, ... reaction, typeN, unknown.

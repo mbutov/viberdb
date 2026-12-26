@@ -94,6 +94,8 @@ pub struct Message {
     pub call: Option<Call>,
     /// the contact of the sender (not in the record: `sender` names it)
     pub contact_id: Option<i64>,
+    /// a link message: the URL and the title of its preview (`Info.URL`, `Title`; not in the record, spec 010)
+    pub link: Option<(String, Value)>,
 }
 
 impl Message {

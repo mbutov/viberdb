@@ -96,6 +96,9 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   (`connected`, `not_connected`, `answered_elsewhere`), `duration` (seconds), `kind`, `called_back` (a
   missed call: when the owner called back). "Who called and did not get through": `calls --missed --since
   T`. Viber does not store audio or video (`call_media` null) nor calls made only on the phone.
+- `links [CHAT] [--from CONTACT|me] [--since T] [--until T] [--domain SITE] [--deleted]
+  [--summary [--by domain|chat|from|month]]` - the addresses of link messages and of `http(s)://` in texts
+  (without CHAT: of every chat, newest first): `url`, `title` (of the preview), `domain`; never opened.
 - `attachments [CHAT] [--type photo,video,voice,file] [--from CONTACT|me] [--since T] [--until T]
   [--found|--missing] [--deleted] [--orphans] [--copy-to DIR] [--summary [--by type|chat|from|month]]` -
   where the files of a chat (without CHAT: of every chat, newest first) are on disk: `status` (`file`,
