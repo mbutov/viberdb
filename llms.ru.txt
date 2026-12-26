@@ -76,7 +76,10 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
 - `contacts [--grep T]` - номера, телефоны и имена контактов; `--grep` ищет в имени, имени в Viber и
   телефоне. Имена сравниваются без учёта регистра, "ё" как "е". Телефон находится в любой записи
   (`80291234567`, `(029) 123 45 67`, `+375 29 123-45-67`: сравниваются последние 9 цифр). С `--grep`
-  у строк есть `match`.
+  у строк есть `match`. В строках есть ещё `client_name`, `birthday`, `in_address_book`. `--chat CHAT`
+  (участники), `--with-messages`. `-o FILE` записывает vCard (`.vcf`) или CSV (`.csv`) адресной книги
+  (`--all-known` - все контакты; `--photos`; `--force`) и выводит сводку; пишет файл: только по просьбе
+  пользователя.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - один чат по
   времени.
 - `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me] [--type T[,T]] [--deleted]

@@ -175,7 +175,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | --- | --- |
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
 | `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--all`, `--limit`) |
-| `contacts` | contact ids, phones, names (`--grep`) |
+| `contacts` | contact ids, phones, names (`--grep`, `--chat`, `--with-messages`); `-o FILE` writes them as vCard or CSV ([address book](#address-book)) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
 | `stats` | how many messages by chat, author, type, period, hour or day of week; without `--by` a summary ([statistics](#statistics)) |
@@ -366,6 +366,28 @@ was noticed, `chat_id`, `chat`, `token` and `deleted_for`: `everyone` or `me`; n
   they follow a running Viber.
 * `watch` stops on Ctrl+C, when its reader goes (closed pipe) and when the cache is removed
   (`uninstall`).
+
+### Address book
+
+`contacts` records have `id`, `name`, `phone`, `client_name` (the name the person gave in Viber),
+`birthday` (`YYYY-MM-DD`, empty when unknown) and `in_address_book`. The choice narrows them, all at
+once: `--grep TEXT`, `--chat CHAT` (its members), `--with-messages` (people you have messages with).
+
+`contacts -o FILE` writes them into a file instead, by its extension: `.vcf` - vCard cards (name, phone
+in the international format, the name in Viber as a nickname, the birthday, the category Viber, a card id
+that stays the same between runs) that Google Contacts, the Contacts of macOS and iOS, Android, Thunderbird
+and Outlook import; `.csv` - a table (`id`, `name`, `client_name`, `phone`, `birthday`,
+`in_address_book`; UTF-8 with a BOM, `;` between fields). `--as vcard|csv` for another extension. Only the
+people of your address book by default, every contact Viber knows with `--all-known` (their phones with
+`--phones`); `--photos` puts the photos found in the profile (or the backup copy) into the cards. The file
+is private; a file inside the Viber profile is refused; an existing file that is not a vCard or CSV file
+needs `--force`; `-o -` is refused (the export is a file). stdout gets a summary: `path`, `format`,
+`contacts`, `skipped_no_phone`, `no_photo`, `bytes`.
+
+```bash
+viberdb contacts -o contacts.vcf --photos            # the address book with photos, for the phone
+viberdb contacts --chat "Our house" -o house.csv     # the neighbours of a house chat, as a table
+```
 
 ### Attachments
 

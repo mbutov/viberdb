@@ -30,6 +30,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `stats` (spec 007): counts of messages without any text; a summary, or `--by` one or two of chat, from, type,
   year, month, week, day, hour, weekday (with zeros for periods, hours and days); the filters of `search`;
   `--sort`, `--limit`; an MCP tool.
+* `contacts` (spec 006): the fields `client_name`, `birthday`, `in_address_book`; `--chat`, `--with-messages`;
+  `-o FILE` writes the address book (`--all-known`: every contact) as vCard (with `--photos`) or CSV, private,
+  never inside the profile, and prints a summary.
 
 ## 0.10.1 (2026-12-25)
 

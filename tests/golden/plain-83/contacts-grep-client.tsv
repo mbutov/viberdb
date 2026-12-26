@@ -1,2 +1,2 @@
-id	name	phone	match
-3	Bobby		client_name
+id	name	phone	client_name	birthday	in_address_book	match
+3	Bobby		Bobby		false	client_name

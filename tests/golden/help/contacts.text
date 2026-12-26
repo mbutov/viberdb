@@ -3,8 +3,15 @@ list contacts
 Usage: viberdb contacts [OPTIONS]
 
 Options:
-      --grep <TEXT>  the name, the name in Viber or the phone (in any form) contains TEXT
-  -h, --help         Print help
+      --grep <TEXT>       the name, the name in Viber or the phone (in any form) contains TEXT
+      --chat <CHAT>       only the members of this chat (id, name, part of the name or phone of a direct chat)
+      --with-messages     only people the owner has messages with: they wrote, or a direct chat with them has messages
+  -o, --output <FILE>     write the contacts into FILE (.vcf: vCard, .csv: CSV) instead of printing them; a summary is printed
+      --as <FILE_FORMAT>  the format of FILE when its extension does not say [possible values: vcard, csv]
+      --all-known         with -o: every contact Viber knows, not only those of the address book
+      --photos            with -o to vCard: the photos of the contacts found in the profile or the backup copy
+      --force             with -o: replace FILE also when it is not a vCard or CSV file
+  -h, --help              Print help
 
 where the data is:
       --profile <DIR>         Viber profile directory or its copy (default: ~/.ViberPC, on macOS ~/Library/Application Support/ViberPC)

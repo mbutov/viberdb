@@ -31,6 +31,9 @@
 * `stats` (spec 007): счётчики сообщений без текста; сводка или `--by` одно-два измерения из chat, from, type,
   year, month, week, day, hour, weekday (с нулями для периодов, часов и дней); фильтры `search`; `--sort`,
   `--limit`; инструмент MCP.
+* `contacts` (spec 006): поля `client_name`, `birthday`, `in_address_book`; `--chat`, `--with-messages`;
+  `-o ФАЙЛ` записывает адресную книгу (`--all-known` - все контакты) в vCard (с `--photos`) или CSV, доступный
+  только пользователю, никогда внутри профиля, и выводит сводку.
 
 ## 0.10.1 (2026-12-25)
 

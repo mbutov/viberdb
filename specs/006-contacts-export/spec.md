@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-27); imports into address books to be checked (task T007)
 
 **Input**: User description: "Address book export: Viber contacts to vCard and CSV - which fields exist (names, phones, maybe avatars), choice of contacts, import back into phones and mail programs."
 
