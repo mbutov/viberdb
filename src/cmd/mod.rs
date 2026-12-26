@@ -94,11 +94,7 @@ pub fn accepts(name: &str) -> Accepts {
     let all = Accepts { source: true, plain: None, backup: None, mcp: None };
     let writes = Some("it writes or changes files; it is not a tool");
     match name {
-        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "sql" => all,
-        "attachments" => Accepts {
-            plain: Some("attachments need a profile: the files are found next to it (not with --plain)"),
-            ..all
-        },
+        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "attachments" | "sql" => all,
         "decrypt" => Accepts {
             backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"),
             mcp: writes,

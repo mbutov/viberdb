@@ -121,8 +121,9 @@ fn errors_go_to_stderr_with_exit_code() {
     let plain = db.to_str().unwrap();
     let (rc, out, err) = viberdb(&["--plain", plain, "messages", "nobody"]);
     assert_eq!((rc, out.as_str(), err.as_str()), (1, "", "viberdb: no chat matches 'nobody'; see `viberdb chats`\n"));
+    // spec 010: attachments of a plain copy are listed with the status no_profile (files are not looked for)
     let (rc, _, err) = viberdb(&["--plain", plain, "attachments", "10"]);
-    assert_eq!((rc, err.starts_with("viberdb: attachments need a profile")), (1, true), "{err}");
+    assert_eq!((rc, err.as_str()), (0, "files 0, thumbnails only 0, missing 0\n"), "{err}");
     assert_eq!(
         viberdb(&["--plain", plain, "sql", "delete from Events"]).2,
         "viberdb: sql only reads: this statement would write or change the connection\n"

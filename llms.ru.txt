@@ -98,8 +98,11 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   (`connected`, `not_connected`, `answered_elsewhere`), `duration` (секунды), `kind`, `called_back`
   (пропущенный звонок: когда владелец перезвонил). "Кто звонил и не дозвонился": `calls --missed --since
   T`. Viber не хранит, аудио это или видео (`call_media` null), и звонки, сделанные только на телефоне.
-- `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - где лежат файлы чата; копирует их в
-  другой каталог.
+- `attachments [CHAT] [--type photo,video,voice,file] [--from CONTACT|me] [--since T] [--until T]
+  [--found|--missing] [--deleted] [--orphans] [--copy-to DIR] [--summary [--by type|chat|from|month]]` -
+  где на диске файлы чата (без CHAT - всех чатов, сначала новые): `status` (`file`, `thumbnail`, `missing`,
+  `no_profile` с `--plain`, `orphan`), `path`, `file_size`, `disk_size`; копирует их в другой каталог.
+  "Сколько места занимают фото": `--summary`; голосовые сообщения на диске не хранятся.
 - `export CHAT... -o DIR [--since T] [--until T] [--deleted] [--force]` - записывает чаты в DIR
   страницами, которые браузер открывает без viberdb (без скриптов и сети), с копиями файлов и
   `messages.jsonl`; повторный запуск обновляет выгрузку. Команда пишет файлы: запускайте её, только когда

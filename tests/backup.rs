@@ -1626,3 +1626,65 @@ fn forget_files_only_keeps_the_messages() {
     assert_eq!(rows[0]["files"].as_i64(), Some(0), "not copied again: {rows:?}");
     assert_eq!(check(&v, false), (0, vec![]));
 }
+
+#[test]
+fn attachments_of_every_chat_with_filters_and_totals() {
+    // spec 010 US1-US3: no chat (newest first), the type, found and missing, totals, orphans, a plain copy
+    let v = with_files();
+    fs::write(v.profile.join("ViberDownloads").join("stray.txt"), "no message").unwrap();
+    let all = v.live(&["--format", "json", "attachments"]);
+    let tokens = |r: &[Value]| -> Vec<i64> { r.iter().filter_map(|a| a["token"].as_i64()).collect() };
+    assert_eq!(tokens(&all), [2003, 2002, 2001, 2000], "newest first");
+    let report = &all[3];
+    assert_eq!((report["chat_id"].as_i64(), report["chat"].as_str()), (Some(10), Some("Alice")), "{report}");
+    assert_eq!((report["file_size"].as_i64(), report["disk_size"].as_i64()), (Some(10), Some(10)), "{report}");
+    assert_eq!(tokens(&v.live(&["--format", "json", "attachments", "--type", "photo"])), [2001]);
+    let found = tokens(&v.live(&["--format", "json", "attachments", "--found"]));
+    let missing = tokens(&v.live(&["--format", "json", "attachments", "--missing"]));
+    assert!(missing.contains(&2002) && !found.contains(&2002), "{found:?} {missing:?}");
+    assert_eq!(found.len() + missing.len(), 4, "every attachment is found or missing");
+
+    let rows = v.live(&["--format", "json", "attachments", "--summary"]);
+    let total = rows.last().unwrap();
+    assert_eq!((total["row"].as_str(), total["files"].as_i64()), (Some("total"), Some(4)), "{rows:?}");
+    assert_eq!(total["missing"].as_i64(), Some(i64::try_from(missing.len()).unwrap()), "{total}");
+    let by_chat = v.live(&["--format", "json", "attachments", "--summary", "--by", "chat"]);
+    assert_eq!((by_chat[0]["chat_id"].as_i64(), by_chat[0]["chat"].as_str()), (Some(10), Some("Alice")));
+}
+
+#[test]
+fn attachments_orphans_a_plain_copy_and_copies_by_chat() {
+    let v = with_files();
+    fs::write(v.profile.join("ViberDownloads").join("stray.txt"), "no message").unwrap();
+
+    let orphans: Vec<String> = v
+        .live(&["--format", "json", "attachments", "--orphans"])
+        .iter()
+        .filter(|a| a["status"] == "orphan")
+        .map(|a| a["file_name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(orphans, ["stray.txt"], "only the file no message refers to");
+
+    // a plain copy: the files are not looked for
+    let plain = v.dir.path().join("plain-copy.db");
+    assert_eq!(v.run(&["decrypt", "-o", plain.to_str().unwrap()]).0, 0);
+    let (rc, out, err) =
+        v.bare(&["--plain", plain.to_str().unwrap(), "--account", PHONE, "--format", "json", "attachments"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(out.lines().all(|l| l.contains("\"status\":\"no_profile\"")), "{out}");
+
+    // --copy-to without a chat: a directory per chat, private files
+    let to = v.dir.path().join("copies");
+    let copied = v.live(&["--format", "json", "attachments", "--found", "--copy-to", to.to_str().unwrap()]);
+    let path = copied[0]["copied_to"].as_str().unwrap().to_string();
+    assert!(path.contains("/copies/10/2025-12/"), "{path}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let inside = v.profile.join("out");
+    let (rc, _, err) = v.run(&["attachments", "--copy-to", inside.to_str().unwrap()]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("inside the Viber profile"), "{err}");
+}

@@ -96,8 +96,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   (`connected`, `not_connected`, `answered_elsewhere`), `duration` (seconds), `kind`, `called_back` (a
   missed call: when the owner called back). "Who called and did not get through": `calls --missed --since
   T`. Viber does not store audio or video (`call_media` null) nor calls made only on the phone.
-- `attachments CHAT [--copy-to DIR] [--missing] [--deleted]` - where the files of a chat are; copy them
-  out.
+- `attachments [CHAT] [--type photo,video,voice,file] [--from CONTACT|me] [--since T] [--until T]
+  [--found|--missing] [--deleted] [--orphans] [--copy-to DIR] [--summary [--by type|chat|from|month]]` -
+  where the files of a chat (without CHAT: of every chat, newest first) are on disk: `status` (`file`,
+  `thumbnail`, `missing`, `no_profile` with `--plain`, `orphan`), `path`, `file_size`, `disk_size`; copy
+  them out. "How much space do photos take": `--summary`; voice messages are never on disk.
 - `export CHAT... -o DIR [--since T] [--until T] [--deleted] [--force]` - write chats into DIR as pages a
   browser opens without viberdb (no scripts, no network), with copies of their files and
   `messages.jsonl`; a repeated run updates the export. It writes files: run it only when the user asks.
