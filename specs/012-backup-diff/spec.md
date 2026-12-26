@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-27)
 
 **Input**: User description: "What appeared, what changed (edits) and what was deleted between two backups or between a backup and the live history."
 

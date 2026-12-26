@@ -114,6 +114,9 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   `--backup DIR` reads the copy (`info`, `chats`, `contacts`, `messages`,
   `search`, `attachments`, `sql`; `decrypt`, `watch`, `events` refuse it).
   Run `backup` only when the user asked for a backup.
+* `diff OLD [NEW]` - differences of two sources (spec 012, `cmd/diff.rs`): by
+  token, content = text, type, file name, size, MD5; deletions only within the
+  period of the new side (not a community cleanup, not what only sources brought).
 * `forget DIR [--chat] [--since] [--until] [--message TOKEN] [--deleted-by-me]
   [--dry-run]` - chosen messages leave the backup copy (current and older
   histories rewritten with `secure_delete` and VACUUM, their files) and the

@@ -36,6 +36,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `members CHAT` (spec 008): the members with `role`, `messages`, `last`, `is_member`; `--all`, `--role`, `--sort`;
   `--history` the joins, leaves and removals from the service messages of Viber and, in a backup copy, the
   changes it noticed; `chats --member CONTACT` with the `role` of the person; an MCP tool.
+* `diff OLD [NEW]` (spec 012): what changed from a backup copy (or another source) to the live history or another
+  source: new messages, edits with `old_text`, deletions with the content the old source kept; `--summary`.
 
 ## 0.10.1 (2026-12-25)
 
