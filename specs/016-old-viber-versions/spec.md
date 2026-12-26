@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Draft
+**Status**: Implemented (2026-12-25)
 
 **Input**: User description: "viberdb must support old viber versions too, even if they are not encrypted. all schemas and migrations between them must be described in the documentation"
 

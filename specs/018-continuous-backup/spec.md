@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24); live checks on Linux and macOS are open (task T010)
 
 **Input**: User description (issue #174): "On the forum a user wants the backup saved all the time, live. `watch` does that as a side effect, but there is no such function. Plus the user has to deal with the configuration, the registration of a service and so on."
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-23)
 
 **Input**: User description: "`watch` and `events` work over the cache from 001, synced page by page, without a separate image in memory: after the live files change, the cache is synced (only the changed pages are written), then new messages, edits, reactions and deletions are reported. Requirements: latency (an event within 5 s), disk writes in proportion to the changed pages, several watchers at once (one sync per change, no interference), idle CPU while waiting, behavior on a burst of messages (debounce and rate limit, a configurable interval), deletions visible in `events` too if possible, cursor validity."
 

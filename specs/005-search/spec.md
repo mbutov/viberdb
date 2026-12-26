@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24); two checks for the owner are open (tasks T031, T034)
 
 **Input**: User description: "Search for chats and contacts (by name, by a phone number in any form, by members of groups) and for messages with filters: sender, message type (photo, file, link...), kind of chat, regular expressions, whole words, forms of Russian words, order and ranking, context around a match (messages before and after), output for agents."
 

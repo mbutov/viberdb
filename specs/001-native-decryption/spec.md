@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-23)
 
 **Input**: User description: "viberdb decrypts the account database by itself, without an installed Viber, its libraries or a helper program: it reads the profile files as bytes, finds the key, applies the WAL journal, keeps a decrypted copy in a cache on disk and quickly syncs it with the live database page by page."
 

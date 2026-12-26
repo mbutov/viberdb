@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24); docs and live quickstart checks are open (tasks T020, T021)
 
 **Input**: User description: "Chat export: the history of one chat into a separate directory together with all its photos, videos and files, in a form a person can read without viberdb, and in a machine-readable form (JSON Lines). Replies, reactions, edits, deleted messages, files that are not on disk, stable file names, a repeated run into the same directory, a date range, group chats."
 

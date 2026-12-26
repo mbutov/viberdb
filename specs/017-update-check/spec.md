@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24)
 
 **Input**: User description (issue #151): "Is there a check for a new version? If not, it must run periodically (a setting in the config) in the background; when a new version exists, write a mark into a file and on the next run print a suggestion to upgrade."
 
