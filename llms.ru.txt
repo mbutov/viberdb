@@ -98,6 +98,9 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
   (`connected`, `not_connected`, `answered_elsewhere`), `duration` (секунды), `kind`, `called_back`
   (пропущенный звонок: когда владелец перезвонил). "Кто звонил и не дозвонился": `calls --missed --since
   T`. Viber не хранит, аудио это или видео (`call_media` null), и звонки, сделанные только на телефоне.
+- `links [CHAT] [--from CONTACT|me] [--since T] [--until T] [--domain SITE] [--deleted]
+  [--summary [--by domain|chat|from|month]]` - адреса сообщений со ссылками и `http(s)://` в текстах (без
+  CHAT - всех чатов, сначала новые): `url`, `title` (превью), `domain`; viberdb их не открывает.
 - `attachments [CHAT] [--type photo,video,voice,file] [--from CONTACT|me] [--since T] [--until T]
   [--found|--missing] [--deleted] [--orphans] [--copy-to DIR] [--summary [--by type|chat|from|month]]` -
   где на диске файлы чата (без CHAT - всех чатов, сначала новые): `status` (`file`, `thumbnail`, `missing`,

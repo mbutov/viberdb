@@ -17,6 +17,7 @@ mod follow;
 mod forget;
 mod info;
 mod install;
+mod links;
 mod messages;
 mod render;
 mod search;
@@ -57,6 +58,8 @@ pub enum Command {
     Calls(calls::Params),
     /// files of a chat: where they are, copy them out
     Attachments(attachments::Params),
+    /// the links of a chat or of every chat: the address, the site, the title of the preview; totals
+    Links(links::Params),
     /// run SQL on the decrypted copy (read-only)
     Sql(sql::Params),
     /// follow a running Viber: print new messages, edits, reactions and deletions until stopped
@@ -94,7 +97,7 @@ pub fn accepts(name: &str) -> Accepts {
     let all = Accepts { source: true, plain: None, backup: None, mcp: None };
     let writes = Some("it writes or changes files; it is not a tool");
     match name {
-        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "attachments" | "sql" => all,
+        "info" | "chats" | "contacts" | "messages" | "search" | "calls" | "attachments" | "links" | "sql" => all,
         "decrypt" => Accepts {
             backup: Some("decrypt works with a Viber profile, not with a backup copy (--backup)"),
             mcp: writes,
@@ -131,6 +134,7 @@ impl Command {
             Command::Search(_) => "search",
             Command::Calls(_) => "calls",
             Command::Attachments(_) => "attachments",
+            Command::Links(_) => "links",
             Command::Sql(_) => "sql",
             Command::Watch(_) => "watch",
             Command::Events(_) => "events",
@@ -185,6 +189,7 @@ impl Command {
             Command::Search(p) => search::run(ctx, p, sink),
             Command::Calls(p) => calls::run(ctx, p, sink),
             Command::Attachments(p) => attachments::run(ctx, p, sink),
+            Command::Links(p) => links::run(ctx, p, sink),
             Command::Sql(p) => sql::run(ctx, p, sink),
             Command::Watch(p) => watch::run(ctx, p, sink),
             Command::Events(p) => events::run(ctx, p, sink),

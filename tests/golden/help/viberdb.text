@@ -11,6 +11,7 @@ Commands:
   search       find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
   calls        the call log: calls with the other party, direction, outcome and duration, newest first; totals
   attachments  files of a chat: where they are, copy them out
+  links        the links of a chat or of every chat: the address, the site, the title of the preview; totals
   sql          run SQL on the decrypted copy (read-only)
   watch        follow a running Viber: print new messages, edits, reactions and deletions until stopped
   events       print what Viber recorded after a cursor, then the new cursor (for agents that look from time to time)

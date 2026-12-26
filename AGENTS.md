@@ -62,6 +62,10 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   the call log (spec 009, `cmd/calls.rs`): every call read once with its
   other party and `called_back`; `call_outcome` by `history::record::Call`
   (status 9, 6, else the duration); `call_media` stays null.
+* `links [CHAT] [--from] [--since] [--until] [--domain] [--deleted] [--summary
+  --by domain|chat|from|month]` - addresses of link messages (`Message::link`,
+  `Info.URL`, `Title`) and of `http(s)://` in texts (spec 010, `cmd/links.rs`); no
+  network.
 * `attachments [CHAT] [--type] [--from] [--found|--missing] [--deleted]
   [--orphans] [--copy-to DIR] [--summary --by type|chat|from|month]` - where the
   files of a chat (or of every chat) are on disk (spec 010, `cmd/attachments.rs`);

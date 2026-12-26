@@ -25,6 +25,9 @@
   `--summary --by type|chat|from|month` с итоговой строкой; в записях добавлены `chat_id`, `chat`,
   `file_size`, `disk_size`, `forwarded`; с `--plain` статус `no_profile`; `--copy-to` без чата пишет каталог
   на чат, файлы доступны только пользователю, каталог внутри профиля отклоняется.
+* `links` (spec 010): адреса сообщений со ссылками и `http(s)://` в текстах с `url`, `title`, `domain`; `--from`,
+  `--since`, `--until`, `--domain` (с поддоменами), `--deleted`, `--summary --by domain|chat|from|month`;
+  инструмент MCP; адреса не открываются.
 
 ## 0.10.1 (2026-12-25)
 

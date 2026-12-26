@@ -22,11 +22,11 @@
 
 ## Phase 3: links
 
-- [ ] T009 `cmd/links.rs`: URLs of link messages and of `http(s)://` in texts; `domain`; filters `--chat`,
+- [x] T009 `cmd/links.rs`: URLs of link messages and of `http(s)://` in texts; `domain`; filters `--chat`,
   `--from`, `--since`, `--until`, `--domain`, `--deleted`; no network
-- [ ] T010 `--summary --by domain|chat|from|month`
-- [ ] T011 tests on 27.x and 29.x; an MCP tool
-- [ ] T012 docs (en, ru), `llms.txt`, `llms.ru.txt`, `AGENTS.md`, `changes.md`
+- [x] T010 `--summary --by domain|chat|from|month`
+- [x] T011 tests on 27.x and 29.x; an MCP tool
+- [x] T012 docs (en, ru), `llms.txt`, `llms.ru.txt`, `AGENTS.md`, `changes.md`
 
 ## Phase 4: Checks
 
