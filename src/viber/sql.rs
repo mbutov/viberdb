@@ -1,7 +1,8 @@
 //! SQL over the tables of Viber. Messages and reactions come as one normalized subquery with the same
 //! columns for every schema: EventID, TimeStamp, Direction, etype, ChatID, ContactID, Token, mtype, Body,
-//! Info, PayloadPath, ThumbnailPath, flag, cflag (`MESSAGE_COLUMNS`; the flag of the message and the client
-//! flag, 0 when the database has none); the code above it does not see the schema.
+//! Info, PayloadPath, ThumbnailPath, flag, cflag, duration (`MESSAGE_COLUMNS`; the flag of the message and the
+//! client flag, 0 when the database has none; the duration of a call in seconds, null for other rows, spec 009);
+//! the code above it does not see the schema.
 
 use rusqlite::Connection;
 
@@ -10,7 +11,7 @@ use super::schema::{Generation, Layout, columns};
 use crate::base::error::Result;
 
 /// The number of columns of `messages`.
-pub const MESSAGE_COLUMNS: usize = 14;
+pub const MESSAGE_COLUMNS: usize = 15;
 
 /// The token of the message an edit event changes (Info.edit.token), else null; `e.Info` of `messages`.
 /// Info is checked first: json_extract fails on text that is not JSON.
@@ -48,12 +49,12 @@ pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
     };
     match (layout.generation, reactions_of) {
         (Generation::V29, Some(owner)) => {
-            format!("({} union all {})", messages_29(&flags("Events", "MessageFlag")), reactions_29(owner))
+            format!("({} union all {})", messages_29(layout, &flags("Events", "MessageFlag")), reactions_29(owner))
         }
-        (Generation::V29, None) => format!("({})", messages_29(&flags("Events", "MessageFlag"))),
+        (Generation::V29, None) => format!("({})", messages_29(layout, &flags("Events", "MessageFlag"))),
         (Generation::V27, _) => format!(
             "(select e.EventID, e.TimeStamp, e.Direction, e.Type etype, e.ChatID, e.ContactID, e.Token, \
-             m.Type mtype, {} Body, m.Info, m.PayloadPath, m.ThumbnailPath, {} \
+             m.Type mtype, {} Body, m.Info, m.PayloadPath, m.ThumbnailPath, {}, null duration \
              from Events e left join Messages m on m.EventID = e.EventID \
              where e.Type in ({}){})",
             // the number of a sticker, where 29.x keeps it (spec 003 FR-018; as the migration 69 -> 83)
@@ -68,28 +69,32 @@ pub fn messages(layout: Layout, reactions_of: Option<i64>) -> String {
             } else {
                 EVENT_MESSAGE.to_string()
             },
-            if layout.calls_table { format!(" union all {}", calls_27()) } else { String::new() }
+            if layout.calls_table { format!(" union all {}", calls_27(layout)) } else { String::new() }
         ),
     }
 }
 
 /// 27.x: the calls (Events.Type 1 with a row of Calls) as messages of type CALL, with `call_type` and
 /// `call_status` in the Info of 29.x (spec 016 FR-011): the same record on every schema.
-fn calls_27() -> String {
+fn calls_27(layout: Layout) -> String {
+    let duration = if layout.call_duration { "c.Duration" } else { "null" };
     format!(
         "select e.EventID, e.TimeStamp, e.Direction, {EVENT_MESSAGE} etype, e.ChatID, e.ContactID, e.Token, \
          {CALL} mtype, null Body, \
          json_object('desktop_info', json_object('call_type', c.Type, 'call_status', c.Status)) Info, \
-         null PayloadPath, null ThumbnailPath, 0 flag, 0 cflag \
+         null PayloadPath, null ThumbnailPath, 0 flag, 0 cflag, {duration} duration \
          from Events e join Calls c on c.EventID = e.EventID where e.Type = {EVENT_CALL}"
     )
 }
 
 /// 29.x: the messages in the columns of `messages`, with the flag columns `flags`.
-fn messages_29(flags: &str) -> String {
+fn messages_29(layout: Layout, flags: &str) -> String {
+    // Events.Duration is a call in seconds, a voice message in ms: only that of a call
+    let duration =
+        if layout.call_duration { format!("case when MessageType = {CALL} then Duration end") } else { "null".into() };
     format!(
         "select EventID, TimeStamp, Direction, {EVENT_MESSAGE} etype, ChatID, ContactID, Token, \
-         MessageType mtype, Body, Info, PayloadPath, ThumbnailPath, {flags} from Events"
+         MessageType mtype, Body, Info, PayloadPath, ThumbnailPath, {flags}, {duration} duration from Events"
     )
 }
 
@@ -98,7 +103,7 @@ fn reactions_29(owner: i64) -> String {
     format!(
         "select ReactionID EventID, TimeStamp, ContactID = {owner} Direction, {EVENT_REACTION} etype, ChatID, \
          ContactID, Token, null mtype, MessageToken Body, null Info, null PayloadPath, null ThumbnailPath, \
-         0 flag, 0 cflag from Reactions"
+         0 flag, 0 cflag, null duration from Reactions"
     )
 }
 
@@ -245,8 +250,11 @@ pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID =
 /// for the messages, chats and members; empty for every chat.
 pub fn content(layout: Layout, reactions_of: Option<i64>, without: &str) -> Vec<String> {
     let w = |alias: &str| if without.is_empty() { String::new() } else { format!(" where {alias}ChatID {without}") };
+    // the 14 columns hashed before the duration came (spec 009): a copy is not built anew for it
+    let hashed = "e.EventID, e.TimeStamp, e.Direction, e.etype, e.ChatID, e.ContactID, e.Token, e.mtype, e.Body, \
+                  e.Info, e.PayloadPath, e.ThumbnailPath, e.flag, e.cflag";
     vec![
-        format!("select * from {} e{} order by e.etype, e.EventID", messages(layout, reactions_of), w("e.")),
+        format!("select {hashed} from {} e{} order by e.etype, e.EventID", messages(layout, reactions_of), w("e.")),
         format!("select * from ({}){} order by 1", chat_rows(layout), w("")),
         format!("select * from ({MEMBERS}){} order by 1, 2", w("")),
         format!("select * from ({CONTACTS}) order by 1"),

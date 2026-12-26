@@ -43,6 +43,8 @@ pub struct Layout {
     pub calls_table: bool,
     /// 27.x: Messages.StickerID (29.x keeps the number in Events.Body)
     pub sticker_column: bool,
+    /// the duration of a call: Events.Duration (29.x), Calls.Duration (27.x)
+    pub call_duration: bool,
 }
 
 impl Generation {
@@ -68,6 +70,10 @@ impl Layout {
             client_flag: has_column(con, "main", table, "ClientFlag")?,
             calls_table: generation == Generation::V27 && has_column(con, "main", "Calls", "EventID")?,
             sticker_column: generation == Generation::V27 && has_column(con, "main", "Messages", "StickerID")?,
+            call_duration: match generation {
+                Generation::V27 => has_column(con, "main", "Calls", "Duration")?,
+                Generation::V29 => has_column(con, "main", "Events", "Duration")?,
+            },
         })
     }
 }

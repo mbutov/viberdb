@@ -9,6 +9,7 @@ Commands:
   contacts     list contacts
   messages     messages of one chat
   search       find messages whose text, file name, link, shared contact or pin contains TEXT, newest first
+  calls        the call log: calls with the other party, direction, outcome and duration, newest first; totals
   attachments  files of a chat: where they are, copy them out
   sql          run SQL on the decrypted copy (read-only)
   watch        follow a running Viber: print new messages, edits, reactions and deletions until stopped

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-26
 
-**Status**: Approved by the owner (2026-12-26)
+**Status**: Implemented (2026-12-26); the kind `business` waits for task T017
 
 **Input**: The owner (2026-12-26): "a chat filter for the backup (for example, only direct chats and groups, without business chats and channels; only chosen ones; all but some, and so on)"; "if something extra got into the backup, there must be a way to remove it".
 

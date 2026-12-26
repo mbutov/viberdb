@@ -178,6 +178,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `contacts` | contact ids, phones, names (`--grep`) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
+| `calls` | the call log: the other party, direction, outcome, duration, newest first; totals ([calls](#calls)) |
 | `attachments CHAT` | where the files of a chat are on disk; `--copy-to DIR` copies them, `--missing` lists the absent ones, `--deleted` only those of deleted messages |
 | `sql QUERY` | one reading SQL statement on the decrypted copy ([tables](schema.md), [codes](codes.md)); writes, `ATTACH`, `VACUUM INTO` and setting pragmas are refused |
 | `watch` | follow a running Viber: new messages, edits, reactions, deletions as they come (`--chat`, `--reactions`, `--since`, `--interval`) |
@@ -274,7 +275,32 @@ fields.
 
 `type`: text, photo, video, sticker, location, voice, formatted, link, contact (the text is the name
 and the phone), file, pin, deleted, service, call, reaction (with `--reactions`), `typeN` for unknown
-codes, `unknown` without a code.
+codes, `unknown` without a code. A record of type `call` also has `call_media` (null: Viber does not tell
+audio from video), `call_outcome` (`connected`, `not_connected`, `answered_elsewhere`), `call_type` and
+`call_status` (the codes of Viber, see [codes](codes.md#calls)) and `duration` (seconds, null when not
+recorded).
+
+### Calls
+
+`calls` lists the calls of the history, newest first (`--oldest`, `--limit N`): the time, the chat, the
+other party (`contact_id`, `contact`, `phone`), `direction` (`incoming`, `outgoing`), `call_outcome`,
+`duration` (`h:mm:ss` in the text), `kind` (`direct`, `group`) and the codes. The outcome: status 9 -
+`answered_elsewhere` (on another device of the account), 6 - `not_connected` (no answer, declined or
+cancelled: Viber does not tell them apart), otherwise `connected` when the duration is more than 0. Viber
+writes only the calls of this computer: a call made or answered only on the phone is not there.
+
+```bash
+viberdb calls --with "Ivan" --since 2026-12-01      # the calls with Ivan this month
+viberdb calls --missed --since 2026-12-25           # who called and did not get through
+viberdb calls --summary --by with                   # with whom and how long, most talk first
+```
+
+Filters (all must hold): `--with CONTACT`, `--chat CHAT`, `--since`, `--until`, `--direction
+incoming|outgoing`, `--outcome OUTCOME[,...]`, `--missed` (incoming `not_connected`; the record has
+`called_back`, the time of the first outgoing call to the same person after it), `--deleted` (marked in a
+backup copy). `--media audio|video` shows nothing: Viber does not store it. `--summary --by
+with|chat|month|year` gives a row per value: `calls`, `incoming`, `outgoing`, `missed`, `duration`
+(seconds), `first`, `last`.
 
 ### Following Viber
 
