@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-23
 
-**Status**: Draft
+**Status**: Implemented (2026-12-23)
 
 **Input**: the architecture review of 2026-12-23 and owner decisions: before 003-012, lay out the code in layers
 without changing behavior; records are types with a hand-written `json()`; a command is a function from

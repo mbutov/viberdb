@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-24
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24); the live install check is open (task T015)
 
 **Input**: User description (issue #155): "We need to publish the MCP server and the skill for viberdb. The skill and the MCP need to be registered as in bormo, so that they are found by search. I like the npx wrapper package: then the program itself can be run the same way."
 

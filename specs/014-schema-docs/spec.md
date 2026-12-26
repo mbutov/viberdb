@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-24); two checks are open (tasks T023, T024)
 
 **Input**: User description: "Add to the project separate documentation on the database schemas, constants and typical queries - it will be useful for agents to solve specific tasks through sql."
 

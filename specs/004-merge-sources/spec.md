@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Draft
+**Status**: Implemented (2026-12-25)
 
 **Input**: User description: "One history from several sources (an old backup and the current profile after a reinstall, backups from several machines) without repeats: messages have a global `token`; how repeats and differences such as an edited or deleted message are resolved, and how commands work with the merged history."
 
