@@ -150,6 +150,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.
+- `diff OLD [NEW] [--chat CHAT] [--since T] [--until T] [--reactions] [--summary [--by chat|month]]` -
+  what changed from OLD to NEW (a backup directory, a decrypted file, a profile; without NEW the live
+  history): records with `event` `message`, `edited` (`old_text`), `deleted` (`deleted_for`, the kept
+  content). "What did they delete since my backup": `diff DIR`.
 - `forget DIR [--chat CHAT]... [--since TIME] [--until TIME] [--message TOKEN]... [--deleted-by-me]
   [--export DIR]... [--dry-run]` - remove chosen messages (all filters hold, at least one) from the backup copy in DIR (its
   current and older histories, their files) and from the deletion journal of the cache, leaving no byte of

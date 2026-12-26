@@ -1829,3 +1829,49 @@ fn a_backup_copy_keeps_who_left() {
         .collect();
     assert_eq!(noticed.last(), Some(&("left".to_string(), true)), "{noticed:?}");
 }
+
+#[test]
+fn diff_shows_what_changed_since_the_backup() {
+    // spec 012 US1: after the backup a message comes, one is edited, one deleted for everyone, one for me
+    let mut v = Viber::new();
+    v.backup(&[]);
+    v.writes(&format!(
+        "{NEW_MESSAGE};
+         update Events set Body = 'hi, edited' where Token = 1001;
+         update Events set MessageType = 72, Body = null where Token = 1002;
+         delete from Events where Token = 1003;"
+    ));
+    let dir = v.backup_dir();
+    let rows = v.live(&["--format", "json", "diff", dir.to_str().unwrap()]);
+    let got: Vec<(String, i64, String)> = rows
+        .iter()
+        .map(|r| {
+            let scope = r.get("deleted_for").and_then(Value::as_str).unwrap_or("-");
+            (r["event"].as_str().unwrap().to_string(), r["token"].as_i64().unwrap(), scope.to_string())
+        })
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("edited".to_string(), 1001, "-".to_string()),
+            ("deleted".into(), 1002, "everyone".into()),
+            ("deleted".into(), 1003, "me".into()),
+            ("message".into(), 1004, "-".into())
+        ],
+        "{rows:?}"
+    );
+    assert_eq!((rows[0]["old_text"].as_str(), rows[0]["text"].as_str()), (Some("hi"), Some("hi, edited")));
+    assert_eq!(rows[1]["text"].as_str(), Some("ПРИВЕТ всем"), "the content the backup kept");
+    let total = v.live(&["--format", "json", "diff", dir.to_str().unwrap(), "--summary"]).pop().unwrap();
+    let counts: Vec<i64> = ["messages", "edited", "deleted", "deleted_everyone", "deleted_me"]
+        .iter()
+        .map(|k| total[*k].as_i64().unwrap())
+        .collect();
+    assert_eq!(counts, [1, 1, 2, 1, 1], "{total}");
+    // the sources are arguments
+    let (rc, _, err) = v.run(&["--backup", dir.to_str().unwrap(), "diff", dir.to_str().unwrap()]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("diff takes its sources as arguments"), "{err}");
+    // two sources: the copy against itself
+    assert!(v.live(&["--format", "json", "diff", dir.to_str().unwrap(), dir.to_str().unwrap()]).is_empty());
+}

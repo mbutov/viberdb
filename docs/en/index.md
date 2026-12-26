@@ -188,6 +188,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `events` | what was recorded after a cursor, deletions included, then the new cursor (`--after`, `--chat`, `--reactions`, `--limit`, `--wait`) |
 | `decrypt` | sync the decrypted copy in the cache and print its path; `-o FILE` writes it into a plain SQLite file (never inside the profile; `--force` replaces a non-SQLite file) |
 | `export CHAT... -o DIR` | write chats into `DIR` as pages a browser opens without viberdb, with their files and JSON Lines ([export](#export-of-chats)) |
+| `diff OLD [NEW]` | what changed from one source to another (a backup copy, a decrypted file, a profile; without NEW the live history): new, edited, deleted ([backup copy](#backup-copy)) |
 | `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
 | `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section, `--lang ru` in Russian) from the binary, without network |
 | `mcp` | an MCP server for agents on stdin and stdout ([MCP server](#mcp-server)) |
@@ -562,6 +563,16 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   the profile or from a source of `--add`, and a change in it alone writes nothing. What the copy already
   has of a chat skipped later stays as it was, not marked deleted, until `forget` removes it. The history
   is written compactly, so no free page holds a text of a skipped chat.
+* `viberdb diff DIR` shows what changed in Viber since the last update of the copy: records of
+  `messages` with `event` - `message` (new), `edited` (the new text, the previous one in `old_text`),
+  `deleted` (the content the copy kept, `deleted_for` `everyone` or `me` and `deleted_in_viber`).
+  `diff OLD NEW` compares two sources: two backup directories (or one restored for two dates by your
+  backup system), a decrypted file, a profile or its copy. Messages are matched by `token`; a change of
+  paths, read marks or reactions is no difference; what is gone but older than the new source, cleaned
+  up by a community or brought only by `--add` is not a deletion (a count on stderr). `--chat`,
+  `--since`, `--until`, `--reactions`; `--summary --by chat|month` counts `messages`, `edited`, `deleted`,
+  `deleted_everyone`, `deleted_me` with a total row. The sources are arguments: not `--backup`,
+  `--plain` or an MCP tool.
 * `viberdb forget DIR` removes chosen messages from the copy for good: its current and older histories
   (rewritten so that no byte of them is left), the files copied for them, and the deletion journal of
   the cache. All the filters given must hold, at least one: `--chat CHAT` (repeatable), `--since`,

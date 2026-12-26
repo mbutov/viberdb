@@ -11,6 +11,7 @@ mod contacts;
 mod contacts_file;
 mod ctx;
 mod decrypt;
+mod diff;
 mod docs;
 mod events;
 mod export;
@@ -77,6 +78,8 @@ pub enum Command {
     Backup(backup::Params),
     /// write chats into DIR as pages a browser opens without viberdb, with their files and JSON Lines
     Export(export::Params),
+    /// what changed from one source to another: new messages, edits, deletions with the content kept
+    Diff(diff::Params),
     /// remove chosen messages from a backup copy and the deletion journal of the cache, leaving no byte of them
     Forget(forget::Params),
     /// print the documentation for agents (llms.txt) from the binary
@@ -125,6 +128,10 @@ pub fn accepts(name: &str) -> Accepts {
             Accepts { source: true, plain: no, backup: no, mcp: writes }
         }
         "export" => Accepts { mcp: writes, ..all },
+        "diff" => {
+            let args = Some("diff takes its sources as arguments: OLD [NEW], not --backup or --plain");
+            Accepts { source: true, plain: args, backup: args, mcp: Some("diff compares sources given as arguments") }
+        }
         "docs" => Accepts { source: false, plain: None, backup: None, mcp: None },
         _ => Accepts { source: false, plain: None, backup: None, mcp: writes },
     }
@@ -150,6 +157,7 @@ impl Command {
             Command::Events(_) => "events",
             Command::Backup(_) => "backup",
             Command::Export(_) => "export",
+            Command::Diff(_) => "diff",
             Command::Forget(_) => "forget",
             Command::Docs(_) => "docs",
             Command::Install(_) => "install",
@@ -207,6 +215,7 @@ impl Command {
             Command::Events(p) => events::run(ctx, p, sink),
             Command::Backup(p) => backup::run(ctx, p, sink),
             Command::Export(p) => export::run(ctx, p, sink),
+            Command::Diff(p) => diff::run(ctx, p, sink),
             Command::Forget(p) => forget::run(p, sink),
             Command::Docs(p) => docs::run(p, sink),
             Command::Install(p) => install::run(p, sink),
