@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-26
 
-**Status**: Draft
+**Status**: Approved by the owner (2026-12-26)
 
 **Input**: The owner (2026-12-26): "a chat filter for the backup (for example, only direct chats and groups, without business chats and channels; only chosen ones; all but some, and so on)"; "if something extra got into the backup, there must be a way to remove it".
 
@@ -105,7 +105,7 @@ Something the owner does not want is already in the copy: communities from befor
 - **FR-001**: viberdb MUST tell the kind of each chat: `direct`, `group`, `community` (communities and channels) by the research; `business` only after the hypothesis is verified on the test account (until then the kind is not offered).
 - **FR-002**: `[backup]` in `config.toml` MUST accept `kinds` (a list of kinds; absent: all kinds), `include` and `exclude` (lists of chat names or ids); a chat MUST be taken when it is in `include`, or its kind is in `kinds` and it is not in `exclude`.
 - **FR-003**: `backup` MUST accept `--kinds K,...`, `--include CHAT` and `--exclude CHAT` (repeatable); given on the command line, the three replace those of the config for that run.
-- **FR-004**: A chat the filter does not take MUST NOT be added to or updated in the copy: no messages, files, thumbnails, avatars or member changes; what the copy already has of it MUST stay unchanged and MUST NOT be marked deleted because of the filter.
+- **FR-004**: A chat the filter does not take MUST NOT be added to or updated in the copy: no messages, files, thumbnails, avatars or member changes; the messages the copy already has of it MUST stay unchanged and MUST NOT be marked deleted because of the filter (the record of such a chat, its name and members, follows the profile).
 - **FR-005**: `backup --add` MUST apply the filter to the sources as well.
 - **FR-006**: `backup --follow` and the service MUST NOT write the copy when only chats the filter does not take changed.
 - **FR-007**: A name or id in the filter that matches no chat, or a name that matches more than one, MUST be reported on stderr once per run without the names of other chats; the run MUST go on.
