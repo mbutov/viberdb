@@ -1526,3 +1526,103 @@ fn a_source_brings_nothing_the_filter_skips() {
         assert_eq!(files_holding(&v.backup_dir(), "MARKER-news-c41d"), Vec::<PathBuf>::new(), "{profile_has_it}");
     }
 }
+
+/// `forget` on the copy of the test; (code, records, stderr).
+fn forget(v: &Viber, args: &[&str]) -> (i32, Vec<Value>, String) {
+    let dir = v.backup_dir();
+    let (rc, out, err) = v.bare(&[&["--format", "json", "forget", dir.to_str().unwrap()], args].concat());
+    (rc, out.lines().map(|l| serde_json::from_str(l).unwrap()).collect(), err)
+}
+
+/// What the records of `forget` say left `place`.
+fn removed(rows: &[Value], place: &str) -> i64 {
+    rows.iter().find(|r| r["place"] == place).and_then(|r| r["removed"].as_i64()).unwrap_or(-1)
+}
+
+#[test]
+fn forget_a_kind_takes_the_chats_whole() {
+    // spec 021 US4: the communities of the copy leave with their record; the filter still takes them, so
+    // forget warns that the next backup brings them back
+    let v = Viber::with_history(&format!("{HISTORY}{WITH_NEWS}"));
+    v.backup(&[]);
+    let before = snapshot(&v.backup_dir());
+    let (rc, rows, err) = forget(&v, &["--kind", "community", "--dry-run"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!((removed(&rows, "history"), removed(&rows, "chats")), (2, 1), "{rows:?}");
+    assert_eq!(snapshot(&v.backup_dir()), before, "--dry-run changes nothing");
+    let (rc, _, err) = forget(&v, &["--kind", "community"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("1 chats left the copy that the chat filter still takes"), "{err}");
+    assert_eq!(v.copy_chats(), [10, 20]);
+    assert_eq!(files_holding(&v.backup_dir(), "MARKER-news-c41d"), Vec::<PathBuf>::new());
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn forget_what_the_filter_skips_and_emptied_chats() {
+    // with the filter skipping communities: --excluded, and no warning
+    let v = Viber::with_history(&format!("{HISTORY}{WITH_NEWS}"));
+    v.backup(&[]);
+    v.config("[backup]\nkinds = [\"direct\", \"group\"]\n");
+    let (rc, rows, err) = forget(&v, &["--excluded"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(removed(&rows, "chats"), 1, "{rows:?}");
+    assert!(!err.contains("still takes"), "{err}");
+    assert_eq!(v.copy_chats(), [10, 20]);
+    // a chat whose last message goes leaves too
+    let (rc, rows, err) = forget(&v, &["--message", "1003"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(removed(&rows, "chats"), 1, "{rows:?}");
+    assert_eq!(v.copy_chats(), [10]);
+    // the new options are for the copy only
+    let (rc, _, err) = v.bare(&["forget", "--export", "/nowhere", "--kind", "group"]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("apply to the backup copy only"), "{err}");
+}
+
+#[test]
+fn forget_what_a_source_brought() {
+    // spec 021 FR-012: a copy records which source brought a message; --origin and --from-sources find it
+    let mut v = Viber::with_history(&format!(
+        "{HISTORY}
+         insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body)
+         values (9, 1765000500000, 0, 10, 2, 3000, 1, 'MARKER-source-6e2b');"
+    ));
+    v.backup(&[]);
+    let source = v.dir.path().join("source");
+    fs::rename(v.backup_dir(), &source).unwrap();
+    fs::create_dir(v.backup_dir()).unwrap();
+    v.replace(HISTORY);
+    let src = source.to_str().unwrap();
+    v.backup(&["--add", src]);
+    let dir = v.backup_dir();
+    let (rc, out, err) = v.bare(&["--format", "json", "info", "--backup", dir.to_str().unwrap()]);
+    assert_eq!(rc, 0, "{err}");
+    let info: Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(info["accounts"][0]["origins"], serde_json::json!([src]), "{info}");
+    let (_, rows, _) = forget(&v, &["--origin", "/elsewhere", "--dry-run"]);
+    assert_eq!(removed(&rows, "history"), 0, "another source brought nothing");
+    let (_, rows, _) = forget(&v, &["--from-sources", "--dry-run"]);
+    assert_eq!(removed(&rows, "history"), 1, "{rows:?}");
+    let (rc, rows, err) = forget(&v, &["--origin", src]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!((removed(&rows, "history"), removed(&rows, "chats")), (1, -1), "the chat keeps its messages");
+    assert_eq!(files_holding(&v.backup_dir(), "MARKER-source-6e2b"), Vec::<PathBuf>::new());
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn forget_files_only_keeps_the_messages() {
+    // spec 021 FR-011: the files leave, the messages stay, and backup does not copy the files again
+    let v = with_files();
+    v.backup(&[]);
+    let files = manifest_files(&v).iter().filter(|f| f.0 != "avatar").count();
+    let (rc, rows, err) = forget(&v, &["--chat", "Alice", "--files-only"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(removed(&rows, "files"), i64::try_from(files).unwrap(), "{rows:?}");
+    assert!(manifest_files(&v).iter().all(|f| f.0 == "avatar"), "{:?}", manifest_files(&v));
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 7, "the messages stay");
+    let rows = v.backup(&[]);
+    assert_eq!(rows[0]["files"].as_i64(), Some(0), "not copied again: {rows:?}");
+    assert_eq!(check(&v, false), (0, vec![]));
+}

@@ -29,13 +29,13 @@
 
 ## Phase 3: US4 - removing what got into the copy
 
-- [ ] T011 `ViberdbOrigin.Source`: recorded by `--add`, carried, added to old histories; `info --backup`
+- [x] T011 `ViberdbOrigin.Source`: recorded by `--add`, carried, added to old histories; `info --backup`
   lists the sources
-- [ ] T012 `forget`: `--excluded`, `--kind`, `--from-sources`, `--origin`; whole chats (record, members,
+- [x] T012 `forget`: `--excluded`, `--kind`, `--from-sources`, `--origin`; whole chats (record, members,
   journal, icon); the warning of FR-013; the new options refused with `--export`
-- [ ] T013 `forget --files-only`, `dropped_files` in the manifest, never planned again
-- [ ] T014 integration tests with marker texts (SC-004)
-- [ ] T015 docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.md`
+- [x] T013 `forget --files-only`, `dropped_files` in the manifest, never planned again
+- [x] T014 integration tests with marker texts (SC-004)
+- [x] T015 docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.md`
 
 ## Phase 4: Checks
 

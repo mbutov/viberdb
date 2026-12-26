@@ -30,7 +30,8 @@ const TABLES: &str = "
     CREATE TABLE IF NOT EXISTS ViberdbDeleted (
         EventID INTEGER PRIMARY KEY, Token INTEGER, Noticed INTEGER NOT NULL, DeletedFor TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS ViberdbOrigin (
-        EventID INTEGER PRIMARY KEY, Token INTEGER, Schema INTEGER, Profile INTEGER NOT NULL DEFAULT 1);
+        EventID INTEGER PRIMARY KEY, Token INTEGER, Schema INTEGER, Profile INTEGER NOT NULL DEFAULT 1,
+        Source TEXT);
     CREATE TABLE IF NOT EXISTS ViberdbMembers (
         ChatID INTEGER NOT NULL, ContactID INTEGER NOT NULL, Change TEXT NOT NULL, Noticed INTEGER NOT NULL);";
 
@@ -59,6 +60,16 @@ pub fn describe(path: &Path) -> Result<(Option<i64>, Option<String>)> {
 /// origin already.
 fn mark_translated(con: &Connection, schema: Option<i64>) -> Result<()> {
     con.execute(sql::MARK_TRANSLATED, [schema])?;
+    Ok(())
+}
+
+/// The tables of viberdb in `main`, with the column `ViberdbOrigin.Source` (spec 021) added to a history made
+/// before it.
+fn viberdb_tables(con: &Connection) -> Result<()> {
+    con.execute_batch(TABLES)?;
+    if !crate::viber::schema::has_column(con, "main", "ViberdbOrigin", "Source")? {
+        con.execute_batch("ALTER TABLE main.ViberdbOrigin ADD COLUMN Source TEXT")?;
+    }
     Ok(())
 }
 
@@ -168,7 +179,7 @@ fn prepare(work: &Path, skip: &HashSet<i64>) -> Result<Connection> {
     let con = Connection::open(work)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
     drop_triggers(&con)?;
-    con.execute_batch(TABLES)?;
+    viberdb_tables(&con)?;
     strip(&con, skip)?;
     Ok(con)
 }
@@ -208,7 +219,7 @@ pub fn build_forgetting(
         con.execute("attach database ?1 as old", [source.to_string_lossy()])?;
         con.execute_batch("begin")?;
         let skipped = Skip { chats: Some(skip), ..Skip::default() };
-        let merged = merge(&con, phone, (now_ms, Mode::Previous, forget), &skipped).and_then(|m| {
+        let merged = merge(&con, phone, (now_ms, Mode::Previous, forget), &skipped, "").and_then(|m| {
             dropped = m.dropped;
             let n = m.new_messages;
             if let Meeting::ProfileUp = how {
@@ -241,13 +252,8 @@ pub fn build_forgetting(
 /// `add_source_filtered` without a chat filter.
 #[cfg(test)]
 pub fn add_source(history: &Path, source: &Path, phone: &str, now_ms: i64) -> Result<Added> {
-    add_source_filtered(
-        history,
-        source,
-        phone,
-        now_ms,
-        (&HashSet::new(), &crate::backup::filter::ChatFilter::default()),
-    )
+    let none = crate::backup::filter::ChatFilter::default();
+    add_source_filtered(history, source, phone, now_ms, (&HashSet::new(), &none, "the source"))
 }
 
 /// What adding a source to a history did (spec 004).
@@ -264,12 +270,16 @@ pub struct Added {
 }
 
 /// A history of an account only the added sources have (004 FR-004), at `part` (a copy of the history of
-/// one source): its tables for viberdb, every message as not seen in a profile. Returns what it holds.
-pub fn start_from_source(part: &Path) -> Result<Built> {
+/// one source): its tables for viberdb, every message as not seen in a profile, and as brought by `source`
+/// (as given to `--add`; spec 021 FR-012) when it is a new history. Returns what it holds.
+pub fn start_from_source(part: &Path, source: Option<&str>) -> Result<Built> {
     let con = Connection::open(part)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
-    con.execute_batch(TABLES)?;
+    viberdb_tables(&con)?;
     con.execute_batch(sql::MARK_UNSEEN)?;
+    if let Some(s) = source {
+        con.execute("update ViberdbOrigin set Source = ?1 where Source is null", [s])?;
+    }
     holds(&con)
 }
 
@@ -304,11 +314,11 @@ pub fn add_source_filtered(
     source: &Path,
     phone: &str,
     now_ms: i64,
-    (skip, filter): (&HashSet<i64>, &crate::backup::filter::ChatFilter),
+    (skip, filter, label): (&HashSet<i64>, &crate::backup::filter::ChatFilter, &str),
 ) -> Result<Added> {
     let con = Connection::open(history)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
-    con.execute_batch(TABLES)?;
+    viberdb_tables(&con)?;
     let mine = schema_version(&con, "main");
     let theirs = describe(source)?.0;
     let mut attached = source.to_path_buf();
@@ -333,7 +343,7 @@ pub fn add_source_filtered(
     let skipped = Skip { chats: Some(skip), rejected };
     con.execute("attach database ?1 as old", [attached.to_string_lossy()])?;
     con.execute_batch("begin")?;
-    let (messages, apart) = match merge(&con, phone, (now_ms, Mode::Source, &Forget::Nothing), &skipped) {
+    let (messages, apart) = match merge(&con, phone, (now_ms, Mode::Source, &Forget::Nothing), &skipped, label) {
         Ok(m) => {
             con.execute_batch("commit")?;
             (m.carried, m.apart)
@@ -375,6 +385,19 @@ pub fn strip(con: &Connection, chats: &HashSet<i64>) -> Result<()> {
     Ok(())
 }
 
+/// The chats `chats` out of the history `con` with everything of them: messages, events, record, members,
+/// journal of members (spec 021 FR-010).
+pub fn remove_chats(con: &Connection, chats: &HashSet<i64>) -> Result<()> {
+    if chats.is_empty() {
+        return Ok(());
+    }
+    temp_ids(con, "vdb_skip", chats)?;
+    sql::strip_chats(con)?;
+    sql::drop_empty_chats(con)?;
+    con.execute_batch("drop table temp.vdb_skip")?;
+    Ok(())
+}
+
 /// The chats of `skip` that the history at `path` keeps no message of: out, with their members and the
 /// metadata Viber keeps by their token (spec 021 FR-004: a chat the filter skips is not in a copy that never
 /// had it).
@@ -388,6 +411,20 @@ pub fn drop_skipped(path: &Path, skip: &HashSet<i64>) -> Result<()> {
     sql::drop_empty_chats(&con)?;
     con.execute_batch("drop table temp.vdb_skip")?;
     Ok(())
+}
+
+/// The sources (as given to `backup --add`) the history at `path` has messages from that no profile showed
+/// (spec 021 FR-012); none for a history made before viberdb recorded them.
+pub fn origins(path: &Path) -> Result<Vec<String>> {
+    let con = crate::base::sqlite::open_ro(path)?;
+    if !crate::viber::schema::has_column(&con, "main", "ViberdbOrigin", "Source")? {
+        return Ok(Vec::new());
+    }
+    let mut st = con.prepare(
+        "select distinct Source from ViberdbOrigin where Source is not null and Profile = 0 order by Source",
+    )?;
+    let out = st.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+    Ok(out)
 }
 
 /// The tokens of the messages of the history at `path`.

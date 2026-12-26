@@ -22,6 +22,15 @@ struct Named {
 }
 
 impl ChatFilter {
+    /// The filter of `[backup]` in the config.
+    pub fn of_config(cfg: &crate::base::config::Config) -> ChatFilter {
+        ChatFilter {
+            kinds: cfg.backup_kinds.clone(),
+            include: cfg.backup_include.clone(),
+            exclude: cfg.backup_exclude.clone(),
+        }
+    }
+
     /// No filter: the copy keeps every chat, as before spec 021.
     pub fn is_default(&self) -> bool {
         self.kinds.is_none() && self.include.is_empty() && self.exclude.is_empty()

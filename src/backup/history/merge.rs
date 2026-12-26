@@ -376,6 +376,7 @@ pub(super) fn merge(
     phone: &str,
     (now_ms, mode, forget): (i64, Mode, &Forget),
     skip: &Skip<'_>,
+    source: &str,
 ) -> Result<Merged> {
     let lay = Generation::of(con, "main")?;
     if Generation::of(con, "old")? != lay {
@@ -413,7 +414,7 @@ pub(super) fn merge(
     let carried = count_of(fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_))).count());
     match mode {
         Mode::Previous => record_member_changes(con, &old, &new, &map, (now_ms, &skipped))?,
-        Mode::Source => mark_from_source(con, &fates)?,
+        Mode::Source => mark_from_source(con, &fates, source)?,
     }
     drop_maps(con)?;
     let dropped = fates.iter().filter(|f| matches!(f.fate, Fate::Dropped) && f.token != 0).map(|f| f.token).collect();
@@ -421,16 +422,22 @@ pub(super) fn merge(
 }
 
 /// The messages a source brought were not seen in the profile (004 FR-023): a later update from the
-/// profile never marks them deleted for their absence there.
-fn mark_from_source(con: &Connection, fates: &[Fated]) -> Result<()> {
+/// profile never marks them deleted for their absence there. A message carried over is recorded as brought
+/// by `source` (as given to `--add`, spec 021 FR-012); one replaced by a later edit keeps the source that
+/// brought it first.
+fn mark_from_source(con: &Connection, fates: &[Fated], source: &str) -> Result<()> {
     let mut update = con.prepare("update main.ViberdbOrigin set Profile = 0 where EventID = ?1")?;
-    let mut insert =
-        con.prepare("insert or ignore into main.ViberdbOrigin (EventID, Token, Profile) values (?1, ?2, 0)")?;
+    let mut brought = con.prepare("update main.ViberdbOrigin set Source = ?2 where EventID = ?1")?;
+    let mut insert = con
+        .prepare("insert or ignore into main.ViberdbOrigin (EventID, Token, Profile, Source) values (?1, ?2, 0, ?3)")?;
     for f in fates {
         // a message replaced by a later edit of the source stays one no profile showed
         if let Fate::CarriedOver(to) | Fate::Replaced(to) = f.fate {
             update.execute([to])?;
-            insert.execute(rusqlite::params![to, f.token])?;
+            insert.execute(rusqlite::params![to, f.token, source])?;
+            if let Fate::CarriedOver(_) = f.fate {
+                brought.execute(rusqlite::params![to, source])?;
+            }
         }
     }
     Ok(())
