@@ -78,6 +78,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   have `client_name`, `birthday`, `in_address_book`. `--chat CHAT` (members), `--with-messages`. `-o FILE`
   writes vCard (`.vcf`) or CSV (`.csv`) of the address book (`--all-known`: every contact; `--photos`;
   `--force`) and prints a summary; it writes a file: only when the user asked.
+  `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`.
+- `members CHAT [--all] [--role ROLE[,ROLE]] [--sort messages|last|name] [--history]` - the members of
+  a chat with `role` (member, admin, watcher, limited, former), `messages`, `last`, `is_member`; `--history`
+  the joins, leaves and removals (`action`, `by`; `noticed` in a backup copy). `chats --member CONTACT`: the
+  chats a person is in.
 - `messages CHAT [--since T] [--until T] [--last N] [--reactions] [--files] [--deleted]` - one chat in
   time order.
 - `search [TEXT] [--chat CHAT] [--kind group|direct|community] [--from CONTACT|me] [--type T[,T]] [--deleted]

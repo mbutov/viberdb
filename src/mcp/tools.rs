@@ -299,6 +299,7 @@ mod tests {
                 "chats",
                 "contacts",
                 "messages",
+                "members",
                 "search",
                 "calls",
                 "stats",
