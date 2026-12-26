@@ -38,6 +38,10 @@ chmod +x viberdb
 
 ## Агенты
 
+Напишите агенту с терминалом (Claude Code, Codex, Gemini CLI):
+"Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+Он установит viberdb и его скилл. Или вручную:
+
 ```text
 /plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: скилл и сервер MCP
 npx skills add mbutov/viberdb                           # скилл для других агентов (skills.sh)

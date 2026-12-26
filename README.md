@@ -38,6 +38,10 @@ On macOS the same with `viberdb-macos-arm64`, on Windows with `viberdb-windows-x
 
 ## Agents
 
+Tell an agent with a terminal (Claude Code, Codex, Gemini CLI):
+"Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill."
+It installs viberdb and its skill. Or by hand:
+
 ```text
 /plugin install viberdb --marketplace mbutov/viberdb    # Claude Code: the skill and the MCP server
 npx skills add mbutov/viberdb                           # the skill for other agents (skills.sh)

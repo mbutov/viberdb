@@ -21,6 +21,11 @@ viberdb cannot send messages and never writes into the Viber profile.
 viberdb is one binary from the [releases](https://github.com/mbutov/viberdb/releases). It works
 without installation: download, run, delete.
 
+!!! example "Or tell an agent with a terminal (Claude Code, Codex, Gemini CLI)"
+    "Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill."
+
+    The agent downloads the binary of the platform, makes it a command and connects the skill.
+
 The latest release:
 
 - [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)

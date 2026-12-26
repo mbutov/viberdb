@@ -7,6 +7,14 @@ description: "Как открыть зашифрованную viber.db, выг�
 Короткие ответы на то, что спрашивают об истории Viber Desktop; в каждом - ссылка на подробности на
 [главной странице](index.md).
 
+## Как установить viberdb?
+
+Скачать бинарник для своей платформы из [релизов](https://github.com/mbutov/viberdb/releases): он
+работает без установки, а `viberdb install` делает его командой. Или поручить это агенту с терминалом
+(Claude Code, Codex, Gemini CLI), написав ему:
+"Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+См. [установку](index.md#установка).
+
 ## Как открыть зашифрованную viber.db ("file is not a database")?
 
 Новые версии Viber шифруют базу истории `viber.db` (SQLite Encryption Extension), поэтому DB Browser for
