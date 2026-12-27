@@ -1,12 +1,14 @@
 //! Lists the files the binary carries (see src/setup/files.rs): `llms.txt`, `llms.ru.txt`, the skill
 //! `skills/viberdb/SKILL.md`, the pages `docs/en/*.md`, `docs/ru/*.md`, the icons of the site and the pages
-//! of the web interface `src/web/assets/*` (spec 022), as a table of (path, text) in OUT_DIR/files.rs.
+//! of the web interface `src/web/assets/*` (spec 022), packed into OUT_DIR/files.bin (build-support/archive.rs).
 #![allow(clippy::expect_used, reason = "a build script fails loudly")]
 
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+#[path = "build-support/archive.rs"]
+mod archive;
 #[path = "build-support/winres.rs"]
 mod winres;
 
@@ -24,14 +26,14 @@ fn main() {
     for (dir, kinds) in DIRS {
         paths.extend(pages(&root, dir, kinds));
     }
-    let mut table = String::from("&[\n");
+    let mut files = Vec::new();
     for p in &paths {
         println!("cargo:rerun-if-changed={p}");
-        let file = root.join(p).display().to_string();
-        table += &format!("    ({p:?}, include_str!({file:?})),\n");
+        let text = fs::read_to_string(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+        files.push((p.clone(), text));
     }
-    table += "]\n";
-    fs::write(out.join("files.rs"), table).expect("OUT_DIR");
+    fs::write(out.join("files.bin"), archive::pack(&files).expect("the archive")).expect("OUT_DIR");
+    println!("cargo:rerun-if-changed=build-support/archive.rs");
     icon(&root, &out);
 }
 

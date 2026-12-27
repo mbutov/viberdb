@@ -1032,6 +1032,7 @@ dependencies = [
  "base64",
  "chrono",
  "clap",
+ "flate2",
  "getrandom 0.4.4",
  "libc",
  "md-5",
