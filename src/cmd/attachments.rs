@@ -205,14 +205,17 @@ fn wanted(p: &Params, state: State) -> bool {
 }
 
 impl Counts {
-    /// One more file in `state`; a found one is referenced by the history (for `--orphans`).
+    /// One more file in `state`; a found file or thumbnail is referenced by the history (for `--orphans`).
     fn see(&mut self, state: State, path: &str, referenced: &mut HashSet<PathBuf>) {
         match state {
             State::Found(Found::File) => {
                 self.files += 1;
                 referenced.insert(PathBuf::from(path));
             }
-            State::Found(Found::Thumbnail) => self.thumbs += 1,
+            State::Found(Found::Thumbnail) => {
+                self.thumbs += 1;
+                referenced.insert(PathBuf::from(path));
+            }
             State::Found(Found::Missing) => self.absent += 1,
             State::NoProfile | State::Orphan => self.no_profile += 1,
         }
@@ -230,12 +233,12 @@ impl Counts {
 }
 
 /// The files of the downloads folders that no message of the history refers to (FR-013): every message with a
-/// file is resolved, not only those of the filters.
+/// file is resolved, not only those of the filters; a thumbnail kept there belongs to its message.
 fn orphans(data: &Data, att: &Attachments, seen: &HashSet<PathBuf>) -> Result<Vec<PathBuf>> {
     let mut referenced = seen.clone();
     data.messages(&Query::default(), |m| {
         if m.has_file()
-            && let (path, Found::File) = att.resolve(&m)
+            && let (path, Found::File | Found::Thumbnail) = att.resolve(&m)
         {
             referenced.insert(PathBuf::from(path));
         }

@@ -1654,8 +1654,17 @@ fn attachments_of_every_chat_with_filters_and_totals() {
 
 #[test]
 fn attachments_orphans_a_plain_copy_and_copies_by_chat() {
-    let v = with_files();
-    fs::write(v.profile.join("ViberDownloads").join("stray.txt"), "no message").unwrap();
+    let mut v = with_files();
+    let downloads = v.profile.join("ViberDownloads");
+    fs::write(downloads.join("stray.txt"), "no message").unwrap();
+    // a thumbnail kept in the downloads folder belongs to its message, it is no orphan
+    fs::write(downloads.join("thumb-2.jpg"), "small").unwrap();
+    let thumb = downloads.join("thumb-2.jpg").to_str().unwrap().replace('\'', "''");
+    v.writes(&format!(
+        "insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body, Info,
+                            PayloadPath, ThumbnailPath) values
+            (14, 1765000540000, 0, 10, 2, 2004, 3, '', '{{}}', '/nowhere/gone.mp4', '{thumb}')"
+    ));
 
     let orphans: Vec<String> = v
         .live(&["--format", "json", "attachments", "--orphans"])
