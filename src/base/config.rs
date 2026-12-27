@@ -143,14 +143,16 @@ pub fn with_keys(text: &str, table: &str, set: &[(&str, String)], remove: &[&str
     let mut done = vec![false; set.len()];
     let mut body: Vec<String> = Vec::new();
     for line in &lines[start + 1..end] {
-        match key_of(line) {
-            Some(k) if let Some(i) = set.iter().position(|(sk, _)| *sk == k) => {
+        let key = key_of(line);
+        let to_set = key.and_then(|k| set.iter().position(|(sk, _)| *sk == k));
+        match (key, to_set) {
+            (Some(k), Some(i)) => {
                 if !done[i] {
                     body.push(format!("{k} = {}", set[i].1));
                     done[i] = true;
                 }
             }
-            Some(k) if remove.contains(&k) => {}
+            (Some(k), None) if remove.contains(&k) => {}
             _ => body.push(line.clone()),
         }
     }
