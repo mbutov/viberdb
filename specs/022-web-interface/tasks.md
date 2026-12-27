@@ -205,7 +205,9 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   (`sips`: 512x512) and a valid `Info.plist`; `open` on it started `viberdb web --idle 10` and Safari; through
   the keyed link: chats with previews 0.12 s, the last 100 messages of the largest chat 0.07 s, a search 0.1 s,
   an export ZIP of 24 entries read whole; Ctrl+C ended the server with 0; uninstall took the application away.
-  Windows done on the VM (T046). Linux on the laptop, and SC-001 on the owner's full history, left): the laptop (Linux, profile, live updates in the test chat), the VM
+  Windows done on the VM (T046). SC-001/SC-002 on the work copy (release, 399 chats, about 183 000 messages):
+  the chat list with previews 0.61 s, the last 100 messages of a chat of 40 848 messages 0.34 s, a search 0.44 s
+  through the page against 0.42 s by the command. Linux live updates on the laptop left): the laptop (Linux, profile, live updates in the test chat), the VM
   (Windows, profile), the work machine (`--backup`, the service state, `backup --follow --web` for a day), the
   Mac mini (macOS, a copy of ...851); the times of SC-001 and SC-002 noted here, counts only
 
