@@ -24,6 +24,16 @@
 
 ## Phase 4: Checks
 
-- [ ] T010 live: test calls in the test chat of the VM (29.9.2 Windows) and of the laptop (29.7 Linux); the
+- [x] T010 live: test calls in the test chat of the VM (29.9.2 Windows) and of the laptop (29.7 Linux); the
   direction, the duration and the outcome against the call log of Viber (SC-001); counts only
-- [ ] T011 `watch` during a call: the `edited` event when Viber changes the record at the end (US4.3)
+  Done 2026-12-27, master build, six calls: VM -> laptop cancelled by the caller, answered (30-31 s),
+  declined; laptop -> VM answered (9 s), cancelled; VM -> laptop video, cancelled. Both sides agree on the
+  direction, the outcome and the duration with each other and with the call bubbles of Viber; `called_back`
+  is right on both. Status 4 is a call made or answered on this device on both platforms (not "every call
+  on Windows"), status 6 an incoming call not answered here; a declined call is status 6 like a missed one
+  (Viber shows it as missed too); a video call is type 0 like audio, so `call_media` stays null. The time
+  is when the call was placed, for an answered incoming call when it was answered (the two sides differ by
+  the ringing time); the docs and codes.md say so now.
+- [x] T011 `watch` during a call: the `edited` event when Viber changes the record at the end (US4.3)
+  Done 2026-12-27 (`watch` on both sides during the six calls): no `edited` event; Viber writes a call once,
+  when it ends, already with its duration, so `watch` prints one `message` of type `call` per call.

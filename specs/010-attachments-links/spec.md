@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Implemented (2026-12-27); a live check is open (task T013)
+**Status**: Implemented and checked live (2026-12-27)
 
 **Input**: User description: "Attachment and link summaries: all files, photos, videos, voice messages and links of one chat or of all chats, filters by type, sender and date, which ones are on disk and which are not, totals by size."
 

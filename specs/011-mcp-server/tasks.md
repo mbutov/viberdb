@@ -74,7 +74,10 @@ list the tools, call each with the arguments of a golden case, compare the recor
   master, no account): MCP Inspector 2.20.0 speaks 2025-11-25, 9 tools, `docs` answers; Claude Code
   2.1.277 also opens with `initialize` 2025-11-25 and connects, so Claude Code before about 2.1.3xx could
   not use viberdb before T020. Windows (the VM, a build of master): MCP Inspector 2.20.0, 9 tools, `chats`
-  gives the 7 chats of the test account. `events` with `wait` while a message comes is left.
+  gives the 7 chats of the test account. `events` with `wait` while a message comes: done 2026-12-27 on
+  Linux (the laptop, 29.7, over `viberdb mcp`: the call with `wait` 30 returned the message from the VM about
+  2 s after it came, with the notice) and on Windows (the VM, 29.9.2, `events --wait 30`, the same code: the
+  own message about 1 s after it was sent). Left: macOS (the Mac mini has no account).
 - [x] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
   are the same byte for byte, no file outside the cache (SC-002)
   Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,

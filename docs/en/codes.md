@@ -44,12 +44,12 @@ Other codes were not seen; the transition to 83 drops them.
 | 13, 14 | `type13`, `type14` | media messages of other kinds | binary |
 | 15 | `pin` | a pin: `Info.pin` with the pinned text | seen: L 27.3, 29.7, W 27.3 |
 | 65 | `type65` | a group service message | unknown: L 29.7 (one) |
-| 66 | `service` | a group service message: the author added a member; `Body` is the `MID` of the member | seen: L 27.3, 29.7 |
+| 66 | `service` | a group service message: the author added a member; `Body` is the `MID` of the member; not written for the members of a new group on the side of its creator | seen: L 27.3, 29.7, W 29.9.2 (test group) |
 | 67 | `service` | the author added several members; `Body` - their `MID`, separated by commas | seen: L 29.7 (one, low confidence) |
-| 69 | `service` | an admin removed a member; `Body` is the `MID` of the member | seen: L 29.7 |
+| 69 | `service` | an admin removed a member; `Body` is the `MID` of the member | seen: L 29.7, W 29.9.2 (test group) |
 | 72 | `deleted` | deleted for everyone: the row stays, `Body` and `Info` are cleared | seen: all |
 | 73 | `type73` | Viber deletes these messages at schema 54 | binary |
-| 77 | `service` | a member left the group; `Body` - `MID`, the first is the author | seen: L 27.3, 29.7 |
+| 77 | `service` | a member left the group; `Body` - `MID`, the first is the author | seen: L 27.3, 29.7, W 29.9.2 (test group) |
 | 80 | `call` | a call (83, 85): `Info.desktop_info.call_type`, `call_status`, `Duration` | seen: L 29.7, W 29.9.2 |
 
 An edit is a message of its own (type 1 with `Info.edit`), see [Info JSON](#info-json).
@@ -147,12 +147,13 @@ scale. `Calls.Duration` (69) and `Events.Duration` (83, 85) are seconds.
 | Field | Code | Meaning | Source |
 | --- | --- | --- | --- |
 | type | 0 | audio and video alike | seen: L 27.3, 29.7, W 13.9, 29.9.2 |
-| status | 4 | every call on Windows; whether it took place - by `Duration` > 0 | unknown: W 13.9, 29.9.2 |
-| status | 6 | not answered on this device: no answer, declined, cancelled | seen: L 27.3, 29.7 |
+| status | 4 | made or answered on this device; whether it took place - by `Duration` > 0 | seen: L 29.7, W 29.9.2 (test calls); W 13.9 - every call |
+| status | 6 | not answered on this device: no answer, declined, cancelled | seen: L 27.3, 29.7, W 29.9.2 |
 | status | 9 | answered on another device of the account, `Duration` 0 | seen: L 27.x, 29.7 |
 
 `desktop_info.initiator` (83, 85) is seen on calls and own messages, its meaning was not checked.
-Calls made from another device of the account may be missing.
+Calls made from another device of the account may be missing. Viber writes a call once, when it ends,
+with its duration; the time is when it was placed, for an answered incoming call - when it was answered.
 
 ## Reaction kinds
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Implemented (2026-12-27); a live check in a test group is open (task T006)
+**Status**: Implemented and checked live (2026-12-27); the codes 67 and 65 are not reproduced (task T006)
 
 **Input**: User description: "Group members: the members of a group, the admins and the owner, if they are written in the database, when someone joined or left the group (if the history has it), the groups that a contact shares with the account owner."
 
