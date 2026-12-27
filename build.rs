@@ -13,13 +13,15 @@ mod archive;
 mod winres;
 
 /// The files outside the page directories.
-const FILES: [&str; 6] = [
+const FILES: [&str; 7] = [
     "llms.txt",
     "llms.ru.txt",
     "skills/viberdb/SKILL.md",
     "docs/en/assets/favicon.svg",
     "docs/en/assets/logo.svg",
     "docs/en/assets/icon.svg",
+    // the icon of the macOS application of the shortcut (spec 022 T047)
+    "mcpb/icon.png",
 ];
 /// The directories whose files of one extension go in whole: a file added there goes in without a change here.
 const DIRS: [(&str, &[&str]); 3] =
@@ -35,8 +37,8 @@ fn main() {
     let mut files = Vec::new();
     for p in &paths {
         println!("cargo:rerun-if-changed={p}");
-        let text = fs::read_to_string(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
-        files.push((p.clone(), text));
+        let content = fs::read(root.join(p)).unwrap_or_else(|e| panic!("{p}: {e}"));
+        files.push((p.clone(), content));
     }
     fs::write(out.join("files.bin"), archive::pack(&files).expect("the archive")).expect("OUT_DIR");
     println!("cargo:rerun-if-changed=build-support/archive.rs");

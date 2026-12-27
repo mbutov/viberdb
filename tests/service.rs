@@ -169,7 +169,10 @@ fn install_puts_a_shortcut_and_uninstall_takes_it() {
     let text = fs::read_to_string(&link).unwrap_or_else(|e| panic!("{}: {e}\n{out}", link.display()));
     assert!(text.contains(&h.path("bin/viberdb").display().to_string()) && text.contains("web --idle 10"), "{text}");
     assert!(out.contains("the shortcut: "), "{out}");
-    if !cfg!(target_os = "macos") {
+    if cfg!(target_os = "macos") {
+        let icon = fs::read(h.path("Applications/viberdb.app/Contents/Resources/viberdb.icns")).unwrap();
+        assert!(icon.starts_with(b"icns") && icon.len() > 1000, "the icon of the application");
+    } else {
         assert!(h.path("data/viberdb/viberdb.svg").is_file(), "the icon of the entry");
     }
     let (rc, out, _) = h.run(&["uninstall"]);

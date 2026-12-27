@@ -14,15 +14,21 @@ mod archive;
 /// The archive build.rs packed.
 const ARCHIVE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/files.bin"));
 
-/// (path, text), in the order of build.rs.
-fn files() -> &'static [(String, String)] {
-    static FILES: OnceLock<Vec<(String, String)>> = OnceLock::new();
+/// (path, content), in the order of build.rs.
+fn files() -> &'static [(String, Vec<u8>)] {
+    static FILES: OnceLock<Vec<(String, Vec<u8>)>> = OnceLock::new();
     FILES.get_or_init(|| archive::unpack(ARCHIVE).unwrap_or_default())
 }
 
-/// The text of the carried file `path` ("docs/ru/schema.md"), None when the binary has no such file.
+/// The bytes of the carried file `path` ("mcpb/icon.png"), None when the binary has no such file.
+pub fn bytes(path: &str) -> Option<&'static [u8]> {
+    files().iter().find(|(p, _)| p == path).map(|(_, b)| b.as_slice())
+}
+
+/// The text of the carried file `path` ("docs/ru/schema.md"), None when the binary has no such file or it is
+/// not UTF-8.
 pub fn text(path: &str) -> Option<Cow<'static, str>> {
-    files().iter().find(|(p, _)| p == path).map(|(_, t)| Cow::Borrowed(t.as_str()))
+    bytes(path).and_then(|b| std::str::from_utf8(b).ok()).map(Cow::Borrowed)
 }
 
 #[cfg(test)]
@@ -41,5 +47,6 @@ mod tests {
             assert!(text(p).is_some(), "{p}");
         }
         assert_eq!(text("llms.txt").unwrap(), include_str!("../../llms.txt"), "unpacked as it was");
+        assert!(bytes("mcpb/icon.png").is_some_and(|b| b.starts_with(b"\x89PNG")), "a binary file too");
     }
 }

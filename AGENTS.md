@@ -430,8 +430,8 @@ Layers in detail:
   requests;
   `files.rs` (with `build.rs` and `build-support/archive.rs`) - the files the
   binary carries (`llms.txt`, `llms.ru.txt`, the skill, `docs/en/*.md`,
-  `docs/ru/*.md`, the icons of the site, `src/web/assets/*`), a text by its
-  path: the only way to them; one deflate archive in the binary, unpacked on
+  `docs/ru/*.md`, the icons of the site, `mcpb/icon.png`, `src/web/assets/*`),
+  a text (`text`) or bytes (`bytes`) by its path: the only way to them; one deflate archive in the binary, unpacked on
   the first use and kept for the process (a new carried file: a path in
   build.rs, or a file in one of its directories);
   `bundle.rs` - the documentation in English and Russian made of them

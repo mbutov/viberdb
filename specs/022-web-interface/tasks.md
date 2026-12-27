@@ -190,7 +190,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   says the service does not serve it). "Open the archive" and a click opened nothing: `explorer.exe` drops a
   URL with a query; fixed with `rundll32 url.dll,FileProtocolHandler`, which opened the keyed link: the page
   showed the chats and the state of the copy ("the backup service is running").
-- [ ] T047 macOS icon of the application (an `.icns` from the PNG of the site) - later
+- [x] T047 macOS icon of the application: `Contents/Resources/viberdb.icns` made of the carried `mcpb/icon.png`
+  (512x512, type `ic09`); the archive of carried files holds bytes now (`files::bytes`)
 
 ## Phase 10: Polish and cross-cutting
 
