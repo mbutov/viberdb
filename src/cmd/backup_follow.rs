@@ -73,6 +73,11 @@ impl Pace {
     }
 }
 
+/// The copy `backup --follow` keeps (the web interface of the service serves it, spec 022).
+pub fn follow_dir(p: &Params) -> Result<PathBuf> {
+    settings(p).map(|(dir, _)| dir)
+}
+
 /// The copy and the pace: DIR and `--every`, else `[backup]` of config.toml (spec 018 FR-006).
 fn settings(p: &Params) -> Result<(PathBuf, Duration)> {
     let (config, warning) = crate::base::config::load();

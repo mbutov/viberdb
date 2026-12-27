@@ -3,6 +3,8 @@
 import { setLanguage, language, t } from "/assets/i18n.js";
 import { loadChats } from "/assets/chats.js";
 import { startSearch } from "/assets/search.js";
+import { follow } from "/assets/live.js";
+import { loadState } from "/assets/state.js";
 
 /// Calls a tool of the server (the MCP tools, research R3): {records, next, notes, cursor}.
 export async function call(tool, args = {}) {
@@ -58,6 +60,7 @@ export function face(what, id, name) {
 }
 
 let about = null;
+let following = false;
 
 /// The version, the site in the language of the page, and a newer release with the way to update to it.
 async function loadAbout() {
@@ -65,6 +68,10 @@ async function loadAbout() {
     about = await (await fetch("/api/about")).json();
   } catch {
     return;
+  }
+  if (!following) {
+    following = true;
+    follow(about.source);
   }
   const site = about.site + (language() === "ru" ? "ru/" : "");
   const version = document.getElementById("version");
@@ -132,6 +139,7 @@ function init() {
   });
   loadChats();
   loadAbout();
+  loadState();
   setInterval(loadAbout, 3600 * 1000);
   const wanted = /^#search=(.*)$/.exec(window.location.hash);
   if (wanted) {

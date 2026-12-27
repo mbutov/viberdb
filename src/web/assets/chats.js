@@ -35,6 +35,20 @@ export function chatById(id) {
   return chats.find((c) => String(c.id) === String(id));
 }
 
+/// A message came in a chat (live updates): the chat goes to the top with its new time; a chat the list does not
+/// have yet makes the list load again.
+export function bumpChat(m, fresh) {
+  const c = chatById(m.chat_id);
+  if (!c) {
+    loadChats();
+    return;
+  }
+  c.last = m.time || c.last;
+  if (fresh) c.messages = (Number(c.messages) || 0) + 1;
+  chats = [c, ...chats.filter((x) => x !== c)];
+  render();
+}
+
 /// Marks the chat that is open.
 export function setCurrent(id) {
   current = id === null ? null : String(id);

@@ -155,6 +155,29 @@ fn the_service_is_registered_and_removed() {
     assert_eq!(out.trim(), "no service to remove");
 }
 
+/// Spec 022 User Story 8: `--web` writes `[backup] web` (and its port); the keys of the owner in `[backup]` (the
+/// chat filter) stay through install and uninstall.
+#[test]
+fn the_service_with_the_web_interface_keeps_the_owner_s_keys() {
+    let h = Home::new();
+    let backup = h.path("backup");
+    let b = backup.to_str().unwrap();
+    let (rc, out, _) = h.run(&["install", "--service", "backup", b, "--web", "--web-port", "8500", "--dry-run"]);
+    assert!(rc == 0 && out.contains("every = 60\nweb = true\nweb_port = 8500\n"), "{out}");
+    fs::create_dir_all(h.config().parent().unwrap()).unwrap();
+    fs::write(h.config(), "[backup]\nkinds = [\"direct\"]\n").unwrap();
+    let (rc, out, err) = h.run(&["install", "--service", "backup", b, "--web"]);
+    assert_eq!(rc, 0, "{out}{err}");
+    let text = fs::read_to_string(h.config()).unwrap();
+    assert_eq!(text, format!("[backup]\nkinds = [\"direct\"]\ndir = \"{b}\"\nevery = 60\nweb = true\n"));
+    let (rc, _, _) = h.run(&["install", "--service", "backup", b]);
+    assert_eq!(rc, 0);
+    assert!(!fs::read_to_string(h.config()).unwrap().contains("web"), "a reinstall without --web turns it off");
+    let (rc, _, _) = h.run(&["uninstall", "--service"]);
+    assert_eq!(rc, 0);
+    assert_eq!(fs::read_to_string(h.config()).unwrap(), "[backup]\nkinds = [\"direct\"]\n", "the chat filter stays");
+}
+
 #[test]
 fn the_service_needs_an_existing_directory() {
     let h = Home::new();

@@ -89,10 +89,10 @@ filter gives the messages of `viberdb search` with the same options, in the same
 **Goal**: live updates without reloading. **Independent test**: a message, an edit and a deletion added to
 the synthetic database appear on the open page.
 
-- [ ] T021 [US4] `src/web/assets/app.js`: the long poll of the `events` tool with `after` and `wait` (research
+- [x] T021 [US4] `src/web/assets/app.js`: the long poll of the `events` tool with `after` and `wait` (research
   R4), the cursor kept, new messages appended (a "jump down" notice when scrolled up), edits and deletions
   changed in place, the chat moved to the top of the list
-- [ ] T022 [US4] `tests/web.rs`: `/api/call/events` with `wait` answers when a row is added to the database
+- [x] T022 [US4] `tests/web.rs`: `/api/call/events` with `wait` answers when a row is added to the database
   and not before; the server idle for 10 s uses no measurable CPU (the time of the process)
 
 ## Phase 6: User Story 5 - Is my history safe? (P2)
@@ -100,12 +100,12 @@ the synthetic database appear on the open page.
 **Goal**: the first screen shows the backup state. **Independent test**: a copy with the service off shows its
 last update, counts and the command that starts the service.
 
-- [ ] T023 [US5] `src/setup/service.rs`: the state of the backup service (running, stopped, not installed) for
+- [x] T023 [US5] `src/setup/service.rs`: the state of the backup service (running, stopped, not installed) for
   each platform; unit tests of the parsing of each answer
-- [ ] T024 [US5] `src/web/api.rs`: `GET /api/state[?since=T]` (data-model.md "State answer": `source`,
+- [x] T024 [US5] `src/web/api.rs`: `GET /api/state[?since=T]` (data-model.md "State answer": `source`,
   `accounts`, `service`, `behind`, `changed`), the wait on the manifest time (research R4, R9); test in
   `tests/web.rs`
-- [ ] T025 [US5] `src/web/assets/app.js`: the first screen with the state, "behind" and the command to start
+- [x] T025 [US5] `src/web/assets/app.js`: the first screen with the state, "behind" and the command to start
   the service; refreshed by the wait of `/api/state` when the source is a copy
 
 ## Phase 7: User Story 6 - Take a chat away (P2)
@@ -140,13 +140,20 @@ start without a password and asks for it with one.
 **Goal**: a bookmark that keeps working. **Independent test**: `backup --follow --web` serves the copy on a
 fixed port with a kept secret across restarts.
 
-- [ ] T033 [US8] `src/web/guard.rs`: the secret file of data-model.md ("Secret file": 64 hex digits, mode 0600,
+- [x] T033 [US8] `src/web/guard.rs`: the secret file of data-model.md ("Secret file": 64 hex digits, mode 0600,
   made on first use), read again when a key does not match; `viberdb web --link`, `web --new-secret` in
   `src/cli/mod.rs`
-- [ ] T034 [US8] `src/cmd/backup_follow.rs`: `--web [--port N]` (default 8423) starts the server over the copy
+- [x] T034 [US8] `src/cmd/backup_follow.rs`: `--web [--port N]` (default 8423) starts the server over the copy
   in a thread; `src/setup/service.rs`: `install --service --web` passes it to the unit
-- [ ] T035 [US8] `tests/web.rs`: two runs of `backup --follow --web` give the same link; after
+- [x] T035 [US8] `tests/web.rs`: two runs of `backup --follow --web` give the same link; after
   `web --new-secret` the old cookie gets `403`
+
+Notes on Phases 5, 6 and 9 (2026-12-27): the state of the service comes from `info` (its `service` record), not
+a new function of `setup/service.rs`; the service's server is started by `cli` (the `cmd` layer cannot use
+`web`), with `[backup] web` and `web_port` read like `dir` and `every`; `install --service --web` writes the keys,
+not a new argument of the unit. Found on the way: `install --service` and `uninstall --service` replaced the
+whole `[backup]` table (the chat filter of spec 021 went with it); now `config::set_keys` changes only the keys
+of the service. A plain copy is not followed (it does not change, `events` does not wait on it).
 
 ## Phase 9b: User Story 9 - Which viberdb is this, and update it (P2)
 

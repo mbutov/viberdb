@@ -33,7 +33,7 @@ pub fn running(source: &SourceSpec, port: Option<u16>) -> Option<String> {
 }
 
 /// Whether the server on `host` answers the key with a session.
-fn alive(host: &str, secret: &str) -> bool {
+pub(super) fn alive(host: &str, secret: &str) -> bool {
     let Ok(addr) = host.parse::<SocketAddr>() else { return false };
     let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else { return false };
     let _ = s.set_read_timeout(Some(Duration::from_secs(2)));

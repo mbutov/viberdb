@@ -65,6 +65,11 @@ impl Guard {
         Guard { secret, name: cookie_name(port), cookie, hosts }
     }
 
+    /// Whether this guard holds `secret`.
+    pub fn has_secret(&self, secret: &str) -> bool {
+        same(&self.secret, secret)
+    }
+
     /// The link that opens a session.
     pub fn link(&self) -> String {
         format!("http://{}/?key={}", self.hosts[0], self.secret)

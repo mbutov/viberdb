@@ -110,6 +110,29 @@ async function load(args, where) {
   }
 }
 
+/// A deletion Viber recorded (an event of `events`): the message keeps its content and gets the mark.
+export function markDeleted(d) {
+  const v = view;
+  if (!v || String(d.chat_id) !== String(v.chat.id)) return;
+  const item = v.items.get("t" + d.token);
+  if (!item) return;
+  const m = { ...item.m, deleted_in_viber: d.time, deleted_for: d.deleted_for };
+  const node = message(m);
+  item.node.replaceWith(node);
+  v.items.set("t" + d.token, { m, node });
+}
+
+/// Loads what came after the newest message of the open chat (a backup copy changed).
+export async function refreshNewer() {
+  const v = view;
+  if (!v || !v.atEnd || v.busy) return;
+  const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
+  const args = last ? { since: last.time } : { last: PAGE };
+  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
+  await load({ chat: String(v.chat.id), page: PAGE, reactions: true, ...args }, "end");
+  if (near) v.feed.scrollTop = v.feed.scrollHeight;
+}
+
 /// Adds a message that came while the chat is open (live updates).
 export function appendLive(m) {
   const v = view;

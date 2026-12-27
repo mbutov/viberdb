@@ -18,7 +18,7 @@ pub const SITE: &str = "https://mbutov.github.io/viberdb/";
 
 /// `GET /api/about`: the version, the site, the newer release (or null), how this viberdb is updated. A check
 /// for a release that is due starts here too: the server may run for days.
-pub fn about() -> Response {
+pub fn about(server: &Server) -> Response {
     let (cfg, _) = config::load();
     let mark = update::Mark::load();
     let now = chrono::Utc::now().timestamp();
@@ -35,6 +35,12 @@ pub fn about() -> Response {
             "latest": latest,
             "upgrade": if npm { "npm" } else { "here" },
             "npm_command": setup::NPM_UPDATE,
+            "source": match server.api.source.at {
+                crate::cmd::At::Live => "live",
+                crate::cmd::At::Backup(_) => "backup",
+                crate::cmd::At::Plain(_) => "plain",
+            },
+            "service": server.kept,
         }),
     )
 }

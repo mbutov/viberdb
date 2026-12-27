@@ -145,8 +145,10 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   copy as it was until `forget`. Change the filter only when the user asked.
   `backup DIR --follow [--every SECONDS]` keeps the copy up to date until stopped (Ctrl+C, SIGTERM):
   after Viber writes, at most once per `--every` (default 60 s); start it only when the user asked.
-  `install --service backup DIR [--every S] [--dry-run]` registers it as a user service at logon
-  (`uninstall --service` removes it; `info` shows `service`); only when the user asked for it.
+  `install --service backup DIR [--every S] [--web [--web-port N]] [--dry-run]` registers it as a user
+  service at logon (`uninstall --service` removes it; `info` shows `service`); only when the user asked for
+  it. `--web` (`[backup] web = true`): the service also serves the web interface of its copy on
+  127.0.0.1:8423 with a kept secret; `viberdb web --link` prints the link, `web --new-secret` replaces it.
   `backup --check [--repair] DIR` checks the copy against its manifest (problem paths on stderr).
   `--backup DIR` reads the copy with `info`, `chats`, `contacts`, `messages`, `search`, `attachments`,
   `sql` (not `decrypt`, `watch`, `events`). Run `backup` only when the user asked for a backup.

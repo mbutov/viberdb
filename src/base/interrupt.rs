@@ -34,6 +34,11 @@ pub fn gentle_stop() {
     os::set(None);
 }
 
+/// Asks the process to stop as a first interruption would (the web interface after an upgrade, spec 022).
+pub fn request_stop() {
+    STOP.store(true, Ordering::SeqCst);
+}
+
 /// Whether an interruption asked to stop (after `gentle_stop`).
 pub fn stop_asked() -> bool {
     STOP.load(Ordering::SeqCst)

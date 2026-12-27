@@ -22,6 +22,10 @@ pub struct Config {
     pub backup_dir: Option<PathBuf>,
     /// `[backup] every`: the least seconds between two updates of the copy
     pub backup_every: Option<u64>,
+    /// `[backup] web`: `backup --follow` also serves the web interface of the copy (spec 022 User Story 8)
+    pub backup_web: bool,
+    /// `[backup] web_port`: its port (default 8423)
+    pub backup_web_port: Option<u16>,
     /// `[backup] keep_own_deletions`: `all` (true, the default) keeps what the owner deleted in the copy,
     /// marked; `none` lets it leave (spec 020 FR-002)
     pub keep_own_deletions: bool,
@@ -45,6 +49,8 @@ impl Config {
             check_days: DEFAULT_CHECK_DAYS,
             backup_dir: None,
             backup_every: None,
+            backup_web: false,
+            backup_web_port: None,
             keep_own_deletions: true,
             forget_own_deletions_in: Vec::new(),
             backup_kinds: None,
@@ -109,6 +115,69 @@ pub fn with_table(text: &str, table: &str, entries: &[(&str, String)]) -> String
     out
 }
 
+/// The key of a line `key = value`, None for other lines.
+fn key_of(line: &str) -> Option<&str> {
+    let t = line.trim();
+    if t.starts_with('#') || t.starts_with('[') {
+        return None;
+    }
+    t.split_once('=').map(|(k, _)| k.trim())
+}
+
+/// The text of the config with the keys `set` of `table` written (replaced in place, added at the end of the
+/// table, the table added when missing) and the keys `remove` taken out; every other key of the table, the other
+/// tables and the comments stay. A table left without keys goes.
+pub fn with_keys(text: &str, table: &str, set: &[(&str, String)], remove: &[&str]) -> String {
+    let mut lines: Vec<String> = text.lines().map(str::to_string).collect();
+    let header = lines.iter().position(|l| {
+        let t = l.trim();
+        t.starts_with('[') && t.trim_start_matches('[').split(']').next().unwrap_or("").trim() == table
+    });
+    let Some(start) = header else {
+        if set.is_empty() {
+            return text.to_string();
+        }
+        return with_table(text, table, set);
+    };
+    let end = lines[start + 1..].iter().position(|l| l.trim().starts_with('[')).map_or(lines.len(), |i| start + 1 + i);
+    let mut done = vec![false; set.len()];
+    let mut body: Vec<String> = Vec::new();
+    for line in &lines[start + 1..end] {
+        match key_of(line) {
+            Some(k) if let Some(i) = set.iter().position(|(sk, _)| *sk == k) => {
+                if !done[i] {
+                    body.push(format!("{k} = {}", set[i].1));
+                    done[i] = true;
+                }
+            }
+            Some(k) if remove.contains(&k) => {}
+            _ => body.push(line.clone()),
+        }
+    }
+    // the new keys after the last key of the table, before its trailing blank lines
+    let at = body.iter().rposition(|l| !l.trim().is_empty()).map_or(0, |i| i + 1);
+    let added: Vec<String> =
+        set.iter().zip(&done).filter(|(_, d)| !**d).map(|((k, v), _)| format!("{k} = {v}")).collect();
+    body.splice(at..at, added);
+    let keep = body.iter().any(|l| key_of(l).is_some());
+    let mut out: Vec<String> = lines.drain(..start).collect();
+    if keep {
+        out.push(lines[0].clone());
+        out.extend(body);
+    } else {
+        // the table goes with its blank lines; the blank line before it too
+        while out.last().is_some_and(|l| l.trim().is_empty()) && end < lines.len() + start {
+            out.pop();
+        }
+    }
+    out.extend(lines.drain(end - start..));
+    let mut text = out.join("\n");
+    if !text.is_empty() {
+        text.push('\n');
+    }
+    text
+}
+
 /// A TOML basic string.
 pub fn quoted(v: &str) -> String {
     let mut q = String::from('"');
@@ -125,8 +194,9 @@ pub fn quoted(v: &str) -> String {
     q
 }
 
-/// Writes the table into the config file (created with its directory when missing), or removes it.
-pub fn set_table(table: &str, entries: &[(&str, String)]) -> crate::base::error::Result<PathBuf> {
+/// Writes the keys `set` of `table` into the config file (created with its directory when missing) and takes the
+/// keys `remove` out, leaving the other keys as they are (see `with_keys`).
+pub fn set_keys(table: &str, set: &[(&str, String)], remove: &[&str]) -> crate::base::error::Result<PathBuf> {
     use crate::base::error::IoContext;
     let path = path();
     let text = match fs::read_to_string(&path) {
@@ -137,7 +207,7 @@ pub fn set_table(table: &str, entries: &[(&str, String)]) -> crate::base::error:
     if let Err(e) = parse(&text) {
         return crate::base::error::fail(format!("{}: {e}; fix it first", path.display()));
     }
-    let new = with_table(&text, table, entries);
+    let new = with_keys(&text, table, set, remove);
     if new == text {
         return Ok(path);
     }
@@ -198,6 +268,14 @@ fn parse(text: &str) -> Result<Config, String> {
             ("backup", "every") => match value {
                 Value::Int(n) if n > 0 => c.backup_every = u64::try_from(n).ok(),
                 _ => return Err(at("every must be a number of seconds")),
+            },
+            ("backup", "web") => match value {
+                Value::Bool(b) => c.backup_web = b,
+                _ => return Err(at("web must be true or false")),
+            },
+            ("backup", "web_port") => match value {
+                Value::Int(n) if (1..=65535).contains(&n) => c.backup_web_port = u16::try_from(n).ok(),
+                _ => return Err(at("web_port must be a port number, 1-65535")),
             },
             ("backup", "keep_own_deletions") => match value {
                 Value::Str(v) if v == "all" => c.keep_own_deletions = true,
@@ -381,6 +459,11 @@ mod tests {
         let c = parse("[backup]\ndir = \"/backup/viber\"\nevery = 120\n").unwrap();
         assert_eq!((c.backup_dir, c.backup_every), (Some(PathBuf::from("/backup/viber")), Some(120)));
         assert_eq!(parse("[backup]\nevery = 0").unwrap_err(), "line 2: every must be a number of seconds");
+        let w = parse("[backup]\nweb = true\nweb_port = 8500\n").unwrap();
+        assert_eq!((w.backup_web, w.backup_web_port), (true, Some(8500)));
+        assert!(!parse("").unwrap().backup_web, "off by default");
+        assert_eq!(parse("[backup]\nweb = 1").unwrap_err(), "line 2: web must be true or false");
+        assert_eq!(parse("[backup]\nweb_port = 70000").unwrap_err(), "line 2: web_port must be a port number, 1-65535");
         assert_eq!(parse("[backup]\ndir = 1").unwrap_err(), "line 2: dir must be the path of a directory in quotes");
     }
 
@@ -400,6 +483,25 @@ mod tests {
         );
         assert_eq!(with_table(&new, "backup", &[]), "# mine\n[update]\ncheck_days = 3\n\n[other]\nx = 1\n\n");
         assert_eq!(with_table("", "backup", &[("dir", quoted("/b"))]), "[backup]\ndir = \"/b\"\n");
+    }
+
+    #[test]
+    fn keys_of_a_table_change_and_the_others_stay() {
+        let text = "# mine\n[backup]\nkinds = [\"direct\"]\ndir = \"/old\"\n\n[update]\ncheck_days = 3\n";
+        let new = with_keys(text, "backup", &[("dir", quoted("/b")), ("web", "true".into())], &["every"]);
+        assert_eq!(
+            new,
+            "# mine\n[backup]\nkinds = [\"direct\"]\ndir = \"/b\"\nweb = true\n\n[update]\ncheck_days = 3\n"
+        );
+        assert!(parse(&new).is_ok());
+        // the service gone: its keys go, the chat filter stays
+        let gone = with_keys(&new, "backup", &[], &["dir", "every", "web", "web_port"]);
+        assert_eq!(gone, "# mine\n[backup]\nkinds = [\"direct\"]\n\n[update]\ncheck_days = 3\n");
+        // a table left without keys goes
+        let only = with_keys("[backup]\ndir = \"/b\"\n\n[update]\ncheck_days = 3\n", "backup", &[], &["dir"]);
+        assert_eq!(only, "[update]\ncheck_days = 3\n");
+        assert_eq!(with_keys("", "backup", &[("dir", quoted("/b"))], &[]), "[backup]\ndir = \"/b\"\n");
+        assert_eq!(with_keys("[update]\ncheck_days = 3\n", "backup", &[], &["dir"]), "[update]\ncheck_days = 3\n");
     }
 
     #[test]

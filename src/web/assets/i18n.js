@@ -19,6 +19,9 @@ const TEXTS = {
     site: "viberdb site", update_out: "Version {new} of viberdb is out (this is {old}).", update_button: "Update",
     update_npm: "Update it with npm:", update_confirm: "Download viberdb {new}, check its sha256 and replace this program? The page reloads when the new version runs.",
     outcome_connected: "connected", outcome_not_connected: "not connected", outcome_answered_elsewhere: "answered on another device",
+    state_title: "Your backup copy", copy_updated: "The copy was updated", kept_deleted: "deleted in Viber and kept here",
+    files_n: "files", copy_behind: "The copy is more than a day behind Viber.", no_copy: "There is no backup copy yet. Keep one up to date with:",
+    service_running: "The backup service is running.", service_stopped: "The backup service is not running. Start it with:",
     updating: "Updating...", restarting: "Updated to {new}; starting it...", update_failed: "The update failed:",
   },
   ru: {
@@ -39,6 +42,9 @@ const TEXTS = {
     site: "сайт viberdb", update_out: "Вышла версия viberdb {new} (у вас {old}).", update_button: "Обновить",
     update_npm: "Обновите через npm:", update_confirm: "Скачать viberdb {new}, проверить sha256 и заменить эту программу? Страница перезагрузится, когда запустится новая версия.",
     outcome_connected: "состоялся", outcome_not_connected: "не состоялся", outcome_answered_elsewhere: "принят на другом устройстве",
+    state_title: "Ваша резервная копия", copy_updated: "Копия обновлена", kept_deleted: "удалённых в Viber сохранено",
+    files_n: "файлов", copy_behind: "Копия отстаёт от Viber больше чем на сутки.", no_copy: "Резервной копии пока нет. Поддерживать её можно так:",
+    service_running: "Служба бэкапа работает.", service_stopped: "Служба бэкапа не работает. Запустить:",
     updating: "Обновление...", restarting: "Обновлено до {new}; запускается...", update_failed: "Обновить не удалось:",
   },
 };
