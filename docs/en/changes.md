@@ -39,14 +39,14 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `diff OLD [NEW]` (spec 012): what changed from a backup copy (or another source) to the live history or another
   source: new messages, edits with `old_text`, deletions with the content the old source kept; `--summary`.
 
-## 0.10.1 (2026-12-25)
+## 0.10.1
 
 * The site: a page of questions (opening an encrypted viber.db, export, backup, moving the history, search,
   agents), titles and descriptions of the pages that say what viberdb does, and the program as structured
   data on the home page; `viberdb docs --full` and `llms-full.txt` carry the questions too. No change in
   the program.
 
-## 0.10.0 (2026-12-25)
+## 0.10.0
 
 * `backup --add` takes the avatars of contacts and chats the copy lacks from a source (a profile copy or a backup
   copy), by the id Viber downloaded the picture by (spec 004 FR-025).
@@ -63,7 +63,7 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * The skill and the npm page no longer say that `export` writes Markdown: it writes HTML pages, the
   files of the messages and JSON Lines (spec 003 FR-016).
 
-## 0.9.0 (2026-12-25)
+## 0.9.0
 
 * `backup` of an open database (a profile of Viber 13.9-27.3 never encrypted) or of one encrypted with
   reserve 0 failed with "unexpected end of file"; it works now.
@@ -105,7 +105,7 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `forget --export DIR`: the chosen messages leave an export too (its pages written anew); an export no
   longer keeps the page of a month whose every message the owner deleted (spec 020).
 
-## 0.8.0 (2026-12-24)
+## 0.8.0
 
 * `viberdb.exe` has the icon of viberdb (Explorer, the task bar, the Task Manager).
 * Schema 86 of Viber 29.11 is read: it has the tables of 85 (it was "newer than this viberdb knows").
@@ -151,7 +151,7 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   `messages.jsonl` and copies of the files named by time and token; a repeated run updates it (spec
   003).
 
-## 0.7.0 (2026-12-24)
+## 0.7.0
 
 viberdb decrypts the database of Viber itself: Viber, its libraries and `viberdb-unsee` are no longer
 needed (spec 001).
@@ -258,7 +258,7 @@ Other changes:
   `service` (was `deleted`), and `--deleted` and `--type deleted` no longer find it; 67 (several
   members added) and 69 (a member removed) are `service` too (were `type67`, `type69`) (spec 014).
 
-## 0.6.0 (2026-12-22)
+## 0.6.0
 
 * macOS (Apple Silicon) and Windows (x86_64): the profile, the machine id (`IOPlatformUUID`,
   `MachineGuid`), the Viber installation and its Qt, release files for each platform (#41, #44).
@@ -278,7 +278,7 @@ Other changes:
   helper releases any more (`helper-4` was the last) (#69).
 * The directory `native/` is now `helper/` (#43).
 
-## 0.5.0 (2026-12-21)
+## 0.5.0
 
 * `--key` must be hex; `--plain FILE --account PHONE` names the owner of a plain copy (#17, #18).
 * `search` looks into the text fields of the metadata (file names, links, shared contacts, pins),
@@ -288,13 +288,13 @@ Other changes:
 * The decrypted copy keeps the original schema: keys, types, views, triggers (#15, helper-3).
 * Tests for both database layouts (Viber 27.x and 29.x); actions pinned to commit SHAs (#22, #23).
 
-## 0.4.0 (2026-12-21)
+## 0.4.0
 
 * `viberdb install`, `upgrade`, `uninstall` instead of `install.sh`; it runs without installation
   (#32).
 * Version tags without the `v` prefix.
 
-## 0.3.0 (2026-12-21, tag `v0.3.0`)
+## 0.3.0 (tag `v0.3.0`)
 
 * viberdb is a Rust program: one static binary, the same commands; `get-viber` reads the Viber
   package as a stream and keeps only the latest one (#28, #12, #13, #14).
