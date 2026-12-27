@@ -17,16 +17,19 @@ pub const ARGS: [&str; 3] = ["web", "--idle", "10"];
 pub fn location() -> PathBuf {
     if cfg!(windows) {
         let roaming =
-            std::env::var_os("APPDATA").map_or_else(|| platform::home().join("AppData/Roaming"), PathBuf::from);
-        return roaming.join("Microsoft/Windows/Start Menu/Programs/viberdb.lnk");
+            std::env::var_os("APPDATA").map_or_else(|| platform::home().join("AppData").join("Roaming"), PathBuf::from);
+        // one component at a time: the path shows with the separators of the system
+        return ["Microsoft", "Windows", "Start Menu", "Programs", "viberdb.lnk"]
+            .iter()
+            .fold(roaming, |p, c| p.join(c));
     }
     if cfg!(target_os = "macos") {
-        return platform::home().join("Applications/viberdb.app");
+        return platform::home().join("Applications").join("viberdb.app");
     }
     let data = std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())
-        .map_or_else(|| platform::home().join(".local/share"), PathBuf::from);
-    data.join("applications/viberdb.desktop")
+        .map_or_else(|| platform::home().join(".local").join("share"), PathBuf::from);
+    data.join("applications").join("viberdb.desktop")
 }
 
 /// A value of `Exec` of a desktop entry: quoted, with `"`, `` ` ``, `$` and `\` escaped.

@@ -7,8 +7,11 @@ pub fn open(link: &str) -> std::io::Result<()> {
     let mut c = if cfg!(target_os = "macos") {
         Command::new("open")
     } else if cfg!(windows) {
-        // explorer takes a URL and hands it to the default browser; `start` would need cmd and its quoting
-        Command::new("explorer")
+        // the protocol handler of the system: explorer.exe drops a URL with a query (`?key=...`, checked on
+        // Windows 11), and `start` would need cmd, its window and its quoting
+        let mut c = Command::new("rundll32.exe");
+        c.arg("url.dll,FileProtocolHandler");
+        c
     } else {
         Command::new("xdg-open")
     };

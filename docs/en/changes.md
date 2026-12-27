@@ -5,6 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* On Windows a link opens in the browser through the protocol handler of the system (`url.dll`): `explorer`
+  dropped the link of the web interface (its `?key=`).
 * `install` puts a "viberdb" shortcut that opens the web interface (the Start menu, `~/Applications`, the
   applications menu of Linux desktops); `uninstall` takes it away. `viberdb web --idle MINUTES` stops a server
   nobody uses (the shortcut uses 10). On Windows the backup service with `--web` shows an icon in the tray:
