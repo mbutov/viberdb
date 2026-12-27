@@ -1,0 +1,26 @@
+# Contract: the HTTP interface of `viberdb web`
+
+Every route but `GET /` with `?key=` and the login of the network mode needs the session cookie `vdb`, a
+`Host` the server accepts and, when present, an `Origin` equal to `http://<host>` (research R5). A refused
+request: `403`, `text/plain`, "access refused: open the link viberdb printed", no data.
+
+Every response carries the headers of research R5 (CSP, `nosniff`, `no-referrer`, `no-store`, no CORS).
+
+| Method and path | Answer |
+| --- | --- |
+| `GET /?key=SECRET` | right key: `303 /` with `Set-Cookie: vdb=...`; wrong key: `403` |
+| `GET /` | the page (`text/html`) |
+| `GET /assets/<name>` | a carried file: `app.css`, `*.js` (fixed names; anything else `404`) |
+| `GET /api/tools` | `{"tools": [...]}`: the MCP tool list (names, descriptions, input schemas) |
+| `POST /api/call/<tool>` | body: the JSON arguments of the MCP tool (`account`, `offset`, `page` too); answer: `{"records", "next", "notes"}` or `{"error"}` (data-model.md) |
+| `GET /api/state[?since=T]` | the state of the backup (data-model.md); with `since`, waits up to 60 s for `changed > T` |
+| `GET /file/<chat>/<message>[?thumb=1]` | the file (or thumbnail) of that message, streamed; `404` when the history names none or it is missing |
+| `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>` | the avatar image; `404` when there is none |
+| `POST /api/export` | body: the arguments of `export` (`chats`, `since`, `until`, options); answer: `application/zip` streamed, `Content-Disposition: attachment; filename="<chat or chats>-<period>.zip"` |
+| `GET /login`, `POST /login` | network mode only: the login page; a right password sets the cookie and `303 /`, a wrong one waits (R11) and shows the page again |
+
+Limits: request line and headers 16 KB, body 64 KB, 32 connections at once, 30 s to send a request.
+Methods other than `GET`, `HEAD`, `POST`: `405`. Unknown paths: `404`.
+
+The tools a page may call are the MCP tools (`cmd::accepts(name).mcp` is none); writing commands and
+writing options are not tools, so the API cannot write (FR-005).
