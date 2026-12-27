@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Implemented (2026-12-23); the owner's check on live profiles is open (task T033)
+**Status**: Implemented (2026-12-23); the live checks are done (task T033, 2026-12-27)
 
 **Input**: User description: "The owner makes backups from the system cron. Before, he copied the encrypted Viber database, reinstalled the system and could no longer decrypt the old copy: the key is derived from the machine id, the id changed, and the messages were lost for him. The backup must be readable and searchable later without the original machine and without Viber (at least viewing and search through viberdb) and must keep not only the chat history but also the media and files of messages (received and forwarded). Runs without a person (cron): exit codes, no questions, a repeated run is safe; repeated runs copy only new files; how long to keep backups is up to the owner. The backup files are accessible only to the owner."
 

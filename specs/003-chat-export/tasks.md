@@ -113,6 +113,13 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 
 - [ ] T021 Quickstart 1-4 on the work profile (read-only parts) and on the VM test chat; SC-001 in
   Firefox, Chrome, Safari, Edge; SC-003 on a chat with about 1 GB of attachments; SC-005 timing
+  In part 2026-12-27 (a release build of master): SC-005 - a synthetic chat of 10 011 messages without files
+  exported in 0.09 s; SC-001 - its month page (10 011 messages, 1.5 MB) opened from disk in headless Chrome in
+  0.66 s and headless Firefox in 0.84 s, the browser start included; its only `http(s)` address is the text of
+  a link message, never loaded. SC-003 - the work copy has no chat with 1 GB of files (the largest, 52 MB, 98
+  files found): the second export copied no file ("already there 98") and took 0.37 s against 2.17 s (5.9
+  times faster; copying dominates a larger chat). Left: Safari and Edge (Safari over ssh asks for an
+  automation permission on the screen of the Mac mini), a chat of 1 GB, the interrupted live export.
 
 ## Dependencies
 
