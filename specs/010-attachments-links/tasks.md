@@ -30,5 +30,11 @@
 
 ## Phase 4: Checks
 
-- [ ] T013 live (counts only): `attachments --summary` on the laptop and the work machine against the size of
+- [x] T013 live (counts only): `attachments --summary` on the laptop and the work machine against the size of
   ViberDownloads
+  Done 2026-12-27 (master build): every file of ViberDownloads is either the file or the thumbnail of a message
+  or an orphan, and every path given is on disk: laptop (29.7) 761 files = 522 referenced + 239 orphans, work
+  (27.3) 1554 = 222 + 1332, the bytes add up to the folder size. Found on the way: a thumbnail kept in
+  ViberDownloads was also listed as an orphan (59 files on the laptop, 94 on the work machine); fixed, the
+  orphans are now 239 and 1332. The summary counts a file once per message that refers to it, so its
+  "on disk" bytes are not the folder size.
