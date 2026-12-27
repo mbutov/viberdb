@@ -8,8 +8,11 @@ use sha2::{Digest, Sha256};
 use super::http::{Request, Response};
 use crate::base::error::{Result, fail};
 
-/// The name of the session cookie.
-pub const COOKIE: &str = "vdb";
+/// The name of the session cookie of a server on `port`: browsers send the cookies of a host to every port of
+/// it, so two servers at once (two terminals) would overwrite one name.
+fn cookie_name(port: u16) -> String {
+    format!("vdb_{port}")
+}
 
 /// What a request may do.
 #[derive(Debug, PartialEq, Eq)]
@@ -25,6 +28,8 @@ pub enum Access {
 /// The secret and the addresses of one server run (data-model.md, `Server run`).
 pub struct Guard {
     secret: String,
+    /// the name and the value of the session cookie
+    name: String,
     cookie: String,
     hosts: Vec<String>,
 }
@@ -57,7 +62,7 @@ impl Guard {
         }
         hosts.dedup();
         let cookie = hex(&Sha256::digest(format!("viberdb web session {secret}").as_bytes()));
-        Guard { secret, cookie, hosts }
+        Guard { secret, name: cookie_name(port), cookie, hosts }
     }
 
     /// The link that opens a session.
@@ -81,7 +86,7 @@ impl Guard {
         if let Some(key) = req.query.get("key") {
             return if req.path == "/" && same(key, &self.secret) { Access::Key } else { Access::Refused("key") };
         }
-        match req.cookie(COOKIE) {
+        match req.cookie(&self.name) {
             Some(c) if same(c, &self.cookie) => Access::Allowed,
             _ => Access::Refused("session"),
         }
@@ -91,7 +96,7 @@ impl Guard {
     pub fn session(&self) -> Response {
         Response::text(303, "")
             .with("Location", "/")
-            .with("Set-Cookie", &format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/", self.cookie))
+            .with("Set-Cookie", &format!("{}={}; HttpOnly; SameSite=Strict; Path=/", self.name, self.cookie))
     }
 }
 
@@ -160,7 +165,7 @@ mod tests {
     #[test]
     fn every_other_request_is_refused() {
         let g = guard();
-        let cookie = format!("{COOKIE}={}", g.cookie);
+        let cookie = format!("{}={}", g.name, g.cookie);
         let h = "127.0.0.1:4000";
         type Case<'a> = (&'static str, Vec<(&'static str, &'a str)>, &'static str);
         let cases: Vec<Case<'_>> = vec![
@@ -179,6 +184,19 @@ mod tests {
         }
         let key_elsewhere = format!("/api/tools?key={}", "ab".repeat(32));
         assert_eq!(g.check(&req(&key_elsewhere, &[("host", h)])), Access::Refused("key"));
+    }
+
+    #[test]
+    fn two_servers_at_once_keep_their_sessions() {
+        let a = Guard::new("ab".repeat(32), "127.0.0.1:4000".parse().unwrap());
+        let b = Guard::new("cd".repeat(32), "127.0.0.1:4001".parse().unwrap());
+        // the browser sends the cookies of both servers to each
+        let both = format!("{}={}; {}={}", a.name, a.cookie, b.name, b.cookie);
+        assert_eq!(a.check(&req("/api/tools", &[("host", "127.0.0.1:4000"), ("cookie", &both)])), Access::Allowed);
+        assert_eq!(b.check(&req("/api/tools", &[("host", "127.0.0.1:4001"), ("cookie", &both)])), Access::Allowed);
+        let only_b = format!("{}={}", b.name, b.cookie);
+        let r = req("/api/tools", &[("host", "127.0.0.1:4000"), ("cookie", &only_b)]);
+        assert_eq!(a.check(&r), Access::Refused("session"));
     }
 
     #[test]

@@ -261,6 +261,20 @@ fn a_search_gives_what_the_command_gives() {
     }
 }
 
+#[test]
+fn two_servers_at_once_do_not_end_each_others_sessions() {
+    let (a, b) = (Web::start(), Web::start());
+    assert_ne!(a.host, b.host, "each gets its own port");
+    let (ca, cb) = (a.cookie(), b.cookie());
+    assert_ne!(ca.split('=').next(), cb.split('=').next(), "a cookie name per port");
+    // the browser sends the cookies of 127.0.0.1 to every port
+    let both = format!("{ca}; {cb}");
+    for w in [&a, &b] {
+        assert_eq!(w.ask("GET", "/api/tools", &[("Cookie", &both)], "").0, 200, "{}", w.host);
+    }
+    assert_eq!(a.ask("GET", "/api/tools", &[("Cookie", &cb)], "").0, 403, "one server's session is not the other's");
+}
+
 #[cfg(unix)]
 #[test]
 fn an_interruption_stops_it_with_success() {
