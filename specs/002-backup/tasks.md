@@ -95,8 +95,13 @@ with the previous text and `deleted_for` `me`/`everyone`.
 
 - [x] T031 [P] Documentation: `docs/{en,ru}/index.md` (backup section), `docs/{en,ru}/schema.md` (viberdb tables, schema migration), `docs/{en,ru}/changes.md` (0.7.0), `llms.txt`, `AGENTS.md`
 - [x] T032 `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`; research.md "Implementation decisions"
-- [ ] T033 Check on live profiles by quickstart.md (owner)
-  Partly 2026-12-23, work machine (27.3, schema 69): first `backup` - 15.8 s, exit code 0, stderr empty, history of 130 thousand messages and files of 163 MB; the output of `chats --all`, `contacts`, `messages` of the largest chat and `search` from the backup matched the output from the profile (hashes); repeated run - 1.3 s, nothing changed in the directory; modes 0700/0600; `--check` - 0, after damaging a file - 1, `--repair` restored it, `integrity_check` = ok. Not checked: migration 69 -> 83 on the laptop backup (laptop not available), deletion marks in the VM.
+- [x] T033 Check on live profiles by quickstart.md (owner)
+  Partly 2026-12-23, work machine (27.3, schema 69): first `backup` - 15.8 s, exit code 0, stderr empty, history of 130 thousand messages and files of 163 MB; the output of `chats --all`, `contacts`, `messages` of the largest chat and `search` from the backup matched the output from the profile (hashes); repeated run - 1.3 s, nothing changed in the directory; modes 0700/0600; `--check` - 0, after damaging a file - 1, `--repair` restored it, `integrity_check` = ok. Not checked then: migration 69 -> 83 on the laptop backup (laptop not available), deletion marks in the VM.
+  The migration 69 -> 83 was checked on 2026-12-25 with spec 004 T017 (a copy in 69 taken up to 83 by the
+  laptop's copy). Deletion marks done 2026-12-27 on the VM (Windows 11, Viber 29.9.2, schema 85, account
+  ...851, a build of master): `backup`, two own messages in the test chat, `backup`, one deleted "for myself"
+  and one "for me and" the other person in Viber, `backup` again: both stay in the copy with their text, marked
+  `deleted_for` `me` and `everyone`, the time noticed set.
 
 ## Dependencies & Execution Order
 
