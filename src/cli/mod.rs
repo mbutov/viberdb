@@ -178,8 +178,11 @@ fn serve_web(src: Source, params: &web::Params) -> ExitCode {
         return ExitCode::from(1);
     }
     let open = !params.no_open;
-    let ready = |link: &str| {
-        eprintln!("viberdb: the history is at {link} (Ctrl+C stops)");
+    let ready = |link: &str, started: web::Started| {
+        match started {
+            web::Started::New => eprintln!("viberdb: the history is at {link} (Ctrl+C stops)"),
+            web::Started::Running => eprintln!("viberdb: the history is already open at {link} (another viberdb web)"),
+        }
         if open && let Err(e) = setup::browser::open(link) {
             eprintln!("viberdb: the browser was not opened ({e}); open the link by hand");
         }

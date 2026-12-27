@@ -121,7 +121,7 @@ function init() {
   const select = document.getElementById("lang");
   select.value = language();
   select.addEventListener("change", () => {
-    setLanguage(select.value);
+    setLanguage(select.value, true);
     loadChats();
     loadAbout();
   });

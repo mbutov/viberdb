@@ -159,6 +159,11 @@ fixed port with a kept secret across restarts.
 - [x] T042 [US9] `tests/web.rs`: the icons and `/api/about` served; the upgrade itself checked live (it needs
   a newer release)
 
+- [x] T043 [US9] `src/web/instance.rs`: one server per source (FR-024): the record in `<cache>/web/`, the
+  check that the recorded server answers its key, the record removed by the server that wrote it; the
+  session cookie per port (`guard.rs`); the chosen language in a cookie shared by every port (`i18n.js`);
+  tests: the same source again opens the running server, two servers at once keep their sessions
+
 ## Phase 10: Polish and cross-cutting
 
 - [ ] T036 [P] `docs/en/web.md`, `docs/ru/web.md` (a page "Web interface": start, safety, the network mode,
