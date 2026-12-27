@@ -329,7 +329,9 @@ other party (`contact_id`, `contact`, `phone`), `direction` (`incoming`, `outgoi
 `duration` (`h:mm:ss` in the text), `kind` (`direct`, `group`) and the codes. The outcome: status 9 -
 `answered_elsewhere` (on another device of the account), 6 - `not_connected` (no answer, declined or
 cancelled: Viber does not tell them apart), otherwise `connected` when the duration is more than 0. Viber
-writes only the calls of this computer: a call made or answered only on the phone is not there.
+writes only the calls of this computer: a call made or answered only on the phone is not there. The time is
+when the call was placed, for an answered incoming call - when it was answered, so the two sides of one call
+can differ by the ringing time.
 
 ```bash
 viberdb calls --with "Ivan" --since 2026-12-01      # the calls with Ivan this month

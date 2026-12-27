@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Implemented (2026-12-26); live checks open (tasks T010, T011)
+**Status**: Implemented and checked live (2026-12-27)
 
 **Input**: User description: "Call log: incoming, outgoing and missed, audio and video, duration if it is stored, filters by contact and date."
 

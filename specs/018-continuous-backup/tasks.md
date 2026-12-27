@@ -22,7 +22,7 @@
   `uninstall` stops and removes it; `--log FILE` for Windows
 - [x] T008 `info`: `service`
 - [x] T009 Tests of the service definitions; docs en/ru, `llms.txt`, `llms.ru.txt`, `changes.md`
-- [ ] T010 Live: Linux, macOS, Windows (no console window). Windows done 2026-12-24: the first try
+- [x] T010 Live: Linux, macOS, Windows (no console window). Windows done 2026-12-24: the first try
   failed (`--` in an XML comment, fixed in #190); then the task ran in the session of the user, no
   window on 40 screenshots 0.25 s apart, it started again after a reboot at logon, `info` showed
   `running: true`, `uninstall --service` removed the task, the file and `[backup]`. macOS done 2026-12-25 on the
@@ -30,4 +30,8 @@
   `running: true`, a message from the other account was in the copy 2 s after it came and stayed there
   marked `deleted_for: everyone` after it was deleted for everyone; `uninstall --service` unloaded the agent,
   removed the plist and `[backup]`; the process ends about 0.3 s after `bootout` (the log says `stopped`),
-  so `uninstall` now waits for that end. Linux open
+  so `uninstall` now waits for that end. Linux done 2026-12-27 on the laptop (29.7): the service installed by
+  `install --service backup` on 2026-12-25 runs (`info`: `running: true`, enabled at logon); a message from
+  the VM was in the copy 24 s after it came, the next one 60 s after (the minimum interval), and a message
+  deleted for everyone stayed in the copy with its text, `deleted_in_viber` and `deleted_for: everyone`.
+  `uninstall --service` was not run there, to keep the owner's service.
