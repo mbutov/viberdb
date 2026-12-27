@@ -15,6 +15,7 @@ mod sample;
 mod setup;
 mod store;
 mod viber;
+mod web;
 
 fn main() -> std::process::ExitCode {
     cli::main()

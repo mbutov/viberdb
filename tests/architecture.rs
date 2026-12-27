@@ -21,7 +21,9 @@ const LAYERS: &[(&str, &[&str])] = &[
     ("cmd", &["backup", "export", "history", "store", "out", "setup", "viber", "base"]),
     // the MCP server (spec 011): an entry of the program beside cli, which starts it
     ("mcp", &["cmd", "out", "setup", "base"]),
-    ("cli", &["mcp", "cmd", "out", "setup", "base"]),
+    // the web interface (spec 022): an entry beside cli and mcp, its API the MCP tools
+    ("web", &["mcp", "cmd", "out", "setup", "base"]),
+    ("cli", &["web", "mcp", "cmd", "out", "setup", "base"]),
     ("main", &["cli"]),
 ];
 

@@ -9,35 +9,36 @@ is a PR with its docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.m
 
 ## Phase 1: Setup
 
-- [ ] T001 Amend the constitution (research R13): principle II (the web interface as a use of the network the
+- [x] T001 Amend the constitution (research R13): principle II (the web interface as a use of the network the
   owner asks for), principle V (`web` an exception like `mcp`), the version line and the Sync Impact note in
   `.specify/memory/constitution.md`; the layer `web` in `AGENTS.md` (Code) and in `tests/architecture.rs`
   (may use mcp, cmd, out, setup, base)
-- [ ] T002 Add `getrandom = "0.4"` to `Cargo.toml` (already in `Cargo.lock` through `tempfile`); create
+  The amendment went as its own PR (#245, the Governance rule); the layer is in this step.
+- [x] T002 Add `getrandom = "0.4"` to `Cargo.toml` (already in `Cargo.lock` through `tempfile`); create
   `src/web/mod.rs` with an empty `serve` and the module in `src/main.rs`
 - [ ] T003 [P] `examples/demo-history.rs`: write the synthetic history of `tests/support/history.rs` (29.x) to a
   file given as the argument, for the checks by hand of quickstart.md
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T004 `src/web/http.rs`: parse a request (method, path, query, headers, body) with the limits of
+- [x] T004 `src/web/http.rs`: parse a request (method, path, query, headers, body) with the limits of
   contracts/http.md (16 KB head, 64 KB body, 30 s); write a response with a length or chunked; `405`/`404`/
   `400`; unit tests for each limit and malformed input
-- [ ] T005 `src/web/guard.rs`: the secret and cookie of data-model.md (`Server run.secret`, `Server run.cookie`);
+- [x] T005 `src/web/guard.rs`: the secret and cookie of data-model.md (`Server run.secret`, `Server run.cookie`);
   the checks of research R5 (cookie or key in constant time, `Host` against `Server run.hosts`, `Origin`,
   `Sec-Fetch-Site`); the headers of every response (CSP, `nosniff`, `no-referrer`, `no-store`, no CORS);
   unit tests for each refusal and each header
-- [ ] T006 `src/web/mod.rs`: `serve(source, options)`: bind (`Server run.address`, loopback, `--port` or 0),
+- [x] T006 `src/web/mod.rs`: `serve(source, options)`: bind (`Server run.address`, loopback, `--port` or 0),
   print the link on stderr, the accept loop with at most 32 connection threads (`Server run.calls`), stop on
   Ctrl+C or a signal (`base::interrupt`) with the secret dropped and the port freed (states of data-model.md)
-- [ ] T007 `src/web/routes.rs`: `GET /?key=` (cookie, `303 /`), `GET /`, `GET /assets/<name>` from the
+- [x] T007 `src/web/routes.rs`: `GET /?key=` (cookie, `303 /`), `GET /`, `GET /assets/<name>` from the
   carried files (fixed names), everything else through the guard first
-- [ ] T008 `src/web/api.rs`: `GET /api/tools` (`mcp::tools::list`), `POST /api/call/<tool>`
+- [x] T008 `src/web/api.rs`: `GET /api/tools` (`mcp::tools::list`), `POST /api/call/<tool>`
   (`mcp::tools::parse` + the page sink of `mcp::sink`, answer of data-model.md "API answer"; errors as
   `{"error"}` with 400/500)
-- [ ] T009 `src/cli/mod.rs`: the subcommand `web` with `--port`, `--no-open` (contracts/cli.md); the browser
+- [x] T009 `src/cli/mod.rs`: the subcommand `web` with `--port`, `--no-open` (contracts/cli.md); the browser
   opener of research R12 in `src/setup/` (a failure is a note); exit codes 0/1
-- [ ] T010 `tests/web.rs`: start the binary on the synthetic history with `--no-open --port 0`, read the link
+- [x] T010 `tests/web.rs`: start the binary on the synthetic history with `--no-open --port 0`, read the link
   from stderr; raw TCP: every refusal of contracts/http.md (no cookie, wrong key, wrong `Host`, foreign
   `Origin`, `Sec-Fetch-Site: cross-site`) gets `403` and no data; the headers on every route; `/api/call/chats`
   equal to the MCP `tools/call` of `chats`; a writing option (`attachments copy_to`) refused; stop by signal
