@@ -63,6 +63,10 @@ viberdb upgrade          # the newest release, checked by sha256 (--version X.Y.
 viberdb uninstall        # removes the command and the cache with the decrypted copies (--keep-cache keeps it)
 ```
 
+`install` also puts a "viberdb" shortcut where the system lists programs (the Start menu on Windows,
+`~/Applications` on macOS, the applications menu of the desktop on Linux): it opens the
+[web interface](#web-interface) of the history; `uninstall` takes it away.
+
 After using it without installation, remove the cache too: `./viberdb uninstall && rm viberdb`.
 
 With Node.js 18 or newer, npm brings the binary itself (the package [`viberdb`](https://www.npmjs.com/package/viberdb)
@@ -491,6 +495,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
+- `--idle MINUTES` stops the server after so many minutes without requests (an open page keeps asking), as
+  the shortcut of `install` does with 10.
 - `viberdb web` for a source that is already open in another `viberdb web` opens that one instead of
   starting a second server; another source gets a server of its own. With no source option, the server of
   the backup service (`--web` of [the service](#backup-copy)) is the one when it runs.
@@ -552,7 +558,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   service also serve the [web interface](#web-interface) of its copy, on this computer, on port 8423
   (`--web-port`, `[backup] web_port`), with a secret kept next to `config.toml`, so the link works after a
   restart: a bookmark. `viberdb web --link` prints the link; `viberdb web --new-secret` replaces the secret
-  (the old link and its sessions end). Off unless asked for.
+  (the old link and its sessions end). Off unless asked for. On Windows such a service shows its icon in the
+  tray: a click opens the archive, its menu opens it or stops the backup.
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
 * Messages deleted in Viber stay with their text and file and the mark in the table `ViberdbDeleted`;

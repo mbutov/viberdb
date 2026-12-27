@@ -312,6 +312,20 @@ fn an_interruption_stops_it_with_success() {
 }
 
 #[test]
+fn idle_ends_a_server_nobody_asks() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("plain.db");
+    history::write(&db, history::Schema::S83);
+    let start = std::time::Instant::now();
+    let out = home(Command::new(BIN), dir.path())
+        .args(["--plain", db.to_str().unwrap(), "web", "--no-open", "--idle", "0"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(start.elapsed().as_secs() < 10, "it ended by itself");
+}
+
+#[test]
 fn a_source_that_cannot_be_read_stops_it_before_it_listens() {
     let out = Command::new(BIN).args(["--plain", "/nonexistent/viber.db", "web", "--no-open"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));

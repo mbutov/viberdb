@@ -82,6 +82,11 @@ pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         sink.line(&format!("installed viberdb {} as {}", setup::VERSION, show(&got.path)))?;
     }
     sink.line(&format!("its files (documentation) in {}", show(&data)))?;
+    // the shortcut that opens the archive (spec 022 FR-025); a system that refuses it is a note
+    match setup::shortcut::create(&got.path, &data) {
+        Ok(at) => sink.line(&format!("the shortcut: {}", show(&at)))?,
+        Err(e) => sink.note(&format!("note: no shortcut: {e}")),
+    }
     if let Some(s) = &service {
         register(s, &got.path, sink)?;
     }
@@ -144,6 +149,7 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
     }
     let bin = setup::bin_dir(p.dir.as_deref());
     let mut removed = setup::uninstall(&bin, &crate::store::cache::default_dir(), p.keep_cache)?;
+    removed.extend(setup::shortcut::remove(&bundle::data_dir())?);
     removed.extend(bundle::remove_data(&bundle::data_dir())?);
     for path in &removed {
         sink.line(&format!("removed {}", show(path)))?;

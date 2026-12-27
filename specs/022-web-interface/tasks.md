@@ -171,6 +171,18 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   session cookie per port (`guard.rs`); the chosen language in a cookie shared by every port (`i18n.js`);
   tests: the same source again opens the running server, two servers at once keep their sessions
 
+## Phase 9c: shortcuts and the tray (the owner's decisions of 2026-12-27, specs/ideas.md)
+
+- [x] T044 `src/setup/shortcut.rs`: the shortcut of each system (FR-025), made by `install`, removed by
+  `uninstall`; the icon of Linux from the carried `docs/en/assets/icon.svg`; unit test of the three texts;
+  `tests/service.rs`: install puts it, uninstall takes it
+- [x] T045 `src/web/mod.rs`: `--idle MINUTES` (the time of the last request; the console of Windows dropped);
+  `tests/web.rs`: `--idle 0` ends a server nobody asks
+- [x] T046 `src/web/tray.rs`: the tray icon of Windows (FR-026), started with the service's server, taken away
+  by `cli` at the end; checked by `cargo check` and `clippy` for `x86_64-pc-windows-gnu` (Rust 1.89 and the
+  newest) in docker; the live check on the VM is T038
+- [ ] T047 macOS icon of the application (an `.icns` from the PNG of the site) - later
+
 ## Phase 10: Polish and cross-cutting
 
 - [ ] T036 [P] `docs/en/web.md`, `docs/ru/web.md` (a page "Web interface": start, safety, the network mode,

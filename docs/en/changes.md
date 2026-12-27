@@ -5,6 +5,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* `install` puts a "viberdb" shortcut that opens the web interface (the Start menu, `~/Applications`, the
+  applications menu of Linux desktops); `uninstall` takes it away. `viberdb web --idle MINUTES` stops a server
+  nobody uses (the shortcut uses 10). On Windows the backup service with `--web` shows an icon in the tray:
+  open the archive, stop the backup.
 * The backup service can serve the web interface of its copy (spec 022): `install --service backup DIR --web
   [--web-port N]`, `[backup] web` and `web_port`, or `backup --follow --web`; port 8423 on this computer, a
   secret kept next to `config.toml` (a bookmark works after restarts); `viberdb web --link` prints the link,

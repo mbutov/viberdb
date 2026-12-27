@@ -5,6 +5,11 @@ before any code. Newest first.
 
 ## 2026-12-27: the web interface of spec 022 and the desktop
 
+Implemented in spec 022 on 2026-12-27 (with the owner's decisions: the web interface of the service only with
+`--web`, English and Russian only, a shortcut on every install, the Windows tray with the service and `--web`):
+the service serving the web interface, the shortcuts, the Windows tray. Still ideas: the macOS menu bar, a Linux
+tray, more languages.
+
 ### The backup service serves the web interface (raise spec 022 User Story 8)
 
 For most people this is the main way to use the interface: the service runs all the time anyway, so the

@@ -6,6 +6,7 @@ pub mod bundle;
 pub mod files;
 pub mod net;
 pub mod service;
+pub mod shortcut;
 pub mod update;
 
 use std::env;

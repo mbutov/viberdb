@@ -155,6 +155,28 @@ fn the_service_is_registered_and_removed() {
     assert_eq!(out.trim(), "no service to remove");
 }
 
+/// Spec 022 FR-025: every install puts the shortcut that opens the archive; uninstall takes it away.
+#[test]
+fn install_puts_a_shortcut_and_uninstall_takes_it() {
+    let h = Home::new();
+    let (rc, out, err) = h.run(&["install"]);
+    assert_eq!(rc, 0, "{out}{err}");
+    let link = if cfg!(target_os = "macos") {
+        h.path("Applications/viberdb.app/Contents/MacOS/viberdb")
+    } else {
+        h.path("data/applications/viberdb.desktop")
+    };
+    let text = fs::read_to_string(&link).unwrap_or_else(|e| panic!("{}: {e}\n{out}", link.display()));
+    assert!(text.contains(&h.path("bin/viberdb").display().to_string()) && text.contains("web --idle 10"), "{text}");
+    assert!(out.contains("the shortcut: "), "{out}");
+    if !cfg!(target_os = "macos") {
+        assert!(h.path("data/viberdb/viberdb.svg").is_file(), "the icon of the entry");
+    }
+    let (rc, out, _) = h.run(&["uninstall"]);
+    assert_eq!(rc, 0, "{out}");
+    assert!(!link.exists(), "{out}");
+}
+
 /// Spec 022 User Story 8: `--web` writes `[backup] web` (and its port); the keys of the owner in `[backup]` (the
 /// chat filter) stay through install and uninstall.
 #[test]
