@@ -492,7 +492,11 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - `viberdb web` for a source that is already open in another `viberdb web` opens that one instead of
-  starting a second server; another source gets a server of its own.
+  starting a second server; another source gets a server of its own. With no source option, the server of
+  the backup service (`--web` of [the service](#backup-copy)) is the one when it runs.
+- With a profile, new messages, edits, reactions and deletions appear on the open page by themselves; with a
+  backup copy, what the next update of the copy brings. The first screen shows the copy: when it was
+  updated, its messages, the messages deleted in Viber it keeps, its files, and whether the service runs.
 
 ## Backup copy
 
@@ -541,8 +545,14 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   Scheduler, log: `viberdb-backup.log` in the cache directory). It installs the binary (as
   `install`), writes `dir` and `every` into `[backup]` of `config.toml`, writes the definition and
   starts it; `--dry-run` prints them and changes nothing. `info` shows `service` (the file, the
-  directory, the pace, whether it runs). `viberdb uninstall --service` stops and removes it and the
-  table; `viberdb uninstall` removes it too. The service backs up the default profile of the user.
+  directory, the pace, whether it runs). `viberdb uninstall --service` stops and removes it and its
+  keys of `[backup]` (the chat filter stays); `viberdb uninstall` removes it too. The service backs up
+  the default profile of the user.
+* `--web` (with `install --service`, or `[backup] web = true`, or `backup --follow --web`) makes the
+  service also serve the [web interface](#web-interface) of its copy, on this computer, on port 8423
+  (`--web-port`, `[backup] web_port`), with a secret kept next to `config.toml`, so the link works after a
+  restart: a bookmark. `viberdb web --link` prints the link; `viberdb web --new-secret` replaces the secret
+  (the old link and its sessions end). Off unless asked for.
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
 * Messages deleted in Viber stay with their text and file and the mark in the table `ViberdbDeleted`;

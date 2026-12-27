@@ -51,6 +51,13 @@ pub struct Params {
     /// a chat (id or name) the copy does not keep (repeatable), instead of `[backup] exclude`
     #[arg(long, value_name = "CHAT")]
     pub exclude: Vec<String>,
+    /// with --follow: also serve the web interface of the copy on this computer (instead of `[backup] web`;
+    /// `viberdb web --link` prints its address)
+    #[arg(long, requires = "follow")]
+    pub web: bool,
+    /// with --follow: the port of the web interface (instead of `[backup] web_port`, default 8423)
+    #[arg(long, value_name = "PORT", requires = "follow")]
+    pub web_port: Option<u16>,
     /// report what the chat filter takes and skips, and which chats of the copy it skips; change nothing
     #[arg(long, conflicts_with_all = ["check", "follow", "add"])]
     pub dry_run: bool,

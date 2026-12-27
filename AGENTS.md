@@ -265,7 +265,16 @@ Layers in detail:
   the headers of every response), `routes.rs` (every request passes the
   guard; the pages of `src/web/assets/` and the icons of the site are carried files of `setup::files`, listed by build.rs), `api.rs`
   (`POST /api/call/<tool>`: `mcp::run_tool`, so the pages get the records
-  of the commands and only what reads). Loopback and a port the system gives
+  of the commands and only what reads; `/api/state`: `info` of the source and of
+  the copy of the config, and the wait for the copy to change), `files.rs`
+  (`/file`, `/avatar` through `cmd::web_files`), `about.rs` (version, site,
+  the newer release, `POST /api/upgrade`), `instance.rs` (one server per
+  source: its record in `<cache>/web/`), `kept.rs` and `service.rs` (the
+  server the backup service runs: `cli` starts it in a thread of `backup
+  --follow` with `[backup] web`, the secret kept next to config.toml and read
+  again when it changed; an upgrade from the page asks the process to stop
+  and `cli` exits with 75 so the service manager starts the new binary).
+  Loopback and a port the system gives
   by default; a thread per connection, at most 32; Ctrl+C stops it
   (`interrupt::gentle_stop`). The pages put the history into the DOM only as
   text (no `innerHTML`), under a CSP of `'self'`.

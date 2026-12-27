@@ -35,6 +35,7 @@ use crate::base::error::{Result, fail};
 use crate::history::{Data, parse_time};
 use crate::out::Sink;
 
+pub use backup_follow::follow_dir;
 pub use ctx::{At, Ctx, SourceSpec};
 
 /// How a command ended when it did not fail: `Failed` gives exit code 1 after the output (an `info` that

@@ -5,6 +5,15 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* The backup service can serve the web interface of its copy (spec 022): `install --service backup DIR --web
+  [--web-port N]`, `[backup] web` and `web_port`, or `backup --follow --web`; port 8423 on this computer, a
+  secret kept next to `config.toml` (a bookmark works after restarts); `viberdb web --link` prints the link,
+  `web --new-secret` replaces the secret; `viberdb web` with no source opens it when it runs. The pages follow
+  the source: new messages, edits, reactions and deletions of a profile appear by themselves, a backup copy
+  shows what its next update brought; the first screen shows the copy and whether the service runs.
+* `install --service` and `uninstall --service` change only the keys of the service in `[backup]`; they
+  dropped the whole table before, the chat filter (`kinds`, `include`, `exclude`) and the own-deletions keys
+  with it.
 * The documentation and the pages the binary carries are one compressed archive inside it (about 300 KB
   smaller).
 * `viberdb web` (spec 022): the history in the browser, served on this machine: a link with a secret opens

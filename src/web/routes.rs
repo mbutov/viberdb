@@ -8,9 +8,9 @@ use crate::setup::files;
 
 /// The answer to a request.
 pub fn route(server: &Server, req: &Request) -> Response {
-    match server.guard.check(req) {
+    match server.check(req) {
         Access::Refused(_) => return refused(),
-        Access::Key => return server.guard.session(),
+        Access::Key => return server.session(),
         Access::Allowed => {}
     }
     let read = matches!(req.method.as_str(), "GET" | "HEAD");
@@ -18,7 +18,8 @@ pub fn route(server: &Server, req: &Request) -> Response {
     match path {
         "/" if read => asset("index.html"),
         "/api/tools" if read => api::tools(),
-        "/api/about" if read => about::about(),
+        "/api/about" if read => about::about(server),
+        "/api/state" if read => server.api.state(req.query.get("since").and_then(|s| s.parse().ok())),
         "/api/upgrade" if req.method == "POST" => about::upgrade(server),
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),

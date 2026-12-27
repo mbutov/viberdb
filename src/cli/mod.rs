@@ -97,11 +97,20 @@ pub fn main() -> ExitCode {
         }
     }
     let checked = cmd.check(a.src.plain.is_some(), a.src.backup.is_some());
+    if checked.is_ok() {
+        start_service_web(&cmd, &mut out);
+    }
     let ctx = Ctx { source: a.src.spec() };
     let r = checked.and_then(|()| cmd.run(&ctx, &mut out)).and_then(|status| {
         out.flush()?; // a closed pipe shows up here for short outputs
         Ok(status)
     });
+    if web::upgraded() {
+        // the service manager starts the new binary: an exit that is not a success (systemd on-failure, the
+        // restart of the Windows task, launchd KeepAlive)
+        out.note("viberdb: upgraded from the web interface; the service starts the new version");
+        return ExitCode::from(75);
+    }
     match r {
         Ok(Status::Ok) => ExitCode::SUCCESS,
         Ok(Status::Failed) => ExitCode::from(1),
@@ -187,12 +196,52 @@ fn serve_web(src: Source, params: &web::Params) -> ExitCode {
             eprintln!("viberdb: the browser was not opened ({e}); open the link by hand");
         }
     };
-    match web::serve(src.spec(), params, ready) {
+    if params.link || params.new_secret {
+        return web_link(params.new_secret);
+    }
+    let default_source = src.is_default();
+    match web::serve(src.spec(), params, default_source, ready) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             eprintln!("viberdb web: {e}");
             ExitCode::from(1)
         }
+    }
+}
+
+/// `viberdb web --link` / `--new-secret`: the link of the service's web interface on stdout.
+#[expect(clippy::print_stdout, clippy::print_stderr, reason = "the entry of the program prints the link")]
+fn web_link(renew: bool) -> ExitCode {
+    match web::service_link(renew) {
+        Ok((link, running)) => {
+            println!("{link}");
+            if !running {
+                eprintln!(
+                    "viberdb: the backup service does not serve the web interface now (viberdb install --service backup DIR --web)"
+                );
+            }
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("viberdb web: {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `backup --follow` with `--web` or `[backup] web`: the web interface of the copy in a thread (spec 022 US8);
+/// a port that cannot be bound is a note, the backup goes on.
+fn start_service_web(cmd: &Command, out: &mut Out) {
+    let Command::Backup(p) = cmd else { return };
+    let (cfg, _) = crate::base::config::load();
+    if !p.follow || !(p.web || cfg.backup_web) {
+        return;
+    }
+    let started = crate::cmd::follow_dir(p).and_then(|dir| web::start_service(dir, p.web_port));
+    match started {
+        Ok(addr) => out
+            .note(&format!("viberdb: the web interface of the copy is at {addr} (viberdb web --link prints the link)")),
+        Err(e) => out.note(&format!("viberdb: no web interface: {e}")),
     }
 }
 

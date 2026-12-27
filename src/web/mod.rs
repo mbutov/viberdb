@@ -8,12 +8,14 @@ mod files;
 mod guard;
 mod http;
 mod instance;
+mod kept;
 mod routes;
+mod service;
 
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
 
@@ -38,11 +40,22 @@ pub struct Params {
     /// do not open the browser
     #[arg(long)]
     pub no_open: bool,
+    /// print the link of the web interface the backup service serves (`[backup] web`) and exit
+    #[arg(long, conflicts_with_all = ["port", "new_secret"])]
+    pub link: bool,
+    /// replace the secret of the service's web interface (the old link and its sessions end), print the new link
+    #[arg(long, conflicts_with = "port")]
+    pub new_secret: bool,
 }
+
+pub use service::{service_link, start_service, upgraded};
 
 /// What the connections share.
 pub struct Server {
-    guard: Guard,
+    guard: RwLock<Guard>,
+    addr: SocketAddr,
+    /// the server of the backup service: its secret is the kept one, read again when it changed
+    kept: bool,
     api: Api,
     /// an upgrade replaced the binary: stop and start it in place of this process
     restart: AtomicBool,
@@ -52,6 +65,34 @@ pub struct Server {
 const SECRET_VAR: &str = "VIBERDB_WEB_SECRET";
 
 impl Server {
+    fn new(api: Api, addr: SocketAddr, secret: String, kept: bool) -> Server {
+        Server { guard: RwLock::new(Guard::new(secret, addr)), addr, kept, api, restart: AtomicBool::new(false) }
+    }
+
+    /// The access of a request; the server of the service reads its secret again when a request does not match
+    /// (`viberdb web --new-secret` replaced it).
+    fn check(&self, req: &http::Request) -> guard::Access {
+        let access = self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).check(req);
+        if !matches!(access, guard::Access::Refused(_)) || !self.kept {
+            return access;
+        }
+        let Some(secret) = kept::read() else { return access };
+        let mut g = self.guard.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !g.has_secret(&secret) {
+            *g = Guard::new(secret, self.addr);
+        }
+        g.check(req)
+    }
+
+    /// The answer that gives a session.
+    fn session(&self) -> Response {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).session()
+    }
+
+    fn link(&self) -> String {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).link()
+    }
+
     /// The context the commands of a request run in.
     fn ctx(&self) -> crate::cmd::Ctx {
         crate::cmd::Ctx { source: self.api.source.clone() }
@@ -66,9 +107,16 @@ pub enum Started {
 
 /// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound. When a
 /// server of this version already serves the same source, `ready` gets its link and nothing else starts.
-pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str, Started)) -> Result<()> {
+/// `default_source`: no option chose the source, so the server of the backup service, when it runs, is the one.
+pub fn serve(
+    source: SourceSpec,
+    params: &Params,
+    default_source: bool,
+    ready: impl FnOnce(&str, Started),
+) -> Result<()> {
     let restarted = std::env::var(SECRET_VAR).is_ok();
-    if !restarted && let Some(link) = instance::running(&source, params.port) {
+    let service = (default_source && params.port.is_none()).then(service::running_link).flatten();
+    if !restarted && let Some(link) = service.or_else(|| instance::running(&source, params.port)) {
         ready(&link, Started::Running);
         return Ok(());
     }
@@ -86,10 +134,10 @@ pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str, Start
         Ok(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s,
         _ => guard::new_secret()?,
     };
-    let server = Arc::new(Server { guard: Guard::new(secret.clone(), addr), api, restart: AtomicBool::new(false) });
+    let server = Arc::new(Server::new(api, addr, secret.clone(), false));
     let record = instance::record(&record_source, addr.port(), &secret);
     interrupt::gentle_stop();
-    ready(&server.guard.link(), Started::New);
+    ready(&server.link(), Started::New);
     accept(&listener, &server)?;
     if server.restart.load(Ordering::SeqCst) {
         drop(listener);

@@ -17,6 +17,8 @@ Options:
       --kinds <KIND,...>  the kinds of chats the copy keeps, instead of `[backup] kinds` (`none`: only those of --include) [possible values: direct, group, community, none]
       --include <CHAT>    a chat (id or name) the copy keeps whatever its kind (repeatable), instead of `[backup] include`
       --exclude <CHAT>    a chat (id or name) the copy does not keep (repeatable), instead of `[backup] exclude`
+      --web               with --follow: also serve the web interface of the copy on this computer (instead of `[backup] web`; `viberdb web --link` prints its address)
+      --web-port <PORT>   with --follow: the port of the web interface (instead of `[backup] web_port`, default 8423)
       --dry-run           report what the chat filter takes and skips, and which chats of the copy it skips; change nothing
   -h, --help              Print help
 

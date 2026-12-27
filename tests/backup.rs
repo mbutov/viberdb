@@ -989,6 +989,8 @@ impl Following {
             .arg(v.backup_dir())
             .args(["--follow", "--every", every])
             .env("XDG_CACHE_HOME", v.cache())
+            // the config of the test, never the one of the user (it may serve the web interface on its port)
+            .env("VIBERDB_CONFIG", v.dir.path().join("config.toml"))
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::piped())
@@ -1100,6 +1102,59 @@ fn a_stop_writes_the_changes_not_yet_in_the_copy() {
     assert_eq!(f.stop(), Some(0));
     assert!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"])).contains(&"новое".to_string()));
     assert_eq!(check(&v, false), (0, vec![]));
+}
+
+/// A raw HTTP request to the server on `port`; (status, head, body).
+fn http(port: u16, path: &str, cookie: Option<&str>) -> (u16, String, String) {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let cookie = cookie.map(|c| format!("Cookie: {c}\r\n")).unwrap_or_default();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{cookie}\r\n").unwrap();
+    let mut out = String::new();
+    s.read_to_string(&mut out).unwrap();
+    let (head, body) = out.split_once("\r\n\r\n").unwrap_or((&out, ""));
+    (head.split(' ').nth(1).and_then(|c| c.parse().ok()).unwrap_or(0), head.to_string(), body.to_string())
+}
+
+/// The session the key of `link` gives.
+fn session(port: u16, link: &str) -> String {
+    let key = link.split("/?key=").nth(1).unwrap().trim();
+    let (status, head, _) = http(port, &format!("/?key={key}"), None);
+    assert_eq!(status, 303, "{head}");
+    head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string()
+}
+
+/// Spec 022 User Story 8: `[backup] web` makes `backup --follow` serve the interface of its copy on a fixed
+/// port with a kept secret; `viberdb web --link` prints the link, `--new-secret` ends the old sessions.
+#[test]
+fn the_service_serves_the_web_interface_of_its_copy() {
+    let v = Viber::new();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    fs::write(v.dir.path().join("config.toml"), format!("[backup]\nweb = true\nweb_port = {port}\n")).unwrap();
+    let f = Following::start(&v, "1");
+    copy_until(&v, "the history", |c| c.len() == 3);
+    let (rc, link, err) = v.bare(&["web", "--link"]);
+    assert_eq!((rc, err.as_str()), (0, ""), "the service serves it: {link}");
+    assert!(link.starts_with(&format!("http://127.0.0.1:{port}/?key=")), "{link}");
+    let secret = fs::read_to_string(v.dir.path().join("web-secret")).unwrap();
+    assert!(link.contains(secret.trim()), "the kept secret");
+    let cookie = session(port, &link);
+    let (status, _, body) = http(port, "/api/about", Some(&cookie));
+    assert!(status == 200 && body.contains("\"source\":\"backup\"") && body.contains("\"service\":true"), "{body}");
+    assert_eq!(http(port, "/api/tools", None).0, 403, "nothing without the session");
+    // a new secret: the old session ends, the new link works
+    let (rc, new_link, _) = v.bare(&["web", "--new-secret"]);
+    assert_eq!(rc, 0);
+    assert_ne!(new_link, link);
+    assert_eq!(http(port, "/api/tools", Some(&cookie)).0, 403, "the old session ended");
+    let cookie = session(port, &new_link);
+    assert_eq!(http(port, "/api/tools", Some(&cookie)).0, 200);
+    // `viberdb web` with no source opens the server of the service
+    let (rc, _, err) = v.bare(&["web", "--no-open"]);
+    assert!(rc == 0 && err.contains(&format!("already open at http://127.0.0.1:{port}/")), "{err}");
+    drop(f);
+    let (rc, _, err) = v.bare(&["web", "--link"]);
+    assert!(rc == 0 && err.contains("does not serve the web interface now"), "{err}");
 }
 
 #[test]

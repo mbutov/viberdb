@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1, 2, 3 and 9 done; 4-8 and the live checks open
+**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1-5, 8 and 9 done; 6 (export), 7 (network), the shortcuts, the tray and the live checks open
 
 **Input**: The owner (2026-12-27), after the agent proposed a GUI for viberdb: "может сделать в виде веб-сервера?", then "начинай" on the proposal: `viberdb web` - a local web server in the same binary that opens the browser and shows the history: the state of the backup copy, the chats and the messages of a chat (deleted in Viber marked, edits, calls, files, reactions in place), a search over everything with the filters of `search`, export of a chat or a period; later tabs: calls, files, stats. Read only. Sources: the profile (live) or a backup copy. Safe by default: this machine only, a random port, a secret link, checks of the requests; the network only on an explicit request, with a password. Pages carried in the binary. A desktop window may wrap the same interface later.
 
@@ -21,6 +21,7 @@
 ### Session 2026-12-27 (the owner)
 
 - The owner: "на сайте должны быть наши иконки и фавикон, версия закреплённая в хидере или футере, ссылка на сайт, предупреждение о новой версии (если она вышла), обновление прямо из веб-интерфейса" -> User Story 9, FR-021 - FR-023. The upgrade replaces the viberdb binary (not the history, not Viber's files); it is the one action of the interface that writes, by the owner's request.
+- The owner (2026-12-27, answers to the agent's questions before the ideas of specs/ideas.md were built): the service serves the web interface only with `--web` (not by default); the interface stays in English and Russian for now; `install` always creates a shortcut that opens the archive; on Windows the tray icon appears by itself with the service and `--web`.
 - Q (the owner): "нужны ли два веб-сервера одновременно?" -> A (proposed by the agent, accepted with "да"): one server per source: `viberdb web` for a source a running server of the same version already serves opens that server (FR-024); another source gets its own server, and the session cookie is per port so two servers keep their sessions. The chosen language is kept in a cookie shared by every port of `127.0.0.1` (no secret in it), so it outlives a server on a port the system gave.
 
 ## User Scenarios & Testing *(mandatory)*

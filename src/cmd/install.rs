@@ -23,6 +23,13 @@ pub struct Params {
     /// with --service backup: the least seconds between two updates of the copy, 1-3600 (default 60)
     #[arg(long, value_name = "SECONDS", requires = "service")]
     pub every: Option<u64>,
+    /// with --service backup: the service also serves the web interface of the copy on this computer
+    /// (`[backup] web`; `viberdb web --link` prints its address)
+    #[arg(long, requires = "service")]
+    pub web: bool,
+    /// with --web: its port (default 8423)
+    #[arg(long, value_name = "PORT", requires = "web")]
+    pub web_port: Option<u16>,
     /// with --service: print the settings and the service definition, change nothing
     #[arg(long, requires = "service")]
     pub dry_run: bool,
@@ -59,7 +66,8 @@ pub struct UninstallParams {
 
 pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let bin = setup::bin_dir(p.dir.as_deref());
-    let service = p.backup_dir.as_deref().map(|d| backup_service(d, p.every)).transpose()?;
+    let service =
+        p.backup_dir.as_deref().map(|d| backup_service(d, p.every, p.web.then_some(p.web_port))).transpose()?;
     if p.dry_run
         && let Some(s) = &service
     {
@@ -154,9 +162,11 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
 struct BackupService {
     dir: std::path::PathBuf,
     every: u64,
+    /// the web interface of the copy, and its port when given
+    web: Option<Option<u16>>,
 }
 
-fn backup_service(dir: &str, every: Option<u64>) -> Result<BackupService> {
+fn backup_service(dir: &str, every: Option<u64>, web: Option<Option<u16>>) -> Result<BackupService> {
     let dir = crate::base::paths::abspath(crate::base::paths::expand_user(dir));
     if !dir.is_dir() {
         return crate::base::error::fail(format!(
@@ -168,12 +178,22 @@ fn backup_service(dir: &str, every: Option<u64>) -> Result<BackupService> {
     if !(1..=3600).contains(&every) {
         return crate::base::error::fail("--every must be between 1 and 3600 seconds");
     }
-    Ok(BackupService { dir, every })
+    Ok(BackupService { dir, every, web })
 }
 
-/// The table `[backup]` of config.toml for the service.
+/// The keys of `[backup]` the service writes; the others (the chat filter, own deletions) are the owner's.
+const SERVICE_KEYS: [&str; 4] = ["dir", "every", "web", "web_port"];
+
+/// The keys of `[backup]` of config.toml for the service.
 fn entries(s: &BackupService) -> Vec<(&'static str, String)> {
-    vec![("dir", config::quoted(&s.dir.to_string_lossy())), ("every", s.every.to_string())]
+    let mut out = vec![("dir", config::quoted(&s.dir.to_string_lossy())), ("every", s.every.to_string())];
+    if let Some(port) = s.web {
+        out.push(("web", "true".to_string()));
+        if let Some(port) = port {
+            out.push(("web_port", port.to_string()));
+        }
+    }
+    out
 }
 
 fn dry_run(s: &BackupService, bin: &std::path::Path, sink: &mut dyn Sink) -> Result<Status> {
@@ -199,7 +219,8 @@ fn dry_run(s: &BackupService, bin: &std::path::Path, sink: &mut dyn Sink) -> Res
 
 /// Writes the settings and the definition and starts the service with the installed binary.
 fn register(s: &BackupService, exe: &std::path::Path, sink: &mut dyn Sink) -> Result<()> {
-    let cfg = config::set_table("backup", &entries(s))?;
+    // a reinstall without --web (or without --web-port) takes the old keys out; the set ones win
+    let cfg = config::set_keys("backup", &entries(s), &["web", "web_port"])?;
     let os = service::Os::this();
     let svc = service::definition(os, &service::spec(exe));
     service::register(&svc, os)?;
@@ -213,13 +234,13 @@ fn register(s: &BackupService, exe: &std::path::Path, sink: &mut dyn Sink) -> Re
     Ok(())
 }
 
-/// Stops and removes the service and `[backup]` of the config; the definition removed, if there was one.
+/// Stops and removes the service and its keys of `[backup]`; the definition removed, if there was one.
 fn unregister() -> Result<Option<std::path::PathBuf>> {
     let os = service::Os::this();
     let file = service::file(os);
     if !service::unregister(os)? {
         return Ok(None);
     }
-    config::set_table("backup", &[])?;
+    config::set_keys("backup", &[], &SERVICE_KEYS)?;
     Ok(Some(file))
 }
