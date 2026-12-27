@@ -5,6 +5,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.11.0 (not released yet)
 
+* `backup --add` (and the previous history on every update) fills the empty fields of a contact both
+  histories have from the other one: the name in the address book, the name the person gave in Viber,
+  the phone, the Viber ids; a chat whose partner one machine shows as "Unknown" gets the name the other
+  machine knows.
 * The kind `community` (communities and channels) in `chats`, `--kind` of `chats` and `search`, and the
   records; they were `group` before.
 * A chat filter of the backup copy (spec 021): `[backup] kinds`, `include`, `exclude` in `config.toml`, or

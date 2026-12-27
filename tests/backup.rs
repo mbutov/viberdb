@@ -941,7 +941,12 @@ fn a_copy_of_viber_27_follows_the_profile_of_viber_29_numbered_anew() {
         .unwrap()
         .map(|x| x.unwrap())
         .collect();
-    assert_eq!(people, [(6, "Eve".into(), None), (9, "Dave".into(), None)], "Dave by his encrypted MID; Eve kept");
+    // Dave is found by his encrypted MID; the profile lost his number, the copy keeps it (004 FR-027)
+    assert_eq!(
+        people,
+        [(6, "Eve".into(), None), (9, "Dave".into(), Some("+375000000005".into()))],
+        "Dave by his encrypted MID, with the number of the copy; Eve kept"
+    );
     drop(con);
     let chats: Vec<(i64, String)> = v
         .on_copy(&["--format", "json", "chats", "--all"])

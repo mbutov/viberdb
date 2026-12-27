@@ -68,6 +68,16 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   avatars of a backup copy by that name (`plan_source_avatars`). An account only the sources have gets no
   avatars (no profile names its contacts here).
 
+- [x] T018 A contact both histories have gets the fields only the other one has (FR-027, 2026-12-27)
+  `viber::merge::fill_contacts` after the rows are carried: `Name`, `ClientName`, `Number`, `MID`,
+  `EncryptedMID` empty in the history take the value of the contact found in the other one; a unique key
+  another contact has stays empty. Test `a_contact_gets_what_only_the_other_history_knows_of_it`. Live
+  case: on the laptop a direct chat (8 messages) showed "Unknown": its partner had a number and a MID but
+  no name; the work computer's copy had the partner's `ClientName`, the merge kept the empty one.
+  Checked on the laptop (temporary copies, removed): its backup copy + `--add` the work computer's copy:
+  3 `ClientName`, 1 `MID`, 2 `EncryptedMID` filled in contacts the copy had, no filled field changed, the
+  chat shows the name now; `backup --check` clean.
+
 ## Phase 6: Documentation and live checks
 
 - [x] T016 Docs (en, ru): `backup --add`, what a source may be, the rules in short; `llms.txt`,
