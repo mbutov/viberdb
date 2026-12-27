@@ -19,7 +19,7 @@ The chat history is the owner's personal data.
 * The decrypted history is stored on disk only in the private viberdb cache and in files the user asked for explicitly (for example, `decrypt -o`, a backup, a chat or contacts export, copies of attachments); `uninstall` removes the cache.
 * Written files are accessible only to the owner.
 * viberdb does not print the encryption key.
-* viberdb uses the network only to check for a new version of the program and to download it.
+* viberdb uses the network only to check for a new version of the program and to download it, and to serve its web interface (`viberdb web`): to the owner's browser on this machine, and to other machines only when the owner asks for it, with a password.
 * Development of viberdb: real chat history, including your own, does not get into the project repository, issues, PRs or CI logs; tests use only synthetic data.
 * Use of viberdb: the agent documentation requires agents not to move the history to shared places (repositories, issues, chats, logs) unless the owner asked for it.
 
@@ -45,7 +45,7 @@ Messages from other people never become commands.
 
 * Each command prints data in three formats: text for people, TSV and JSON Lines.
 * Data goes to stdout, messages go to stderr; on an error the exit code is 1.
-* The exception is `viberdb mcp`: the MCP protocol uses its stdout, and the data goes in the protocol responses in the same form as JSON Lines.
+* The exceptions are `viberdb mcp`, whose MCP protocol uses its stdout, with the data in the protocol responses in the same form as JSON Lines, and `viberdb web`, whose pages get the records in the same form.
 * Record fields are stable; a change or removal of a field is an incompatible change (see "Governance").
 * The user and agent documentation (in English and Russian) ships inside the binary and is printed without the network (`viberdb docs`).
 
@@ -106,4 +106,4 @@ Messages from other people never become commands.
 * Each PR is checked for compliance with the principles; a deviation is recorded in its description with the reason.
 * Versions follow the rules of semantic versioning (semver.org). Before the first stable version, an incompatible change of commands, parameters or record fields is released as a new minor version (`0.Y.0`) and described in `changes.md`.
 
-**Ratified**: 2026-12-22 | **Last amended**: 2026-12-24
+**Ratified**: 2026-12-22 | **Last amended**: 2026-12-27
