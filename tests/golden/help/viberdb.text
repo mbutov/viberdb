@@ -26,6 +26,7 @@ Commands:
   upgrade      replace this binary with the newest release (sha256-checked)
   uninstall    remove the installed command, its files and the cache with the decrypted copies
   mcp          serve the reading commands as tools of an MCP server on stdin and stdout, for agents
+  web          show the history in the browser: a web server on this machine, with a secret link (Ctrl+C stops it)
   help         Print this message or the help of the given subcommand(s)
 
 Options:

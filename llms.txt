@@ -170,6 +170,9 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `--lang ru` - in Russian.
 - `mcp` - an MCP server on stdin/stdout for agents (see "MCP server" below); the user starts it from the
   settings of their agent.
+- `web [--port N] [--no-open]` - the history in the browser, served on this computer with a secret link
+  (Ctrl+C stops it); start it only when the user asks. It only reads, except its "Update" button, which
+  runs `upgrade`.
 - `install [--dir DIR]`, `upgrade [--version X.Y.Z] [--force]`, `uninstall [--dir DIR] [--keep-cache]`.
 
 `CHAT` is an id from `chats`, an exact name, a unique part of a name, or the phone number of the other

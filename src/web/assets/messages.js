@@ -1,0 +1,270 @@
+// The messages of a chat (spec 022 User Story 1): every field of the `messages` records, older ones loaded as
+// the owner scrolls up, newer ones as they scroll down after a jump to a found message.
+import { call, el, face, mainPane, showError } from "/assets/app.js";
+import { t } from "/assets/i18n.js";
+import { setCurrent } from "/assets/chats.js";
+
+const PAGE = 100;
+/// The view of the open chat.
+let view = null;
+
+/// The key of a message: its token, or its time without one.
+function key(m) {
+  return m.token && m.token !== "0" ? "t" + m.token : "c" + m.ts;
+}
+
+/// The token a reaction record is about ("reaction to message N", written by viberdb, not by a person).
+function reactionTarget(m) {
+  const r = /(\d+)\s*$/.exec(m.text || "");
+  return r ? r[1] : null;
+}
+
+/// Opens a chat at its newest messages, or around the message `at` ({time, token}).
+export async function openChat(chat, at = null) {
+  setCurrent(chat.id);
+  window.history.replaceState(null, "", "#chat=" + chat.id);
+  document.body.classList.add("in-chat");
+  const main = mainPane();
+  const feed = el("div", { class: "feed", role: "log", tabindex: "0", "aria-label": chat.name || "" });
+  main.append(
+    el("div", { class: "chat-head" },
+      el("button", { class: "back", onclick: () => document.body.classList.remove("in-chat") }, t("back")),
+      face("chat", chat.id, chat.name),
+      el("h2", {}, chat.name || "-"),
+      el("span", { class: "chat-meta" }, chat.members + " " + t("members_n"))),
+    feed);
+  view = { chat, feed, items: new Map(), order: [], atStart: false, atEnd: at === null, busy: false };
+  try {
+    if (at) {
+      await load({ chat: String(chat.id), until: at.time, last: PAGE / 2, reactions: true }, "end");
+      await load({ chat: String(chat.id), since: at.time, page: PAGE, reactions: true }, "end");
+      const hit = feed.querySelector('[data-key="t' + CSS.escape(String(at.token)) + '"]');
+      if (hit) {
+        hit.classList.add("hit");
+        hit.scrollIntoView({ block: "center" });
+      }
+    } else {
+      await load({ chat: String(chat.id), last: PAGE, reactions: true }, "end");
+      feed.scrollTop = feed.scrollHeight;
+    }
+  } catch (e) {
+    showError(feed, "error", e);
+  }
+  feed.addEventListener("scroll", onScroll);
+}
+
+function onScroll() {
+  const v = view;
+  if (!v || v.busy) return;
+  if (v.feed.scrollTop < 200 && !v.atStart) older();
+  else if (!v.atEnd && v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 200) newer();
+}
+
+async function older() {
+  const v = view;
+  const first = v.order.length ? v.items.get(v.order[0]).m : null;
+  if (!first) return;
+  const before = v.feed.scrollHeight;
+  const added = await load({ chat: String(v.chat.id), until: first.time, last: PAGE, reactions: true }, "start");
+  if (added === 0) v.atStart = true;
+  v.feed.scrollTop += v.feed.scrollHeight - before;
+}
+
+async function newer() {
+  const v = view;
+  const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
+  if (!last) return;
+  const added = await load({ chat: String(v.chat.id), since: last.time, page: PAGE, reactions: true }, "end");
+  if (added === 0) v.atEnd = true;
+}
+
+/// Loads a page and puts the new messages at the start or the end; the number of new ones.
+async function load(args, where) {
+  const v = view;
+  v.busy = true;
+  try {
+    const d = await call("messages", args);
+    const fresh = [];
+    const reactions = [];
+    for (const m of d.records) {
+      if (m.type === "reaction") reactions.push(m);
+      else if (!v.items.has(key(m))) fresh.push(m);
+    }
+    const nodes = fresh.map((m) => {
+      const node = message(m);
+      v.items.set(key(m), { m, node });
+      return node;
+    });
+    if (where === "start") {
+      v.order.unshift(...fresh.map(key));
+      v.feed.prepend(...nodes);
+    } else {
+      v.order.push(...fresh.map(key));
+      v.feed.append(...nodes);
+    }
+    for (const r of reactions) addReaction(r);
+    days();
+    return fresh.length;
+  } finally {
+    v.busy = false;
+  }
+}
+
+/// Adds a message that came while the chat is open (live updates).
+export function appendLive(m) {
+  const v = view;
+  if (!v || String(m.chat_id) !== String(v.chat.id)) return false;
+  if (m.type === "reaction") {
+    addReaction(m);
+    return true;
+  }
+  const k = key(m);
+  if (v.items.has(k)) {
+    const old = v.items.get(k);
+    const node = message(m);
+    old.node.replaceWith(node);
+    v.items.set(k, { m, node });
+    return true;
+  }
+  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
+  const node = message(m);
+  v.items.set(k, { m, node });
+  v.order.push(k);
+  v.feed.append(node);
+  days();
+  if (near) v.feed.scrollTop = v.feed.scrollHeight;
+  else if (!v.feed.querySelector(".notice")) {
+    v.feed.append(el("button", { class: "notice", onclick: (e) => {
+      e.target.remove();
+      v.feed.scrollTop = v.feed.scrollHeight;
+    } }, t("jump_down")));
+  }
+  return true;
+}
+
+function addReaction(r) {
+  const target = reactionTarget(r);
+  const item = target && view.items.get("t" + target);
+  if (!item) return;
+  let box = item.node.querySelector(".reactions");
+  if (!box) {
+    box = el("div", { class: "reactions" }, t("reaction_by"));
+    item.node.append(box);
+  }
+  box.append(" " + (r.outgoing ? t("me") : r.sender));
+}
+
+/// The date lines between days.
+function days() {
+  const v = view;
+  for (const d of v.feed.querySelectorAll(".day")) d.remove();
+  let last = "";
+  for (const k of v.order) {
+    const { m, node } = v.items.get(k);
+    const day = (m.time || "").slice(0, 10);
+    if (day !== last) {
+      node.before(el("div", { class: "day" }, day));
+      last = day;
+    }
+  }
+}
+
+/// The address of the file (or thumbnail) of a message.
+function fileUrl(m, thumb) {
+  const q = new URLSearchParams({ chat: m.chat_id, ts: m.ts, token: m.token || "" });
+  if (thumb) q.set("thumb", "1");
+  return "/file?" + q;
+}
+
+/// A text with its web addresses as links that open on a click, in a new tab, without a referrer.
+function linked(text) {
+  const out = [];
+  const re = /https?:\/\/[^\s<>"']+/g;
+  let at = 0;
+  for (const r of String(text).matchAll(re)) {
+    out.push(text.slice(at, r.index));
+    out.push(el("a", { href: r[0], target: "_blank", rel: "noopener noreferrer" }, r[0]));
+    at = r.index + r[0].length;
+  }
+  out.push(text.slice(at));
+  return out;
+}
+
+function sizeText(n) {
+  const b = Number(n);
+  if (!b) return "";
+  if (b < 1024) return b + " B";
+  if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+  return (b / 1048576).toFixed(1) + " MB";
+}
+
+/// The picture of a photo, video or gif: its thumbnail, the file when there is none, "missing" at the end.
+function picture(m) {
+  const img = el("img", { class: "thumb", alt: m.file_name || "", loading: "lazy", src: fileUrl(m, true) });
+  let triedFile = false;
+  img.addEventListener("error", () => {
+    if (!triedFile) {
+      triedFile = true;
+      img.src = fileUrl(m, false);
+    } else img.replaceWith(el("div", { class: "missing" }, t("file_missing")));
+  });
+  img.addEventListener("click", () => window.open(fileUrl(m, false), "_blank", "noopener,noreferrer"));
+  return img;
+}
+
+function fileLink(m) {
+  const name = m.file_name || t("open_file");
+  return el("a", { class: "file", href: fileUrl(m, false), target: "_blank", rel: "noopener noreferrer" },
+    name + (m.file_size ? " (" + sizeText(m.file_size) + ")" : ""));
+}
+
+/// The body of a message by its type.
+function body(m) {
+  const parts = [];
+  switch (m.type) {
+    case "photo": case "video": case "gif": case "image":
+      parts.push(picture(m));
+      break;
+    case "voice": case "audio": {
+      const audio = el("audio", { controls: true, preload: "metadata", src: fileUrl(m, false) });
+      audio.addEventListener("error", () => audio.replaceWith(el("div", { class: "missing" }, t("file_missing"))));
+      parts.push(audio);
+      break;
+    }
+    case "file":
+      parts.push(fileLink(m));
+      break;
+    case "sticker":
+      parts.push(el("div", { class: "text" }, t("sticker") + (m.text ? " " + m.text : "")));
+      return parts;
+    case "call":
+      parts.push(el("div", { class: "text" }, [t("call"), m.outgoing ? t("call_out") : t("call_in"),
+        m.call_outcome ? t("outcome_" + m.call_outcome) : "",
+        m.duration ? t("duration") + " " + m.duration : ""].filter(Boolean).join(", ")));
+      return parts;
+    case "deleted":
+      parts.push(el("div", { class: "missing" }, t("deleted_message")));
+      return parts;
+    default:
+  }
+  if (m.text) parts.push(el("div", { class: "text" }, linked(m.text)));
+  else if (!parts.length) parts.push(el("div", { class: "missing" }, t(m.type === "service" ? "service" : "unknown_type") + " (" + m.type + ")"));
+  return parts;
+}
+
+/// One message.
+function message(m) {
+  if (m.type === "service" || m.type === "pin") {
+    const what = m.type === "pin" ? t("pin") : m.text || t("service");
+    return el("div", { class: "msg service", "data-key": key(m) }, (m.outgoing ? t("me") : m.sender) + ": " + what);
+  }
+  const group = view && view.chat.kind !== "direct";
+  const meta = [m.time ? m.time.slice(11, 16) : "", m.edited ? t("edited") : "", m.forwarded ? t("forwarded") : ""];
+  return el("div", { class: "msg" + (m.outgoing ? " out" : ""), "data-key": key(m) },
+    group && !m.outgoing ? el("div", { class: "who" }, m.sender) : null,
+    m.reply_text ? el("div", { class: "quote" }, m.reply_text) : null,
+    body(m),
+    m.deleted_in_viber ? el("div", { class: "deleted" },
+      t("deleted_in_viber") + " " + m.deleted_in_viber + (m.deleted_for ? ", " + t("deleted_for") + " " + m.deleted_for : "")) : null,
+    el("div", { class: "meta", title: m.time || "" }, meta.filter(Boolean).join(", ")));
+}

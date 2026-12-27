@@ -7,7 +7,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 * `viberdb web` (spec 022): the history in the browser, served on this machine: a link with a secret opens
   it (the server listens only on this machine, on a port the system gives; `--port`, `--no-open`); the pages
-  get the records of the commands, as the MCP tools give them, and cannot write. Ctrl+C stops it.
+  get the records of the commands, as the MCP tools give them, and cannot write. The list of chats, the messages
+  of a chat with files, quotes, reactions, calls and deletion marks, a search with the filters of `search`, English
+  and Russian, a narrow screen; the header shows the icons, the version and the site, and offers an update when a
+  newer version is out (the only thing the pages may change: `upgrade`, then the server restarts in place).
+  Ctrl+C stops it.
 
 ## 0.11.0
 

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: Planned (2026-12-27): plan.md, tasks.md; implementation not started
+**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1, 2, 3 and 9 done; 4-8 and the live checks open
 
 **Input**: The owner (2026-12-27), after the agent proposed a GUI for viberdb: "может сделать в виде веб-сервера?", then "начинай" on the proposal: `viberdb web` - a local web server in the same binary that opens the browser and shows the history: the state of the backup copy, the chats and the messages of a chat (deleted in Viber marked, edits, calls, files, reactions in place), a search over everything with the filters of `search`, export of a chat or a period; later tabs: calls, files, stats. Read only. Sources: the profile (live) or a backup copy. Safe by default: this machine only, a random port, a secret link, checks of the requests; the network only on an explicit request, with a password. Pages carried in the binary. A desktop window may wrap the same interface later.
 
@@ -17,6 +17,10 @@
 - Q: Export from the browser: where do the files go? -> A: The browser downloads one archive with the pages, files and JSON Lines that `export` writes; nothing is written next to the history on the serving machine.
 - Q: Access from other devices (a phone, another computer at home)? -> A: In scope as the lowest priority: only with an explicit address to listen on and a password, with a warning; never by default.
 - Q: Calls, files and stats tabs? -> A: Not in the first version; the first version is the backup state, the chats, the search and export.
+
+### Session 2026-12-27 (the owner)
+
+- The owner: "на сайте должны быть наши иконки и фавикон, версия закреплённая в хидере или футере, ссылка на сайт, предупреждение о новой версии (если она вышла), обновление прямо из веб-интерфейса" -> User Story 9, FR-021 - FR-023. The upgrade replaces the viberdb binary (not the history, not Viber's files); it is the one action of the interface that writes, by the owner's request.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -159,6 +163,24 @@ The owner whose backup service runs all the time wants the interface always at h
 
 ---
 
+### User Story 9 - Which viberdb is this, and update it (Priority: P2)
+
+The pages carry the icons of viberdb, show its version and a link to its site at all times; when a newer release is out, a notice says so and a button updates viberdb in place.
+
+**Why this priority**: the owner's request; people who do not use a terminal update from the page or not at all.
+
+**Independent Test**: with the update check having seen a newer release, the page shows the version, the notice and the button; the button asks for a confirmation, runs the upgrade, and the page comes back with the new version without a new link.
+
+**Acceptance Scenarios**:
+
+1. **Given** any page, **When** it is shown, **Then** the tab has the viberdb icon, the header has the logo, the version and a link to the site (in the language of the page).
+2. **Given** the update check saw a newer release (the same check and settings as the commands, spec 017), **When** the page is open, **Then** a notice names the new and the current version; a server running for days checks again when the check is due.
+3. **Given** the notice, **When** the owner presses "Update" and confirms, **Then** viberdb downloads the release, checks its sha256 (as `viberdb upgrade`), replaces itself, starts the new version on the same port with the same secret, and the page reloads with the new version.
+4. **Given** a viberdb from npm, **When** a newer release is out, **Then** the notice shows the npm command instead of the button.
+5. **Given** a failed download or a wrong sum, **When** the owner updates, **Then** the page says so and the running version keeps serving.
+
+---
+
 ### Edge Cases
 
 - No Viber profile and no backup copy: the server does not start; stderr says what it looked for, as other commands do.
@@ -197,6 +219,10 @@ The owner whose backup service runs all the time wants the interface always at h
 - **FR-018**: The pages, styles and scripts MUST be carried in the binary (principle IV): the program stays one file, works without installation, and needs nothing else at run time.
 - **FR-019**: The pages MUST work in the current versions of Chrome, Edge, Firefox and Safari, on a desktop and on a phone screen, and with the keyboard alone.
 - **FR-020**: The user and agent documentation (en, ru), `llms.txt`, `AGENTS.md` and `changes.md` MUST describe `web`, its options and its safety rules; the agent documentation MUST say that an agent starts the server only when the owner asks.
+
+- **FR-021**: Every page MUST carry the icons of the site (favicon, logo) from the binary, and show the version of viberdb and a link to its site.
+- **FR-022**: When the update check (spec 017) saw a newer release and the check is on, the page MUST say so; `POST /api/upgrade` MUST run `viberdb upgrade` (sha256-checked) and, when the binary changed, start the new binary on the same port with the same secret, keeping the sessions; a viberdb from npm MUST show the npm command instead. This is the only writing action of the interface (FR-005 otherwise holds).
+- **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
 
 ### Key Entities
 
