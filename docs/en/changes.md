@@ -5,6 +5,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.11.0 (not released yet)
 
+* A negative chat or contact id (a backup copy numbers what the profile lacks below zero) works where an
+  id does: `messages -72`, `--chat -72`, `--from -5`; it was taken for an unknown flag.
+* `backup --add` no longer splits a direct chat in two when one side knows the person only by the phone and
+  the other only by the Viber id: the chat is found by its messages.
 * `backup --add` (and the previous history on every update) fills the empty fields of a contact both
   histories have from the other one: the name in the address book, the name the person gave in Viber,
   the phone, the Viber ids; a chat whose partner one machine shows as "Unknown" gets the name the other

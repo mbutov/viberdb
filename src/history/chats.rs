@@ -154,11 +154,7 @@ impl Data {
     /// Chat by id, exact name, phone number of a direct chat, or a unique name substring.
     pub fn resolve_chat(&self, spec: &str) -> Result<Chat> {
         let chats = self.chats()?;
-        if !spec.is_empty()
-            && spec.chars().all(|c| c.is_ascii_digit())
-            && spec.len() < 9
-            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id))
-        {
+        if let Some(c) = spec_id(spec).and_then(|id| chats.iter().find(|c| c.id == id)) {
             return Ok(c.clone());
         }
         let low = fold(spec);
@@ -192,12 +188,7 @@ impl Data {
     pub fn chats_named(&self, spec: &str, ids: bool) -> Result<Vec<i64>> {
         let chats = self.chats()?;
         let spec = spec.trim();
-        if ids
-            && !spec.is_empty()
-            && spec.chars().all(|c| c.is_ascii_digit())
-            && spec.len() < 9
-            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| chats.iter().find(|c| c.id == id))
-        {
+        if ids && let Some(c) = spec_id(spec).and_then(|id| chats.iter().find(|c| c.id == id)) {
             return Ok(vec![c.id]);
         }
         let low = fold(spec);
@@ -236,4 +227,11 @@ impl Data {
     pub fn chat_name(&self, id: i64) -> Result<String> {
         Ok(self.chats()?.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default())
     }
+}
+
+/// The id a chat or contact is named by: up to 8 digits, with a minus for the ids a backup copy gives to what
+/// the profile lacks.
+pub(super) fn spec_id(spec: &str) -> Option<i64> {
+    let digits = spec.strip_prefix('-').unwrap_or(spec);
+    (!digits.is_empty() && digits.len() < 9 && digits.chars().all(|c| c.is_ascii_digit())).then(|| spec.parse().ok())?
 }

@@ -114,6 +114,34 @@ fn closed_pipe_is_not_an_error() {
     assert_eq!((child.wait().unwrap().code(), err.as_str()), (Some(0), ""));
 }
 
+/// A backup copy numbers the chats and contacts the profile lacks below zero: such an id is a chat or a
+/// contact, not an unknown flag.
+#[test]
+fn a_negative_id_names_a_chat_or_a_contact() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "insert into Contact values (-5, 'Bob', '', '+375000000005');
+             insert into ChatRelation values (-72, 1), (-72, -5);
+             insert into ChatInfo values (-72, '');
+             insert into Events values (4, 1765000180000, 0, -72, -5, 1003, 1, 'from the old copy', null, '', '');",
+        )
+        .unwrap();
+    let plain = db.to_str().unwrap();
+    let texts = |args: &[&str]| {
+        let (rc, out, err) = viberdb(&[&["--plain", plain, "--format", "json"], args].concat());
+        assert_eq!((rc, err.as_str()), (0, ""), "{args:?}");
+        out.lines().filter(|l| l.contains("from the old copy")).count()
+    };
+    assert_eq!(texts(&["messages", "-72"]), 1);
+    assert_eq!(texts(&["search", "--chat", "-72", "old"]), 1);
+    assert_eq!(texts(&["search", "--from", "-5", "old"]), 1);
+    let (rc, _, err) = viberdb(&["--plain", plain, "messages", "-x"]);
+    assert_eq!(rc, 1, "{err}");
+}
+
 #[test]
 fn errors_go_to_stderr_with_exit_code() {
     let d = tempfile::tempdir().unwrap();

@@ -7,7 +7,7 @@ mod source;
 use std::io;
 use std::process::ExitCode;
 
-use clap::{CommandFactory, Parser};
+use clap::{CommandFactory, FromArgMatches, Parser};
 
 use crate::base::platform;
 use crate::cmd::{Command, Ctx, Status};
@@ -47,9 +47,19 @@ enum Sub {
     CheckUpdate,
 }
 
+/// The command line with every value open to a negative number: a backup copy numbers the chats and
+/// contacts the profile lacks below zero (`messages -72`, `--chat -72`, `--from -5`).
+fn command() -> clap::Command {
+    fn negative(c: clap::Command) -> clap::Command {
+        c.mut_args(|a| if a.get_action().takes_values() { a.allow_negative_numbers(true) } else { a })
+            .mut_subcommands(negative)
+    }
+    negative(Cli::command())
+}
+
 #[expect(clippy::print_stdout, reason = "the entry of the program prints --version")]
 pub fn main() -> ExitCode {
-    let a = match Cli::try_parse() {
+    let a = match command().try_get_matches().and_then(|mut m| Cli::from_arg_matches_mut(&mut m)) {
         Ok(a) => a,
         // --help prints to stdout with 0; a wrong or removed argument exits with 1, as every error
         Err(e) => {

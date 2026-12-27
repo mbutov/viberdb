@@ -115,11 +115,7 @@ impl Data {
         let pick = |ids: Vec<i64>| {
             if ids.contains(&self.self_id) { Author::Me } else { Author::Contacts(ids) }
         };
-        if !spec.is_empty()
-            && spec.chars().all(|c| c.is_ascii_digit())
-            && spec.len() < 9
-            && let Some(c) = spec.parse::<i64>().ok().and_then(|id| self.contact(id))
-        {
+        if let Some(c) = super::chats::spec_id(spec).and_then(|id| self.contact(id)) {
             return Ok(pick(vec![c.id]));
         }
         let names = |c: &Contact| [&c.book_name, &c.client_name].map(|n| fold(n));

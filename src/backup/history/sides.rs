@@ -130,7 +130,8 @@ impl Mapping {
     }
 }
 
-pub(super) fn map_sides(old: &Side, new: &Side) -> Mapping {
+/// `by_tokens`: old chat -> the one new chat that has messages of it, for a chat its key does not find.
+pub(super) fn map_sides(old: &Side, new: &Side, by_tokens: &HashMap<i64, i64>) -> Mapping {
     let mut m = Mapping {
         contacts: BTreeMap::new(),
         kept_contacts: BTreeMap::new(),
@@ -166,7 +167,8 @@ pub(super) fn map_sides(old: &Side, new: &Side) -> Mapping {
         let found = match key {
             ChatKey::Other => (new.chats.get(&id) == Some(&ChatKey::Other)).then_some(id),
             ref k => index.get(k).copied(),
-        };
+        }
+        .or_else(|| same_by_messages(old, new, &mut m, id, by_tokens));
         let to = found.unwrap_or_else(|| {
             let to = chat_ids.take(id);
             m.kept_chats.insert(id, to);
@@ -175,6 +177,23 @@ pub(super) fn map_sides(old: &Side, new: &Side) -> Mapping {
         m.chats.insert(id, to);
     }
     m
+}
+
+/// The new chat a direct chat (or one without a key) of the previous history is by its messages, when its key
+/// finds none: a chat of the same kind; the other person of a direct chat, carried over as a contact of its
+/// own until now, becomes the person of that chat (004 FR-006).
+fn same_by_messages(old: &Side, new: &Side, m: &mut Mapping, id: i64, by_tokens: &HashMap<i64, i64>) -> Option<i64> {
+    let to = *by_tokens.get(&id)?;
+    match (old.chats.get(&id)?, new.chats.get(&to)?) {
+        (ChatKey::Direct(person), ChatKey::Direct(there)) => {
+            if m.kept_contacts.remove(person).is_some() {
+                m.contacts.insert(*person, *there);
+            }
+            Some(to)
+        }
+        (ChatKey::Other, ChatKey::Other) => Some(to),
+        _ => None,
+    }
 }
 
 /// The journal of members (FR-029, research R6): for every chat of the profile that the previous history

@@ -625,7 +625,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   stderr; a message only the sources have takes the text of the one that edited it last; the reactions of a
   source come only with the messages it brings; a contact both have keeps what this copy knows of it, and a
   field this copy lacks (the name in the address book, the name the person gave in Viber, the phone) comes
-  from the source. The files and thumbnails of messages that a source (a
+  from the source; a direct chat is the same chat when the sides know the person by different keys but
+  share its messages. The chats and contacts the profile does not have get ids below zero, and keep them
+  (`viberdb --backup DIR messages -72`). The files and thumbnails of messages that a source (a
   backup copy, or a profile copy with its downloads) has and this one lacks are copied from it, also for
   an account only the sources have (a file the machine lacks is then not missing); so are the avatars of
   contacts and chats this copy lacks, by the id Viber downloaded the picture by.
