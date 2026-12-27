@@ -96,6 +96,13 @@ pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked
     for t in sql::carried(lay) {
         carry(con, &t)?;
     }
+    // what only the other history knows of a contact both have (004 FR-027)
+    let found = map.contacts.iter().filter(|(o, _)| !map.kept_contacts.contains_key(o));
+    temp_map(con, "vdb_found_contacts", found)?;
+    for update in sql::fill_contacts(con, "temp.vdb_found_contacts")? {
+        con.execute(&update, [])?;
+    }
+    con.execute_batch("drop table temp.vdb_found_contacts")?;
     Ok(())
 }
 

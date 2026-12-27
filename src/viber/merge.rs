@@ -38,10 +38,41 @@ const fn table(name: &'static str, key: &'static str, of: Id, refs: &'static [(&
 const PEOPLE: &[(&str, Id)] = &[("ContactID", Id::Contact)];
 const BOTH: &[(&str, Id)] = &[("ChatID", Id::Chat), ("ContactID", Id::Contact)];
 
+/// The columns of a contact Viber keeps unique.
+const CONTACT_KEYS: &[&str] = &["MID", "EncryptedMID", "Number"];
+
+/// The columns of a contact that one history may know and the other not: the name in the address book, the
+/// name the person gave in Viber and the keys.
+const CONTACT_FILLED: &[&str] = &["Name", "ClientName", "Number", "MID", "EncryptedMID"];
+
+/// Statements that fill the columns `main` leaves empty in a contact found in `old` too with the value `old`
+/// has (spec 004 FR-027); a unique key another contact of `main` has stays empty. `found` is a temporary table
+/// `(old, new)` of the contacts found in both.
+pub fn fill_contacts(con: &Connection, found: &str) -> Result<Vec<String>> {
+    let (mine, theirs) = (columns(con, "main", "Contact")?, columns(con, "old", "Contact")?);
+    Ok(CONTACT_FILLED
+        .iter()
+        .filter(|c| mine.iter().any(|m| m == *c) && theirs.iter().any(|t| t == *c))
+        .map(|c| {
+            let unique = if CONTACT_KEYS.contains(c) {
+                format!(" and f.v not in (select \"{c}\" from main.Contact where \"{c}\" is not null)")
+            } else {
+                String::new()
+            };
+            format!(
+                "update main.Contact set \"{c}\" = f.v from (
+                   select p.new id, min(o.\"{c}\") v from old.Contact o join {found} p on p.old = o.ContactID
+                    where coalesce(o.\"{c}\", '') <> '' group by p.new) f
+                  where main.Contact.ContactID = f.id and coalesce(main.Contact.\"{c}\", '') = ''{unique}"
+            )
+        })
+        .collect())
+}
+
 /// The tables carried over, in this order: the contacts and chats first, then what refers to them.
 pub fn carried(generation: Generation) -> Vec<Table> {
     let mut out = vec![
-        Table { unique: &["MID", "EncryptedMID", "Number"], ..table("Contact", "ContactID", Id::Contact, &[]) },
+        Table { unique: CONTACT_KEYS, ..table("Contact", "ContactID", Id::Contact, &[]) },
         table("ChatInfo", "ChatID", Id::Chat, &[]),
         table("ChatRelation", "ChatID", Id::Chat, PEOPLE),
         table("Events", "EventID", Id::Event, BOTH),

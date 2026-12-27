@@ -461,6 +461,42 @@ fn an_added_source_brings_its_messages_and_marks_nothing() {
     });
 }
 
+/// (Name, ClientName, Number) of a contact.
+fn names(path: &Path, id: i64) -> (String, String, String) {
+    let con = Connection::open(path).unwrap();
+    con.query_row("select Name, ClientName, Number from Contact where ContactID = ?1", [id], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+    })
+    .unwrap()
+}
+
+/// Spec 004 FR-027: the profile does not know the name Alice gave in Viber, nor her name in the address book
+/// and her number, which another contact took; the source knows them. The empty fields are filled from the
+/// source, the number of another contact stays out, a field the profile has stays; the next update from the
+/// profile keeps what was filled.
+#[test]
+fn a_contact_gets_what_only_the_other_history_knows_of_it() {
+    both(|split, name| {
+        let source = run(split, None, &first());
+        let con = Connection::open(&source.history).unwrap();
+        con.execute_batch(
+            "update Contact set ClientName = 'Ally' where ContactID = 2;
+                           update Contact set ClientName = 'Bobby' where ContactID = 3;",
+        )
+        .unwrap();
+        drop(con);
+        let mut profile = first();
+        profile.contacts[1] = (2, "", "", "mid-alice");
+        profile.contacts[2] = (3, "Bob", "+375000000002", "mid-bob");
+        let copy = run(split, None, &profile);
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!(names(&copy.history, 2), ("Alice".into(), "Ally".into(), String::new()), "{name}");
+        assert_eq!(names(&copy.history, 3), ("Bob".into(), "Bobby".into(), "+375000000002".into()), "{name}");
+        let next = run(split, Some(&copy.history), &profile);
+        assert_eq!(names(&next.history, 2), ("Alice".into(), "Ally".into(), String::new()), "{name}");
+    });
+}
+
 #[test]
 fn what_a_source_has_deleted_keeps_its_content_here_marked() {
     // 004 FR-009: the other machine has message 3 deleted for everyone and message 2 marked deleted in its
