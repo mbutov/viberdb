@@ -66,7 +66,7 @@ list the tools, call each with the arguments of a golden case, compare the recor
 
 ## Phase 5: Checks on the owner's machines (left open for the owner)
 
-- [ ] T016 Claude Code and MCP Inspector on Linux, macOS and Windows: connect, `chats`, `messages`,
+- [x] T016 Claude Code and MCP Inspector on Linux, macOS and Windows: connect, `chats`, `messages`,
   `search`, `events` with `wait` 30 s while a message is sent from the phone (SC-003, SC-007, SC-008)
   In part (2026-12-25, Linux, the work profile): Claude Code 2.1.328 connects (2026-07-28); MCP Inspector
   2.20.0 (`--cli`) speaks 2025-11-25 (`initialize`) and, since T020, lists the tools and gets `chats` (a
@@ -77,7 +77,10 @@ list the tools, call each with the arguments of a golden case, compare the recor
   gives the 7 chats of the test account. `events` with `wait` while a message comes: done 2026-12-27 on
   Linux (the laptop, 29.7, over `viberdb mcp`: the call with `wait` 30 returned the message from the VM about
   2 s after it came, with the notice) and on Windows (the VM, 29.9.2, `events --wait 30`, the same code: the
-  own message about 1 s after it was sent). Left: macOS (the Mac mini has no account).
+  own message about 1 s after it was sent). macOS done 2026-12-27 (the Mac mini, Viber of account ...851, a
+  build of the branch of #254, over `viberdb mcp`): the call with `wait` 30 in the test chat returned, about
+  1 s after the message came, the one event (an own text message sent from the VM, the same account), with
+  the notice.
 - [x] T017 1000 calls of all tools on a copy of a profile with Viber stopped: the files of the profile
   are the same byte for byte, no file outside the cache (SC-002)
   Done 2026-12-23, Linux, a copy of the work profile (Viber stopped): 1000 calls of info, chats, contacts,
