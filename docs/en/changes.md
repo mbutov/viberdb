@@ -5,6 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* `viberdb web --listen ADDRESS:PORT` opens the history to other devices of the network with a password
+  (`VIBERDB_WEB_PASSWORD` or `--password-file`): a login page, a growing wait after a wrong password, a
+  warning that the connection is not encrypted.
 * The web interface downloads a chat as an archive of what `export` writes (the "Export" button: a period,
   the deleted messages only); the list of chats shows the beginning of the last message (`chats --preview`:
   the fields `preview` and `preview_type`).

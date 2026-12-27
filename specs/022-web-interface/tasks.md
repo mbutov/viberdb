@@ -128,12 +128,12 @@ the directory `viberdb export` writes for them.
 **Goal**: network access only with a password. **Independent test**: a non-loopback `--listen` refuses to
 start without a password and asks for it with one.
 
-- [ ] T030 [US7] `src/cli/mod.rs`, `src/web/guard.rs`: `--listen`, `--password-file`, `VIBERDB_WEB_PASSWORD`;
+- [x] T030 [US7] `src/cli/mod.rs`, `src/web/guard.rs`: `--listen`, `--password-file`, `VIBERDB_WEB_PASSWORD`;
   the refusal and the warning of contracts/cli.md; `Server run.password` and `Server run.failures` of
   data-model.md (salted hash, constant-time compare, the wait of research R11 per client address)
-- [ ] T031 [US7] `src/web/routes.rs`, `src/web/assets/`: `GET`/`POST /login` (contracts/http.md); the login
+- [x] T031 [US7] `src/web/routes.rs`, `src/web/assets/`: `GET`/`POST /login` (contracts/http.md); the login
   page in both languages
-- [ ] T032 [US7] `tests/web.rs`: no password -> exit 1; with one: `/` without a session goes to the login, a
+- [x] T032 [US7] `tests/web.rs`: no password -> exit 1; with one: `/` without a session goes to the login, a
   wrong password waits, the right one gives a session
 
 ## Phase 9: User Story 8 - The service serves it too (P3)

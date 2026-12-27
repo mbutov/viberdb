@@ -9,7 +9,7 @@ use crate::setup::files;
 /// The answer to a request.
 pub fn route(server: &Server, req: &Request) -> Response {
     match server.check(req) {
-        Access::Refused(_) => return refused(),
+        Access::Refused(_) => return login(server, req).unwrap_or_else(refused),
         Access::Key => return server.session(),
         Access::Allowed => {}
     }
@@ -55,4 +55,51 @@ fn asset(name: &str) -> Response {
         Some(text) => Response::new(200, kind, text.into_owned()),
         None => Response::text(404, "not found"),
     }
+}
+
+/// The network mode (User Story 7, FR-016): without a session, the login page, its post and what it shows (the
+/// styles and icons, no data); None for every other request.
+fn login(server: &Server, req: &Request) -> Option<Response> {
+    let g = server.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let password = g.password()?;
+    let read = matches!(req.method.as_str(), "GET" | "HEAD");
+    match req.path.as_str() {
+        "/" if read => Some(login_page(false)),
+        "/assets/app.css" | "/assets/favicon.svg" | "/assets/logo.svg" if read => {
+            Some(asset(&req.path["/assets/".len()..]))
+        }
+        "/login" if req.method == "POST" => {
+            let given = String::from_utf8_lossy(&req.body)
+                .split('&')
+                .find_map(|p| p.strip_prefix("password=").and_then(super::http::decode))
+                .unwrap_or_default();
+            let peer = req.peer.unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+            if password.matches(&given) {
+                server.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&peer);
+                return Some(g.session());
+            }
+            drop(g);
+            let n = {
+                let mut f = server.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let n = f.entry(peer).or_insert(0);
+                *n += 1;
+                *n
+            };
+            // a wrong password: the next try of this address waits 1, 2, 4 ... 30 seconds (research R11)
+            std::thread::sleep(std::time::Duration::from_secs((1u64 << (n - 1).min(5)).min(30)));
+            Some(login_page(true))
+        }
+        _ => None,
+    }
+}
+
+/// The login page; `wrong` after a wrong password.
+fn login_page(wrong: bool) -> Response {
+    let page = files::text("src/web/assets/login.html").map(std::borrow::Cow::into_owned).unwrap_or_default();
+    let page = if wrong {
+        page.replace("<!--wrong-->", "<p class=\"error\" role=\"alert\">Wrong password - Неверный пароль</p>")
+    } else {
+        page
+    };
+    Response::new(if wrong { 403 } else { 200 }, "text/html; charset=utf-8", page)
 }

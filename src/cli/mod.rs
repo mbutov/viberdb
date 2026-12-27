@@ -188,9 +188,18 @@ fn serve_web(src: Source, params: &web::Params) -> ExitCode {
         return ExitCode::from(1);
     }
     let open = !params.no_open;
+    let network = web::is_network(params);
     let ready = |link: &str, started: web::Started| {
         match started {
-            web::Started::New => eprintln!("viberdb: the history is at {link} (Ctrl+C stops)"),
+            web::Started::New => {
+                if network {
+                    eprintln!(
+                        "viberdb: WARNING: the history is reachable from the network, with the password, and the \
+                         connection is not encrypted; from outside the home use a VPN or an ssh tunnel, not an open port"
+                    );
+                }
+                eprintln!("viberdb: the history is at {link} (Ctrl+C stops)");
+            }
             web::Started::Running => eprintln!("viberdb: the history is already open at {link} (another viberdb web)"),
         }
         if open && let Err(e) = setup::browser::open(link) {

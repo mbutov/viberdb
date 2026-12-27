@@ -267,7 +267,10 @@ Layers in detail:
   (`POST /api/call/<tool>`: `mcp::run_tool`, so the pages get the records
   of the commands and only what reads; `/api/state`: `info` of the source and of
   the copy of the config, and the wait for the copy to change), `files.rs`
-  (`/file`, `/avatar` through `cmd::web_files`), `export.rs` and `zip.rs` (`POST /api/export`: the `export` command into a
+  (`/file`, `/avatar` through `cmd::web_files`), the network mode in `guard.rs`
+  and `routes.rs` (`--listen` with a password: any host name on the port,
+  the login page `assets/login.html`, the growing wait after a wrong
+  password per client address), `export.rs` and `zip.rs` (`POST /api/export`: the `export` command into a
   temporary directory of the cache, streamed as a stored ZIP with ZIP64 when
   needed, removed after the download), `about.rs` (version, site,
   the newer release, `POST /api/upgrade`), `instance.rs` (one server per
