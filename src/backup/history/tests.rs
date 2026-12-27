@@ -497,6 +497,43 @@ fn a_contact_gets_what_only_the_other_history_knows_of_it() {
     });
 }
 
+/// One machine knows Alice by her Viber id only, the other by her phone only (under another id): the direct
+/// chat is the same by its messages, not a second chat; the message only the source has goes into it, and
+/// Alice of the history gets the phone and the name (004 FR-006, FR-027).
+#[test]
+fn a_direct_chat_known_by_another_key_is_found_by_its_messages() {
+    both(|split, name| {
+        let mut other = first();
+        other.contacts[1] = (7, "Alice", "+375000000002", "");
+        for (chat, c) in &mut other.members {
+            if (*chat, *c) == (10, 2) {
+                *c = 7;
+            }
+        }
+        for m in &mut other.messages {
+            if m.4 == 2 {
+                m.4 = 7;
+            }
+        }
+        other.reactions.clear();
+        other.messages.push((10, 6, 0, 10, 7, 110, 1, "from the laptop"));
+        let source = run(split, None, &other);
+        let mut profile = first();
+        profile.contacts[1] = (2, "", "", "mid-alice");
+        let copy = run(split, None, &profile);
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!(chat_ids(&copy.history), [10, 20, 30], "{name}: no second chat");
+        assert!(texts(&copy.history, 10).contains(&("from the laptop".into(), String::new())), "{name}");
+        assert_eq!(names(&copy.history, 2), ("Alice".into(), String::new(), "+375000000002".into()), "{name}");
+        let con = Connection::open(&copy.history).unwrap();
+        assert_eq!(
+            count(&con, "select count(*) from Contact where ContactID not in (1, 2, 3, 4)").unwrap(),
+            0,
+            "{name}"
+        );
+    });
+}
+
 #[test]
 fn what_a_source_has_deleted_keeps_its_content_here_marked() {
     // 004 FR-009: the other machine has message 3 deleted for everyone and message 2 marked deleted in its

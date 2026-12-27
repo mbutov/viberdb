@@ -39,6 +39,19 @@ enum Key {
     Place(i64, i64, i64),
 }
 
+/// Old chat -> the one chat of the new history that has messages of it (by token): a chat the sides do not
+/// name alike (one knows the person by the phone, the other by the Viber id) is found by its messages.
+fn by_tokens(mine: &[Msg], theirs: &[Msg]) -> HashMap<i64, i64> {
+    let at: HashMap<i64, i64> = mine.iter().filter(|m| m.token != 0).map(|m| (m.token, m.chat)).collect();
+    let mut seen: HashMap<i64, HashSet<i64>> = HashMap::new();
+    for m in theirs.iter().filter(|m| m.token != 0) {
+        if let Some(&chat) = at.get(&m.token) {
+            seen.entry(m.chat).or_default().insert(chat);
+        }
+    }
+    seen.into_iter().filter(|(_, c)| c.len() == 1).filter_map(|(o, c)| c.into_iter().next().map(|n| (o, n))).collect()
+}
+
 pub(super) fn load_messages(con: &Connection, layout: Generation, db: &str) -> Result<Vec<Msg>> {
     let mut st = con.prepare(&sql::messages(con, layout, db)?)?;
     let mut rows = st.query([])?;
@@ -386,9 +399,9 @@ pub(super) fn merge(
     }
     let new = load_side(con, "main", phone)?;
     let old = load_side(con, "old", phone)?;
-    let mut map = map_sides(&old, &new);
     let mine = load_messages(con, lay, "main")?;
     let mut theirs = load_messages(con, lay, "old")?;
+    let mut map = map_sides(&old, &new, &by_tokens(&mine, &theirs));
     let skipped = skip.chats.cloned().unwrap_or_default();
     if mode == Mode::Source {
         // what the filter does not take does not come in from a source (spec 021 FR-005)

@@ -276,3 +276,11 @@ fn chat_by_id_name_phone_or_part() {
         assert!(id("nobody").unwrap_err().starts_with("no chat matches"), "{layout}");
     });
 }
+
+#[test]
+fn an_id_may_be_negative() {
+    // a backup copy numbers what the profile lacks below zero (002 research R4)
+    let id = super::chats::spec_id;
+    assert_eq!((id("72"), id("-72"), id("0")), (Some(72), Some(-72), Some(0)));
+    assert_eq!((id("-"), id("--5"), id("-7a"), id("123456789"), id("")), (None, None, None, None, None));
+}

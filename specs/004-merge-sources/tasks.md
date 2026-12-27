@@ -78,6 +78,15 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   3 `ClientName`, 1 `MID`, 2 `EncryptedMID` filled in contacts the copy had, no filled field changed, the
   chat shows the name now; `backup --check` clean.
 
+- [x] T019 A direct chat its keys do not find is found by its messages (FR-006, 2026-12-27)
+  `merge::by_tokens`: an old chat whose messages (by token) are in exactly one chat of the history is that
+  chat, of the same kind; its person, carried over as a contact of its own until now, becomes the person of
+  that chat (and gets the fields of FR-027). Test `a_direct_chat_known_by_another_key_is_found_by_its_messages`.
+  Live: a fresh copy of the work profile + `--add` the old `.ViberPC.bak`: chats only the old copy has
+  74 -> 73 (the 14 messages of the split chat are in the chat of the profile now), contacts carried over
+  187 -> 183, every message kept (183 486). A copy split before stays split: the messages of the second
+  chat are only there.
+
 ## Phase 6: Documentation and live checks
 
 - [x] T016 Docs (en, ru): `backup --add`, what a source may be, the rules in short; `llms.txt`,
