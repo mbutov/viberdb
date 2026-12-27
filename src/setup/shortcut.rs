@@ -81,12 +81,24 @@ pub fn mac_plist() -> String {
   <key>CFBundleName</key><string>viberdb</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>{}</string>
+  <key>CFBundleIconFile</key><string>viberdb</string>
   <key>LSUIElement</key><true/>
 </dict>
 </plist>
 "#,
         env!("CARGO_PKG_VERSION")
     )
+}
+
+/// An `.icns` icon holding `png` (512x512, the type `ic09`), as macOS reads application icons.
+pub fn icns(png: &[u8]) -> Vec<u8> {
+    let entry = u32::try_from(png.len() + 8).unwrap_or(u32::MAX);
+    let mut out = b"icns".to_vec();
+    out.extend_from_slice(&(entry.saturating_add(8)).to_be_bytes());
+    out.extend_from_slice(b"ic09");
+    out.extend_from_slice(&entry.to_be_bytes());
+    out.extend_from_slice(png);
+    out
 }
 
 /// The PowerShell lines that make the Start menu link (through the Windows Script Host, present on every
@@ -121,6 +133,11 @@ pub fn create(exe: &Path, data: &Path) -> Result<PathBuf> {
         let macos = at.join("Contents/MacOS");
         fs::create_dir_all(&macos).at(&macos)?;
         fs::write(at.join("Contents/Info.plist"), mac_plist()).at(&at)?;
+        if let Some(png) = super::files::bytes("mcpb/icon.png") {
+            let resources = at.join("Contents/Resources");
+            fs::create_dir_all(&resources).at(&resources)?;
+            fs::write(resources.join("viberdb.icns"), icns(png)).at(&resources)?;
+        }
         let script = macos.join("viberdb");
         fs::write(&script, mac_script(exe)).at(&script)?;
         crate::base::paths::chmod(&script, 0o755).at(&script)?;
@@ -163,6 +180,11 @@ mod tests {
         let script = mac_script(Path::new("/Users/me/it's/viberdb"));
         assert!(script.ends_with("exec '/Users/me/it'\\''s/viberdb' web --idle 10\n"), "{script}");
         assert!(mac_plist().contains("<key>CFBundleExecutable</key><string>viberdb</string>"));
+        assert!(mac_plist().contains("<key>CFBundleIconFile</key><string>viberdb</string>"));
+        let icon = icns(b"PNGDATA");
+        assert_eq!(&icon[..4], b"icns");
+        assert_eq!(u32::from_be_bytes([icon[4], icon[5], icon[6], icon[7]]) as usize, icon.len());
+        assert_eq!(&icon[8..12], b"ic09");
         let ps = windows_script(Path::new(r"C:\Users\o'neil\viberdb.exe"), Path::new(r"C:\Start\viberdb.lnk"));
         assert!(ps.contains(r"$s.TargetPath = 'C:\Users\o''neil\viberdb.exe'"), "{ps}");
         assert!(ps.contains("$s.Arguments = 'web --idle 10'") && ps.contains("$s.WindowStyle = 7"), "{ps}");
