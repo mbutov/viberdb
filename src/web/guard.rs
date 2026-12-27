@@ -1,0 +1,201 @@
+//! Who may read the history through the server (spec 022 research R5): the secret of the run, the session
+//! cookie derived from it, the checks of every request and the headers of every response.
+
+use std::net::SocketAddr;
+
+use sha2::{Digest, Sha256};
+
+use super::http::{Request, Response};
+use crate::base::error::{Result, fail};
+
+/// The name of the session cookie.
+pub const COOKIE: &str = "vdb";
+
+/// What a request may do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Access {
+    /// it has the session
+    Allowed,
+    /// it brings the right key: give it the session
+    Key,
+    /// refused, with the reason (for tests and the log, never for the page)
+    Refused(&'static str),
+}
+
+/// The secret and the addresses of one server run (data-model.md, `Server run`).
+pub struct Guard {
+    secret: String,
+    cookie: String,
+    hosts: Vec<String>,
+}
+
+/// 32 random bytes of the system, in hex.
+pub fn new_secret() -> Result<String> {
+    let mut b = [0u8; 32];
+    if getrandom::fill(&mut b).is_err() {
+        return fail("the system gave no random bytes for the secret");
+    }
+    Ok(hex(&b))
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Equal strings, compared in a time that does not depend on where they differ.
+fn same(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+impl Guard {
+    /// The guard of a server listening on `addr` (a loopback address takes `localhost` too).
+    pub fn new(secret: String, addr: SocketAddr) -> Guard {
+        let port = addr.port();
+        let mut hosts = vec![addr.to_string()];
+        if addr.ip().is_loopback() {
+            hosts.extend([format!("127.0.0.1:{port}"), format!("localhost:{port}"), format!("[::1]:{port}")]);
+        }
+        hosts.dedup();
+        let cookie = hex(&Sha256::digest(format!("viberdb web session {secret}").as_bytes()));
+        Guard { secret, cookie, hosts }
+    }
+
+    /// The link that opens a session.
+    pub fn link(&self) -> String {
+        format!("http://{}/?key={}", self.hosts[0], self.secret)
+    }
+
+    /// The checks of research R5, in order: the host, where the request comes from, the key or the session.
+    pub fn check(&self, req: &Request) -> Access {
+        let Some(host) = req.header("host").filter(|h| self.hosts.iter().any(|x| x.eq_ignore_ascii_case(h))) else {
+            return Access::Refused("host");
+        };
+        if req.header("sec-fetch-site") == Some("cross-site") {
+            return Access::Refused("cross-site");
+        }
+        if let Some(origin) = req.header("origin")
+            && !origin.eq_ignore_ascii_case(&format!("http://{host}"))
+        {
+            return Access::Refused("origin");
+        }
+        if let Some(key) = req.query.get("key") {
+            return if req.path == "/" && same(key, &self.secret) { Access::Key } else { Access::Refused("key") };
+        }
+        match req.cookie(COOKIE) {
+            Some(c) if same(c, &self.cookie) => Access::Allowed,
+            _ => Access::Refused("session"),
+        }
+    }
+
+    /// The answer to the right key: the session and the page without the key in the address.
+    pub fn session(&self) -> Response {
+        Response::text(303, "")
+            .with("Location", "/")
+            .with("Set-Cookie", &format!("{COOKIE}={}; HttpOnly; SameSite=Strict; Path=/", self.cookie))
+    }
+}
+
+/// The answer to a refused request: no data.
+pub fn refused() -> Response {
+    Response::text(403, "access refused: open the link viberdb printed")
+}
+
+/// The headers every response carries.
+pub fn secure(r: Response) -> Response {
+    r.with(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' blob: data:; media-src 'self'; style-src 'self'; script-src 'self'; \
+         frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    )
+    .with("X-Content-Type-Options", "nosniff")
+    .with("Referrer-Policy", "no-referrer")
+    .with("X-Frame-Options", "DENY")
+    .with("Cache-Control", "no-store")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn guard() -> Guard {
+        Guard::new("ab".repeat(32), "127.0.0.1:4000".parse().unwrap())
+    }
+
+    fn req(path: &str, headers: &[(&str, &str)]) -> Request {
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        Request {
+            method: "GET".into(),
+            path: path.into(),
+            query: super::super::http::form(query),
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_key_gives_a_session_and_the_session_gets_in() {
+        let g = guard();
+        let key = format!("/?key={}", "ab".repeat(32));
+        assert_eq!(g.link(), format!("http://127.0.0.1:4000{key}"));
+        assert_eq!(g.check(&req(&key, &[("host", "127.0.0.1:4000")])), Access::Key);
+        let set = g.session().headers.into_iter().find(|(k, _)| k == "Set-Cookie").unwrap().1;
+        assert!(set.contains("HttpOnly") && set.contains("SameSite=Strict"), "{set}");
+        let cookie = set.split(';').next().unwrap().to_string();
+        for host in ["127.0.0.1:4000", "localhost:4000", "LOCALHOST:4000", "[::1]:4000"] {
+            let r = req("/api/tools", &[("host", host), ("cookie", &cookie)]);
+            assert_eq!(g.check(&r), Access::Allowed, "{host}");
+        }
+        let same_origin = req(
+            "/api/call/chats",
+            &[
+                ("host", "127.0.0.1:4000"),
+                ("cookie", &cookie),
+                ("origin", "http://127.0.0.1:4000"),
+                ("sec-fetch-site", "same-origin"),
+            ],
+        );
+        assert_eq!(g.check(&same_origin), Access::Allowed);
+    }
+
+    #[test]
+    fn every_other_request_is_refused() {
+        let g = guard();
+        let cookie = format!("{COOKIE}={}", g.cookie);
+        let h = "127.0.0.1:4000";
+        type Case<'a> = (&'static str, Vec<(&'static str, &'a str)>, &'static str);
+        let cases: Vec<Case<'_>> = vec![
+            ("/api/tools", vec![("host", h)], "session"),
+            ("/api/tools", vec![("host", h), ("cookie", "vdb=00")], "session"),
+            ("/?key=00", vec![("host", h)], "key"),
+            ("/api/tools", vec![("cookie", &cookie)], "host"),
+            ("/api/tools", vec![("host", "evil.example:4000"), ("cookie", &cookie)], "host"),
+            ("/api/tools", vec![("host", "127.0.0.1:4001"), ("cookie", &cookie)], "host"),
+            ("/api/tools", vec![("host", h), ("cookie", &cookie), ("origin", "http://evil.example")], "origin"),
+            ("/api/tools", vec![("host", h), ("cookie", &cookie), ("origin", "null")], "origin"),
+            ("/api/tools", vec![("host", h), ("cookie", &cookie), ("sec-fetch-site", "cross-site")], "cross-site"),
+        ];
+        for (path, headers, why) in &cases {
+            assert_eq!(g.check(&req(path, headers)), Access::Refused(why), "{path} {headers:?}");
+        }
+        let key_elsewhere = format!("/api/tools?key={}", "ab".repeat(32));
+        assert_eq!(g.check(&req(&key_elsewhere, &[("host", h)])), Access::Refused("key"));
+    }
+
+    #[test]
+    fn secrets_are_random_and_compared_whole() {
+        let (a, b) = (new_secret().unwrap(), new_secret().unwrap());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        assert!(same("abc", "abc") && !same("abc", "abd") && !same("abc", "ab"));
+    }
+
+    #[test]
+    fn the_headers_of_every_response() {
+        let r = secure(Response::text(200, "x"));
+        let names: Vec<&str> = r.headers.iter().map(|(k, _)| k.as_str()).collect();
+        for h in ["Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy", "Cache-Control"] {
+            assert!(names.contains(&h), "{h}");
+        }
+        assert!(!names.iter().any(|n| n.starts_with("Access-Control")));
+    }
+}

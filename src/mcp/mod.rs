@@ -8,8 +8,8 @@
 //! revisions makes them serve the requests without it for the rest of the process.
 
 mod protocol;
-mod sink;
-mod tools;
+pub mod sink;
+pub mod tools;
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -159,32 +159,57 @@ impl Server {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
-        let (command, call) = match tools::parse(name, &args) {
-            Ok(c) => c,
-            Err(e) => return tool_error(&e.to_string()),
-        };
-        let mut source = self.source.clone();
-        if call.account.is_some() {
-            source.account.clone_from(&call.account);
-        }
-        if command.accepts().source && self.refresh.swap(false, Ordering::Relaxed) {
-            source.refresh = true;
-        }
-        let checked = command.check(matches!(source.at, At::Plain(_)), matches!(source.at, At::Backup(_)));
-        let ctx = Ctx { source };
-        let mut page = Page::new(call.offset, call.page, cancel.clone());
-        let ran = checked.and_then(|()| command.run(&ctx, &mut page));
-        match ran {
-            Ok(Status::Ok) => result(name, &page, &call, false),
-            Ok(Status::Failed) => result(name, &page, &call, true),
-            Err(e) if e.is_stop() => result(name, &page, &call, false),
-            Err(e) => protocol::command_error(&e.to_string()),
+        match run_tool(&self.source, &self.refresh, name, &args, cancel) {
+            Ran::Refused(e) => tool_error(&e),
+            Ran::Error(e) => protocol::command_error(&e),
+            Ran::Done { page, call, failed } => result(name, &page, &call, failed),
         }
     }
 }
 
+/// What a call of a tool gave.
+pub enum Ran {
+    /// the tool or its arguments were refused (the text the command line would show)
+    Refused(String),
+    /// the command failed
+    Error(String),
+    /// the page of records; `failed` when the command ended with its failure status (records may be there)
+    Done { page: Page, call: tools::Call, failed: bool },
+}
+
+/// Runs a tool on `source` as `tools/call` does (also for the web interface, spec 022 research R3): the same
+/// parsing, sources and page; `refresh` is taken by the first call that reads a source.
+pub fn run_tool(
+    source: &SourceSpec,
+    refresh: &AtomicBool,
+    name: &str,
+    args: &Map<String, Value>,
+    cancel: &Arc<AtomicBool>,
+) -> Ran {
+    let (command, call) = match tools::parse(name, args) {
+        Ok(c) => c,
+        Err(e) => return Ran::Refused(e.to_string()),
+    };
+    let mut source = source.clone();
+    if call.account.is_some() {
+        source.account.clone_from(&call.account);
+    }
+    if command.accepts().source && refresh.swap(false, Ordering::Relaxed) {
+        source.refresh = true;
+    }
+    let checked = command.check(matches!(source.at, At::Plain(_)), matches!(source.at, At::Backup(_)));
+    let ctx = Ctx { source };
+    let mut page = Page::new(call.offset, call.page, cancel.clone());
+    match checked.and_then(|()| command.run(&ctx, &mut page)) {
+        Ok(Status::Ok) => Ran::Done { page, call, failed: false },
+        Ok(Status::Failed) => Ran::Done { page, call, failed: true },
+        Err(e) if e.is_stop() => Ran::Done { page, call, failed: false },
+        Err(e) => Ran::Error(e.to_string()),
+    }
+}
+
 /// The continuation of a result (FR-004): the next offset, or for `events` the cursor to go on from.
-fn next(name: &str, page: &Page, call: &tools::Call) -> Value {
+pub fn next(name: &str, page: &Page, call: &tools::Call) -> Value {
     match (name, call.limit) {
         ("events", Some(limit)) if page.records.len() >= limit => json!({"after": page.cursor}),
         ("events", _) => Value::Null,

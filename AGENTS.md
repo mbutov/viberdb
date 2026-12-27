@@ -215,8 +215,9 @@ folders) - viber, base; backup (the backup copy) - history, store, viber,
 base; export (the chat export, spec 003) - history, base; out (Record, Sink,
 text/tsv/json) - base; setup (install, upgrade, net, bundled docs) - base;
 cmd (one file per command) - backup, export, history, store, out, setup,
-viber, base; mcp (the MCP server) - cmd, out, setup, base; cli -
-mcp, cmd, out, setup, base; main.rs - cli.
+viber, base; mcp (the MCP server) - cmd, out, setup, base; web (the web
+interface) - mcp, cmd, out, setup, base; cli - web, mcp, cmd, out, setup,
+base; main.rs - cli.
 
 * A command is `cmd/<name>.rs`: `Params` (clap `Args`) and
   `run(ctx, &Params, sink)`. It never prints, never exits and has no SQL of
@@ -255,7 +256,19 @@ Layers in detail:
   (the sink of a call: a page of records, notes, the cursor; a full page
   stops the command with `Error::Stopped`), `mod.rs` (the loop over stdin,
   each call in a thread, `notifications/cancelled`, the end with stdin).
-  Which commands are tools is `cmd::accepts(name).mcp`.
+  Which commands are tools is `cmd::accepts(name).mcp`. `mcp::run_tool` runs
+  one tool call; the web interface calls it too.
+* `web/` - `viberdb web` (spec 022), an entry beside `cli` and `mcp`:
+  `http.rs` (one HTTP/1.1 request per connection, with limits; responses
+  with a length or chunked), `guard.rs` (the secret of the run, the session
+  cookie derived from it, the checks of `Host`, `Origin`, `Sec-Fetch-Site`,
+  the headers of every response), `routes.rs` (every request passes the
+  guard; the pages carried from `web/assets/` with `include_str!`), `api.rs`
+  (`POST /api/call/<tool>`: `mcp::run_tool`, so the pages get the records
+  of the commands and only what reads). Loopback and a port the system gives
+  by default; a thread per connection, at most 32; Ctrl+C stops it
+  (`interrupt::gentle_stop`). The pages put the history into the DOM only as
+  text (no `innerHTML`), under a CSP of `'self'`.
 * `cmd/` - one file per command: `Params` (clap `Args`) and
   `run(ctx, &params, sink)`; a command never prints or exits, its records
   and notes go to the `Sink` (`out/sink.rs`). `Command::accepts` is the one

@@ -14,6 +14,7 @@ use crate::cmd::{Command, Ctx, Status};
 use crate::mcp;
 use crate::out::{Format, Out, Sink};
 use crate::setup;
+use crate::web;
 use source::Source;
 
 #[derive(Parser)]
@@ -42,6 +43,8 @@ enum Sub {
     Cmd(Box<Command>),
     /// serve the reading commands as tools of an MCP server on stdin and stdout, for agents
     Mcp(mcp::Params),
+    /// show the history in the browser: a web server on this machine, with a secret link (Ctrl+C stops it)
+    Web(web::Params),
     /// the background check for a new release, started by other commands (spec 017)
     #[command(name = "__check-update", hide = true)]
     CheckUpdate,
@@ -74,19 +77,7 @@ pub fn main() -> ExitCode {
     }
     let cmd = match a.cmd {
         Some(Sub::Cmd(cmd)) => *cmd,
-        Some(Sub::Mcp(_)) => {
-            let _ = update_check(None);
-            return serve(a.src);
-        }
-        Some(Sub::CheckUpdate) => {
-            let _ = setup::update::check(chrono::Utc::now().timestamp());
-            return ExitCode::SUCCESS;
-        }
-        None => {
-            let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
-            let _ = e.print();
-            return ExitCode::from(1);
-        }
+        other => return entry(other, a.src),
     };
     let (stdout, stderr): (Box<dyn io::Write>, Box<dyn io::Write>) = match cmd.log_file() {
         None => (Box::new(io::stdout()), Box::new(io::stderr())),
@@ -152,6 +143,53 @@ fn start_check() {
     std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // CREATE_NO_WINDOW
     if let Ok(mut child) = c.spawn() {
         std::thread::spawn(move || child.wait());
+    }
+}
+
+/// The entries that are not commands: the servers, the background check, no command at all.
+fn entry(sub: Option<Sub>, src: Source) -> ExitCode {
+    match sub {
+        Some(Sub::Cmd(_)) => unreachable!("commands run in main"),
+        Some(Sub::Mcp(_)) => {
+            let _ = update_check(None);
+            serve(src)
+        }
+        Some(Sub::Web(p)) => {
+            let _ = update_check(None);
+            serve_web(src, &p)
+        }
+        Some(Sub::CheckUpdate) => {
+            let _ = setup::update::check(chrono::Utc::now().timestamp());
+            ExitCode::SUCCESS
+        }
+        None => {
+            let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
+            let _ = e.print();
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `viberdb web`: the server until Ctrl+C; the link on stderr, the browser opened on it.
+#[expect(clippy::print_stderr, reason = "the entry of the program prints the link and the error of the server")]
+fn serve_web(src: Source, params: &web::Params) -> ExitCode {
+    if src.plain.is_some() && src.backup.is_some() {
+        eprintln!("viberdb: --backup and --plain cannot be used together");
+        return ExitCode::from(1);
+    }
+    let open = !params.no_open;
+    let ready = |link: &str| {
+        eprintln!("viberdb: the history is at {link} (Ctrl+C stops)");
+        if open && let Err(e) = setup::browser::open(link) {
+            eprintln!("viberdb: the browser was not opened ({e}); open the link by hand");
+        }
+    };
+    match web::serve(src.spec(), params, ready) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("viberdb web: {e}");
+            ExitCode::from(1)
+        }
     }
 }
 
