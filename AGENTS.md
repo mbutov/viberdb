@@ -412,9 +412,12 @@ Layers in detail:
   starts `viberdb __check-update` detached; `.cargo/config.toml` sets
   `VIBERDB_NO_UPDATE_CHECK=1` for the processes cargo runs, so tests make no
   requests;
-  `files.rs` (with `build.rs`) - the files the binary carries (`llms.txt`,
-  `llms.ru.txt`, `docs/en/*.md`, `docs/ru/*.md`), a text by its path: the
-  only way to them, string constants now, an archive may replace them;
+  `files.rs` (with `build.rs` and `build-support/archive.rs`) - the files the
+  binary carries (`llms.txt`, `llms.ru.txt`, the skill, `docs/en/*.md`,
+  `docs/ru/*.md`, the icons of the site, `src/web/assets/*`), a text by its
+  path: the only way to them; one deflate archive in the binary, unpacked on
+  the first use and kept for the process (a new carried file: a path in
+  build.rs, or a file in one of its directories);
   `bundle.rs` - the documentation in English and Russian made of them
   (`llms.txt`, `llms-full.txt`, the pages of the database for `docs schema`);
   `install` writes it into the data directory (`~/.local/share/viberdb`, Windows the

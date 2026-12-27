@@ -5,6 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* The documentation and the pages the binary carries are one compressed archive inside it (about 300 KB
+  smaller).
 * `viberdb web` (spec 022): the history in the browser, served on this machine: a link with a secret opens
   it (the server listens only on this machine, on a port the system gives; `--port`, `--no-open`); the pages
   get the records of the commands, as the MCP tools give them, and cannot write. The list of chats, the messages
