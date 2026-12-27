@@ -263,7 +263,7 @@ Layers in detail:
   with a length or chunked), `guard.rs` (the secret of the run, the session
   cookie derived from it, the checks of `Host`, `Origin`, `Sec-Fetch-Site`,
   the headers of every response), `routes.rs` (every request passes the
-  guard; the pages carried from `web/assets/` with `include_str!`), `api.rs`
+  guard; the pages of `src/web/assets/` and the icons of the site are carried files of `setup::files`, listed by build.rs), `api.rs`
   (`POST /api/call/<tool>`: `mcp::run_tool`, so the pages get the records
   of the commands and only what reads). Loopback and a port the system gives
   by default; a thread per connection, at most 32; Ctrl+C stops it

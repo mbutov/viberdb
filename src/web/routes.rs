@@ -3,21 +3,8 @@
 use super::Server;
 use super::guard::{Access, refused};
 use super::http::{Request, Response};
-use super::{about, api, files};
-
-/// The pages, styles and scripts carried in the binary (FR-018): name, type, content.
-const ASSETS: &[(&str, &str, &str)] = &[
-    // the icons of the site (docs/en/assets), the same in both languages
-    ("favicon.svg", "image/svg+xml", include_str!("../../docs/en/assets/favicon.svg")),
-    ("logo.svg", "image/svg+xml", include_str!("../../docs/en/assets/logo.svg")),
-    ("app.css", "text/css; charset=utf-8", include_str!("assets/app.css")),
-    ("app.js", "text/javascript; charset=utf-8", include_str!("assets/app.js")),
-    ("i18n.js", "text/javascript; charset=utf-8", include_str!("assets/i18n.js")),
-    ("chats.js", "text/javascript; charset=utf-8", include_str!("assets/chats.js")),
-    ("messages.js", "text/javascript; charset=utf-8", include_str!("assets/messages.js")),
-    ("search.js", "text/javascript; charset=utf-8", include_str!("assets/search.js")),
-];
-const INDEX: &str = include_str!("assets/index.html");
+use super::{about, api, files as web_files};
+use crate::setup::files;
 
 /// The answer to a request.
 pub fn route(server: &Server, req: &Request) -> Response {
@@ -29,14 +16,14 @@ pub fn route(server: &Server, req: &Request) -> Response {
     let read = matches!(req.method.as_str(), "GET" | "HEAD");
     let path = req.path.as_str();
     match path {
-        "/" if read => Response::new(200, "text/html; charset=utf-8", INDEX),
+        "/" if read => asset("index.html"),
         "/api/tools" if read => api::tools(),
         "/api/about" if read => about::about(),
         "/api/upgrade" if req.method == "POST" => about::upgrade(server),
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),
-        "/file" if read => files::message(server, req),
-        _ if read && path.starts_with("/avatar/") => files::avatar(server, &path["/avatar/".len()..]),
+        "/file" if read => web_files::message(server, req),
+        _ if read && path.starts_with("/avatar/") => web_files::avatar(server, &path["/avatar/".len()..]),
         _ if req.method == "POST" && path.starts_with("/api/call/") => {
             server.api.call(&path["/api/call/".len()..], &req.body)
         }
@@ -45,9 +32,25 @@ pub fn route(server: &Server, req: &Request) -> Response {
     }
 }
 
+/// A file the binary carries (FR-018, `setup::files`): the pages of `src/web/assets/` and the icons of the site;
+/// only plain names, so no other carried file is reachable.
 fn asset(name: &str) -> Response {
-    match ASSETS.iter().find(|(n, _, _)| *n == name) {
-        Some((_, kind, text)) => Response::new(200, kind, *text),
+    let path = match name {
+        "favicon.svg" | "logo.svg" => format!("docs/en/assets/{name}"),
+        _ if !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') => {
+            format!("src/web/assets/{name}")
+        }
+        _ => return Response::text(404, "not found"),
+    };
+    let kind = match name.rsplit('.').next() {
+        Some("html") => "text/html; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("js") => "text/javascript; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        _ => return Response::text(404, "not found"),
+    };
+    match files::text(&path) {
+        Some(text) => Response::new(200, kind, text.into_owned()),
         None => Response::text(404, "not found"),
     }
 }

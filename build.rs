@@ -1,6 +1,6 @@
 //! Lists the files the binary carries (see src/setup/files.rs): `llms.txt`, `llms.ru.txt`, the skill
-//! `skills/viberdb/SKILL.md` and the pages `docs/en/*.md`, `docs/ru/*.md`, as a table of (path, text) in
-//! OUT_DIR/files.rs.
+//! `skills/viberdb/SKILL.md`, the pages `docs/en/*.md`, `docs/ru/*.md`, the icons of the site and the pages
+//! of the web interface `src/web/assets/*` (spec 022), as a table of (path, text) in OUT_DIR/files.rs.
 #![allow(clippy::expect_used, reason = "a build script fails loudly")]
 
 use std::env;
@@ -11,16 +11,18 @@ use std::path::{Path, PathBuf};
 mod winres;
 
 /// The files outside the page directories.
-const FILES: [&str; 3] = ["llms.txt", "llms.ru.txt", "skills/viberdb/SKILL.md"];
-/// The directories whose pages (`*.md`) go in whole: a page added there goes in without a change here.
-const DIRS: [&str; 2] = ["docs/en", "docs/ru"];
+const FILES: [&str; 5] =
+    ["llms.txt", "llms.ru.txt", "skills/viberdb/SKILL.md", "docs/en/assets/favicon.svg", "docs/en/assets/logo.svg"];
+/// The directories whose files of one extension go in whole: a file added there goes in without a change here.
+const DIRS: [(&str, &[&str]); 3] =
+    [("docs/en", &[".md"]), ("docs/ru", &[".md"]), ("src/web/assets", &[".html", ".css", ".js"])];
 
 fn main() {
     let root = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let mut paths: Vec<String> = FILES.iter().map(ToString::to_string).collect();
-    for dir in DIRS {
-        paths.extend(pages(&root, dir));
+    for (dir, kinds) in DIRS {
+        paths.extend(pages(&root, dir, kinds));
     }
     let mut table = String::from("&[\n");
     for p in &paths {
@@ -49,13 +51,14 @@ fn icon(root: &Path, out: &Path) {
     println!("cargo:rustc-link-arg-bins={}", path.display());
 }
 
-/// The `*.md` pages of `dir`, sorted; the directory is watched, so a new page rebuilds the table.
-fn pages(root: &Path, dir: &str) -> Vec<String> {
+/// The files of `dir` with one of the extensions `kinds`, sorted; the directory is watched, so a new file
+/// rebuilds the table.
+fn pages(root: &Path, dir: &str, kinds: &[&str]) -> Vec<String> {
     println!("cargo:rerun-if-changed={dir}");
     let entries = fs::read_dir(root.join(dir)).unwrap_or_else(|e| panic!("{dir}: {e}"));
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok().map(|e| e.file_name().to_string_lossy().into_owned()))
-        .filter(|n| n.ends_with(".md"))
+        .filter(|n| kinds.iter().any(|k| n.ends_with(k)))
         .map(|n| format!("{dir}/{n}"))
         .collect();
     names.sort();
