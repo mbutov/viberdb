@@ -200,7 +200,12 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   (`skills/viberdb/SKILL.md`: an agent starts `web` only when the owner asks), `AGENTS.md` (the layer in
   detail)
 - [ ] T037 Size check: the release binary grows by at most 1 MB (SC-008); note the size in this task
-- [ ] T038 Live checks of quickstart.md: the laptop (Linux, profile, live updates in the test chat), the VM
+- [ ] T038 Live checks of quickstart.md (macOS done 2026-12-27 on the Mac mini, macOS arm64, Viber of account
+  ...851, schema 85, the build of the branch of #254: `install` made `~/Applications/viberdb.app` with its icon
+  (`sips`: 512x512) and a valid `Info.plist`; `open` on it started `viberdb web --idle 10` and Safari; through
+  the keyed link: chats with previews 0.12 s, the last 100 messages of the largest chat 0.07 s, a search 0.1 s,
+  an export ZIP of 24 entries read whole; Ctrl+C ended the server with 0; uninstall took the application away.
+  Windows done on the VM (T046). Linux on the laptop, and SC-001 on the owner's full history, left): the laptop (Linux, profile, live updates in the test chat), the VM
   (Windows, profile), the work machine (`--backup`, the service state, `backup --follow --web` for a day), the
   Mac mini (macOS, a copy of ...851); the times of SC-001 and SC-002 noted here, counts only
 
