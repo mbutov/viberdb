@@ -118,8 +118,10 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   0.66 s and headless Firefox in 0.84 s, the browser start included; its only `http(s)` address is the text of
   a link message, never loaded. SC-003 - the work copy has no chat with 1 GB of files (the largest, 52 MB, 98
   files found): the second export copied no file ("already there 98") and took 0.37 s against 2.17 s (5.9
-  times faster; copying dominates a larger chat). Left: Safari and Edge (Safari over ssh asks for an
-  automation permission on the screen of the Mac mini), a chat of 1 GB, the interrupted live export.
+  times faster; copying dominates a larger chat). Edge (the VM, Windows 11): the same page shows whole, and
+  headless Edge opens it in 1.37 s with the browser start (3.54 s on its very first start, making a profile).
+  Left: Safari (over ssh it asks for an automation permission on the screen of the Mac mini), a chat of 1 GB,
+  the interrupted live export.
 
 ## Dependencies
 
