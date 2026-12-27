@@ -2,7 +2,9 @@
 //! An entry beside `cli` and `mcp`: `http` reads requests and writes responses, `guard` decides who gets in,
 //! `routes` answers, `api` runs the MCP tools for the pages.
 
+mod about;
 mod api;
+mod files;
 mod guard;
 mod http;
 mod routes;
@@ -41,6 +43,18 @@ pub struct Params {
 pub struct Server {
     guard: Guard,
     api: Api,
+    /// an upgrade replaced the binary: stop and start it in place of this process
+    restart: AtomicBool,
+}
+
+/// The secret a restarted server gets from the one that started it (FR-022): the sessions stay.
+const SECRET_VAR: &str = "VIBERDB_WEB_SECRET";
+
+impl Server {
+    /// The context the commands of a request run in.
+    fn ctx(&self) -> crate::cmd::Ctx {
+        crate::cmd::Ctx { source: self.api.source.clone() }
+    }
 }
 
 /// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound.
@@ -52,22 +66,61 @@ pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str)) -> R
         return fail(e);
     }
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, params.port.unwrap_or(0)));
-    let listener = match TcpListener::bind(addr) {
-        Ok(l) => l,
-        Err(e) => return fail(format!("cannot listen on {addr}: {e}")),
-    };
+    let listener = bind(addr)?;
     let addr = listener.local_addr()?;
-    let server = Arc::new(Server { guard: Guard::new(guard::new_secret()?, addr), api });
+    let secret = match std::env::var(SECRET_VAR) {
+        Ok(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s,
+        _ => guard::new_secret()?,
+    };
+    let server = Arc::new(Server { guard: Guard::new(secret.clone(), addr), api, restart: AtomicBool::new(false) });
     interrupt::gentle_stop();
     ready(&server.guard.link());
-    accept(&listener, &server)
+    accept(&listener, &server)?;
+    if server.restart.load(Ordering::SeqCst) {
+        drop(listener);
+        return restart(addr.port(), &secret);
+    }
+    Ok(())
+}
+
+/// Binds the address; a port given that is still held (a restart) is tried again for a few seconds.
+fn bind(addr: SocketAddr) -> Result<TcpListener> {
+    let mut tries = 0;
+    loop {
+        match TcpListener::bind(addr) {
+            Ok(l) => return Ok(l),
+            Err(e) if e.kind() == ErrorKind::AddrInUse && addr.port() != 0 && tries < 30 => {
+                tries += 1;
+                thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) => return fail(format!("cannot listen on {addr}: {e}")),
+        }
+    }
+}
+
+/// Starts the upgraded binary with the arguments of this run, on the same port, with the same secret and
+/// without opening the browser again, and waits for it: the terminal keeps one server, Ctrl+C stops it.
+fn restart(port: u16, secret: &str) -> Result<()> {
+    let exe = crate::setup::current_exe()?;
+    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    if !args.iter().any(|a| a == "--port" || a.to_string_lossy().starts_with("--port=")) {
+        args.extend(["--port".into(), port.to_string().into()]);
+    }
+    if !args.iter().any(|a| a == "--no-open") {
+        args.push("--no-open".into());
+    }
+    let status = std::process::Command::new(exe).args(args).env(SECRET_VAR, secret).status()?;
+    match status.code() {
+        Some(0) | None => Ok(()),
+        Some(c) => fail(format!("the upgraded viberdb web ended with {c}")),
+    }
 }
 
 /// The loop of connections until an interruption asks to stop; a thread per connection.
 fn accept(listener: &TcpListener, server: &Arc<Server>) -> Result<()> {
     listener.set_nonblocking(true)?;
     let busy = Arc::new(AtomicUsize::new(0));
-    while !interrupt::stop_asked() {
+    while !interrupt::stop_asked() && !server.restart.load(Ordering::SeqCst) {
         match listener.accept() {
             Ok((stream, _)) => {
                 if busy.load(Ordering::SeqCst) >= MAX_CONNECTIONS {

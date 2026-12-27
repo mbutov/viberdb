@@ -3,11 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
 <title>viberdb</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
 <script type="module" src="/assets/app.js"></script>
 </head>
 <body>
-<main id="app"><p id="status">viberdb</p></main>
+<header class="top">
+  <a id="site-logo" class="brand" href="https://mbutov.github.io/viberdb/" target="_blank" rel="noopener noreferrer"><img src="/assets/logo.svg" alt="viberdb" class="logo"></a>
+  <form id="search-form" class="search" role="search">
+    <input id="search-text" type="search" autocomplete="off" data-i18n-placeholder="search_placeholder">
+    <button type="submit" data-i18n="search_button"></button>
+  </form>
+  <a id="version" class="version" href="https://mbutov.github.io/viberdb/" target="_blank" rel="noopener noreferrer"></a>
+  <select id="lang" aria-label="Language">
+    <option value="en">English</option>
+    <option value="ru">Русский</option>
+  </select>
+</header>
+<div id="update" class="update" role="status" hidden></div>
+<div class="panes">
+  <aside id="side" class="side">
+    <div class="side-tools">
+      <input id="chat-filter" type="search" autocomplete="off" data-i18n-placeholder="filter_placeholder">
+      <label class="all"><input id="chat-all" type="checkbox"> <span data-i18n="all_chats"></span></label>
+    </div>
+    <nav id="chat-list" class="chat-list" data-i18n-label="chats"></nav>
+  </aside>
+  <main id="main" class="main">
+    <section id="home" class="home">
+      <h1 data-i18n="welcome_title"></h1>
+      <p data-i18n="welcome_text"></p>
+    </section>
+  </main>
+</div>
 </body>
 </html>

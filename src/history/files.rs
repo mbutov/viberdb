@@ -139,6 +139,22 @@ impl Attachments {
         }
     }
 
+    /// The file of a message, in a backup copy or on disk (the web interface, spec 022 research R7).
+    pub fn file(&self, m: &Message) -> Option<PathBuf> {
+        match &self.copy {
+            Some(copy) => copy.get(&m.key()).and_then(|(f, _)| f.clone()),
+            None => self.find_file(m),
+        }
+    }
+
+    /// The thumbnail of a message, in a backup copy or on disk.
+    pub fn thumbnail(&self, m: &Message) -> Option<PathBuf> {
+        match &self.copy {
+            Some(copy) => copy.get(&m.key()).and_then(|(_, t)| t.clone()),
+            None => self.find_thumbnail(m),
+        }
+    }
+
     /// The file of a message on disk: the stored path, the same name in the downloads folders, a
     /// download with its md5 (and size).
     pub fn find_file(&self, m: &Message) -> Option<PathBuf> {

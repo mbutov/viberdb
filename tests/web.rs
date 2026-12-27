@@ -158,6 +158,109 @@ fn the_api_gives_the_records_of_the_commands() {
     assert!(status == 200 && json(&body)["tools"].as_array().is_some_and(|t| t.len() > 5), "{body}");
 }
 
+#[test]
+fn the_pages_icons_and_what_the_page_says_about_viberdb() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    for (path, kind) in [
+        ("/", "text/html"),
+        ("/assets/app.js", "text/javascript"),
+        ("/assets/i18n.js", "text/javascript"),
+        ("/assets/chats.js", "text/javascript"),
+        ("/assets/messages.js", "text/javascript"),
+        ("/assets/search.js", "text/javascript"),
+        ("/assets/app.css", "text/css"),
+        ("/assets/favicon.svg", "image/svg+xml"),
+        ("/assets/logo.svg", "image/svg+xml"),
+    ] {
+        let (status, head, _) = w.ask("GET", path, &[("Cookie", &cookie)], "");
+        assert!(status == 200 && head.contains(&format!("Content-Type: {kind}")), "{path}\n{head}");
+    }
+    assert_eq!(w.ask("GET", "/assets/../Cargo.toml", &[("Cookie", &cookie)], "").0, 404);
+    let (status, _, body) = w.ask("GET", "/api/about", &[("Cookie", &cookie)], "");
+    let about = json(&body);
+    assert_eq!((status, about["version"].as_str()), (200, Some(env!("CARGO_PKG_VERSION"))), "{body}");
+    assert_eq!(about["site"], "https://mbutov.github.io/viberdb/");
+}
+
+#[test]
+fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
+    for (name, text) in [
+        ("index.html", include_str!("../src/web/assets/index.html")),
+        ("app.js", include_str!("../src/web/assets/app.js")),
+        ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("messages.js", include_str!("../src/web/assets/messages.js")),
+        ("search.js", include_str!("../src/web/assets/search.js")),
+        ("i18n.js", include_str!("../src/web/assets/i18n.js")),
+        ("app.css", include_str!("../src/web/assets/app.css")),
+    ] {
+        for bad in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "style="]
+        {
+            assert!(!text.contains(bad), "{name} has {bad}");
+        }
+        let foreign: Vec<&str> = text
+            .split(['"', '\'', ' ', '(', ')'])
+            .filter(|w| w.starts_with("http://") || w.starts_with("https://"))
+            .filter(|w| !w.starts_with("https://mbutov.github.io/viberdb/"))
+            .collect();
+        assert!(foreign.is_empty(), "{name} loads {foreign:?}");
+    }
+}
+
+#[test]
+fn files_and_avatars_only_of_the_history() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    // a plain copy has no files and no avatars; a path in the address is never read
+    for path in [
+        "/file?chat=10&ts=1765000300000&token=1005",
+        "/file?chat=10&ts=1765000300000&token=1005&thumb=1",
+        "/avatar/chat/10",
+        "/avatar/contact/2",
+        "/avatar/chat/../../etc/passwd",
+        "/avatar/other/1",
+    ] {
+        assert_eq!(w.ask("GET", path, &[("Cookie", &cookie)], "").0, 404, "{path}");
+    }
+    assert_eq!(w.ask("GET", "/file?path=/etc/passwd", &[("Cookie", &cookie)], "").0, 400);
+}
+
+#[test]
+fn a_search_gives_what_the_command_gives() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    for args in [r#"{"text": "hello"}"#, r#"{"text": "o", "kind": "group"}"#, r#"{"type": ["photo", "file"]}"#] {
+        let (status, _, body) = w.ask("POST", "/api/call/search", &[("Cookie", &cookie)], args);
+        assert_eq!(status, 200, "{body}");
+        let tokens = |records: &[serde_json::Value]| -> Vec<String> {
+            records.iter().map(|r| r["token"].to_string().trim_matches('"').to_string()).collect()
+        };
+        let got = tokens(json(&body)["records"].as_array().unwrap());
+        let a: serde_json::Value = serde_json::from_str(args).unwrap();
+        let mut cli = vec![
+            "--plain".to_string(),
+            w.db.to_str().unwrap().to_string(),
+            "--format".into(),
+            "json".into(),
+            "search".into(),
+        ];
+        if let Some(k) = a["kind"].as_str() {
+            cli.extend(["--kind".into(), k.into()]);
+        }
+        for t in a["type"].as_array().into_iter().flatten() {
+            cli.extend(["--type".into(), t.as_str().unwrap().into()]);
+        }
+        if let Some(t) = a["text"].as_str() {
+            cli.push(t.into());
+        }
+        let out = Command::new(BIN).args(&cli).output().unwrap();
+        let want: Vec<serde_json::Value> =
+            String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert!(!want.is_empty(), "{args}: the case finds something");
+        assert_eq!(got, tokens(&want), "{args}");
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn an_interruption_stops_it_with_success() {

@@ -27,6 +27,7 @@ mod search;
 mod sql;
 mod stats;
 mod watch;
+pub mod web_files;
 
 use clap::Subcommand;
 

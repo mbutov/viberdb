@@ -16,7 +16,7 @@ is a PR with its docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.m
   The amendment went as its own PR (#245, the Governance rule); the layer is in this step.
 - [x] T002 Add `getrandom = "0.4"` to `Cargo.toml` (already in `Cargo.lock` through `tempfile`); create
   `src/web/mod.rs` with an empty `serve` and the module in `src/main.rs`
-- [ ] T003 [P] `examples/demo-history.rs`: write the synthetic history of `tests/support/history.rs` (29.x) to a
+- [x] T003 [P] `examples/demo-history.rs`: write the synthetic history of `tests/support/history.rs` (29.x) to a
   file given as the argument, for the checks by hand of quickstart.md
 
 ## Phase 2: Foundational (blocks every story)
@@ -51,23 +51,24 @@ is a PR with its docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.m
 **Goal**: the list of chats and the messages of a chat with every kind of record. **Independent test**: the
 synthetic profile shows its three chats and every kind of message of the direct chat in place (spec US1).
 
-- [ ] T011 [P] [US1] `src/cmd/attachments.rs`: a function giving the path of the file (or thumbnail) of one
+- [x] T011 [P] [US1] `src/cmd/attachments.rs`: a function giving the path of the file (or thumbnail) of one
   message by the `attachments` rules; unit test with a found, a thumbnail-only and a missing file
-- [ ] T012 [US1] `src/web/files.rs`: `GET /file/<chat>/<message>[?thumb=1]` and `GET /avatar/chat|contact/<id>`
+- [x] T012 [US1] `src/web/files.rs`: `GET /file/<chat>/<message>[?thumb=1]` and `GET /avatar/chat|contact/<id>`
   (research R7): content type by extension, `inline`/`attachment`, `404` when the history names no file;
   `tests/web.rs`: a file served, a missing one `404`, a path in the URL never read
-- [ ] T013 [P] [US1] `src/web/assets/index.html`, `app.css`, `app.js`: the shell (two panes, one on a narrow
+- [x] T013 [P] [US1] `src/web/assets/index.html`, `app.css`, `app.js`: the shell (two panes, one on a narrow
   screen), keyboard focus order, the fetch helper of `/api/call` that renders only with `textContent`
-- [ ] T014 [P] [US1] `src/web/assets/i18n.js`: the texts in English and Russian, the language from the
+- [x] T014 [P] [US1] `src/web/assets/i18n.js`: the texts in English and Russian, the language from the
   browser, the switch remembered in `localStorage`
-- [ ] T015 [US1] `src/web/assets/chats.js`: the list of chats (name, kind, avatar, time, preview, newest
+- [x] T015 [US1] `src/web/assets/chats.js`: the list of chats (name, kind, avatar, time, preview, newest
   first), the filter by name or phone, `--all` on request
-- [ ] T016 [US1] `src/web/assets/messages.js`: the messages of a chat with every field of the `messages`
+- [x] T016 [US1] `src/web/assets/messages.js`: the messages of a chat with every field of the `messages`
   records (quotes, reactions, edits, pins, calls, contacts, links without fetched previews, files and
   thumbnails, deleted marks with time), older messages in portions on scrolling up, missing files shown as
   missing, links opened on click in a new tab with `rel="noopener noreferrer"`
-- [ ] T017 [US1] `tests/web.rs`: `/` and every asset served with the right type; the assets contain no
+- [x] T017 [US1] `tests/web.rs`: `/` and every asset served with the right type; the assets contain no
   `innerHTML` and no `http://`/`https://` address but the documentation link (a test over the carried texts)
+  Not yet: the last-message preview of FR-006 (the `chats` records have none; a field to add to `chats`).
 
 **Checkpoint**: MVP: `viberdb web` reads the history safely.
 
@@ -76,12 +77,12 @@ synthetic profile shows its three chats and every kind of message of the direct 
 **Goal**: one search field, the filters of `search`, results opening their chat. **Independent test**: each
 filter gives the messages of `viberdb search` with the same options, in the same order.
 
-- [ ] T018 [US2] `src/web/assets/search.js`: the field, the filters built from the input schema of the
+- [x] T018 [US2] `src/web/assets/search.js`: the field, the filters built from the input schema of the
   `search` tool (`/api/tools`), highlighted matches, "more" by `offset`, plain-language messages for no
   matches and a wrong regular expression
-- [ ] T019 [US2] `src/web/assets/messages.js`: open a chat at a message (the `messages` tool around its time
+- [x] T019 [US2] `src/web/assets/messages.js`: open a chat at a message (the `messages` tool around its time
   or token), highlighted, scrolling both ways
-- [ ] T020 [US2] `tests/web.rs`: `/api/call/search` with each filter equal to the command's JSON Lines (SC-005)
+- [x] T020 [US2] `tests/web.rs`: `/api/call/search` with each filter equal to the command's JSON Lines (SC-005)
 
 ## Phase 5: User Story 4 - New messages appear by themselves (P2)
 
@@ -146,6 +147,17 @@ fixed port with a kept secret across restarts.
   in a thread; `src/setup/service.rs`: `install --service --web` passes it to the unit
 - [ ] T035 [US8] `tests/web.rs`: two runs of `backup --follow --web` give the same link; after
   `web --new-secret` the old cookie gets `403`
+
+## Phase 9b: User Story 9 - Which viberdb is this, and update it (P2)
+
+- [x] T039 [US9] `src/web/about.rs`: `GET /api/about` (version, site, newer release, npm), a due check started
+  in a thread; `POST /api/upgrade` (the `upgrade` command, then the restart of FR-022)
+- [x] T040 [US9] `src/web/mod.rs`: the restart in place: the listener dropped, the new binary started with the
+  same arguments, port and secret (`VIBERDB_WEB_SECRET`, never passed to the browser), waited for
+- [x] T041 [US9] `src/web/assets/`: the favicon and logo of `docs/en/assets`, the version and the site link in
+  the header, the notice and the confirm-then-update button, the reload when the new version answers
+- [x] T042 [US9] `tests/web.rs`: the icons and `/api/about` served; the upgrade itself checked live (it needs
+  a newer release)
 
 ## Phase 10: Polish and cross-cutting
 

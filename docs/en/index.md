@@ -192,6 +192,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | `backup DIR` | make or update the backup copy of the history in `DIR` (for cron); `--check` checks it, `--repair` fixes it ([backup copy](#backup-copy)) |
 | `docs` | the documentation for agents (`llms.txt`, `docs schema` the database for `sql`, `--full` the whole site, `--section TITLE` one section, `--lang ru` in Russian) from the binary, without network |
 | `mcp` | an MCP server for agents on stdin and stdout ([MCP server](#mcp-server)) |
+| `web` | the history in the browser, served on this computer ([web interface](#web-interface)) |
 | `install`, `upgrade`, `uninstall` | the binary itself |
 
 Global options: `--format text|tsv|json` (json = JSON Lines), `--profile DIR`, `--account PHONE`,
@@ -470,6 +471,26 @@ message Viber no longer has stays with the mark "deleted in Viber" and the time 
 inside the period the source covers, as in the [backup copy](#backup-copy)).
 `--since`, `--until` and `--deleted` limit the messages; a non-empty directory that is not an export
 needs `--force`; a directory inside the Viber profile is refused.
+
+### Web interface
+
+`viberdb web` opens the history in the browser: the list of chats, the messages of a chat with their files,
+quotes, reactions, calls and the messages deleted in Viber, and a search over every chat with the filters of
+`search`. The server runs on this computer and only reads; Ctrl+C stops it.
+
+```bash
+viberdb web                          # the profile; the browser opens by itself
+viberdb --backup /backup/viber web   # a backup copy
+viberdb web --no-open --port 8080    # print the link, do not open the browser
+```
+
+- The link printed on stderr carries a secret made for this run; the browser keeps a session for it.
+  Without it, from another site, or from another computer, the server gives nothing.
+- The server listens only on this computer, on a port the system gives (`--port` chooses one).
+- The pages load nothing from the internet; links in messages open only on a click.
+- The header shows the version and links to this site; when a newer version is out, the "Update" button
+  updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
+- `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 
 ## Backup copy
 
