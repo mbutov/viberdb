@@ -5,6 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* The web interface downloads a chat as an archive of what `export` writes (the "Export" button: a period,
+  the deleted messages only); the list of chats shows the beginning of the last message (`chats --preview`:
+  the fields `preview` and `preview_type`).
 * On Windows a link opens in the browser through the protocol handler of the system (`url.dll`): `explorer`
   dropped the link of the web interface (its `?key=`).
 * `install` puts a "viberdb" shortcut that opens the web interface (the Start menu, `~/Applications`, the

@@ -45,12 +45,18 @@ pub fn about(server: &Server) -> Response {
     )
 }
 
+/// A command of viberdb from its arguments (the same clap definitions as the command line).
+pub(super) fn command(args: &[&str]) -> Result<Command, String> {
+    let app = Command::augment_subcommands(clap::Command::new("viberdb"));
+    let argv = std::iter::once("viberdb").chain(args.iter().copied());
+    let m = app.try_get_matches_from(argv).map_err(|e| e.to_string())?;
+    Command::from_arg_matches(&m).map_err(|e| e.to_string())
+}
+
 /// `POST /api/upgrade`: `viberdb upgrade` in this process; when the binary changed, the server starts it on the
 /// same port with the same secret and the page reloads (FR-022).
 pub fn upgrade(server: &Server) -> Response {
-    let app = Command::augment_subcommands(clap::Command::new("viberdb"));
-    let parsed = app.try_get_matches_from(["viberdb", "upgrade"]).map_err(|e| e.to_string());
-    let command = match parsed.and_then(|m| Command::from_arg_matches(&m).map_err(|e| e.to_string())) {
+    let command = match command(&["upgrade"]) {
         Ok(c) => c,
         Err(e) => return Response::json(500, &json!({"error": e})),
     };

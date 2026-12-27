@@ -142,6 +142,19 @@ fn a_negative_id_names_a_chat_or_a_contact() {
     assert_eq!(rc, 1, "{err}");
 }
 
+/// Spec 022 FR-006: `chats --preview` adds the beginning of the last message; without it the records stay.
+#[test]
+fn chats_preview_the_last_message() {
+    let d = tempfile::tempdir().unwrap();
+    let db = plain_db(d.path());
+    let plain = db.to_str().unwrap();
+    let (rc, out, _) = viberdb(&["--plain", plain, "--format", "json", "chats", "--preview"]);
+    let chat: serde_json::Value = serde_json::from_str(out.lines().next().unwrap()).unwrap();
+    assert_eq!((rc, chat["preview"].as_str(), chat["preview_type"].as_str()), (0, Some("ПРИВЕТ всем"), Some("text")));
+    let (_, out, _) = viberdb(&["--plain", plain, "--format", "json", "chats"]);
+    assert!(!out.contains("preview"), "{out}");
+}
+
 #[test]
 fn errors_go_to_stderr_with_exit_code() {
     let d = tempfile::tempdir().unwrap();

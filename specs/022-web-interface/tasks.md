@@ -68,7 +68,8 @@ synthetic profile shows its three chats and every kind of message of the direct 
   missing, links opened on click in a new tab with `rel="noopener noreferrer"`
 - [x] T017 [US1] `tests/web.rs`: `/` and every asset served with the right type; the assets contain no
   `innerHTML` and no `http://`/`https://` address but the documentation link (a test over the carried texts)
-  Not yet: the last-message preview of FR-006 (the `chats` records have none; a field to add to `chats`).
+  The last-message preview of FR-006: `chats --preview` (fields `preview`, `preview_type`; off by default, so
+  agents' chat lists do not grow message texts), 0.15 s -> 0.5 s for 412 chats of the work copy (release).
 
 **Checkpoint**: MVP: `viberdb web` reads the history safely.
 
@@ -113,13 +114,13 @@ last update, counts and the command that starts the service.
 **Goal**: an archive of what `export` writes. **Independent test**: the archive of a chat and a period equals
 the directory `viberdb export` writes for them.
 
-- [ ] T026 [P] [US6] `src/web/zip.rs`: a stored ZIP writer with CRC-32 and ZIP64 records past 4 GB, streaming
+- [x] T026 [P] [US6] `src/web/zip.rs`: a stored ZIP writer with CRC-32 and ZIP64 records past 4 GB, streaming
   to a writer; unit tests reading the archive back (entries, sizes, CRC)
-- [ ] T027 [US6] `src/web/api.rs`: `POST /api/export` (research R8): the export into a temporary directory in
+- [x] T027 [US6] `src/web/api.rs`: `POST /api/export` (research R8): the export into a temporary directory in
   the cache, streamed as the archive with the file name of contracts/http.md, the directory removed after the
   download and on a closed connection
-- [ ] T028 [US6] `src/web/assets/messages.js`: the export dialog (chats, period), progress and cancel
-- [ ] T029 [US6] `tests/web.rs`: the archive equals the `export` directory; no temporary directory left after a
+- [x] T028 [US6] `src/web/assets/messages.js`: the export dialog (chats, period), progress and cancel
+- [x] T029 [US6] `tests/web.rs`: the archive equals the `export` directory; no temporary directory left after a
   full and after a cancelled download
 
 ## Phase 8: User Story 7 - Look from another device at home (P3)

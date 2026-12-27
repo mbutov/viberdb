@@ -8,6 +8,7 @@ Options:
       --all               also chats without messages
       --limit <LIMIT>     
       --member <CONTACT>  only the chats this contact is in (id, name, part of the name, phone), with its role
+      --preview           also the beginning of the last message of each chat (`preview`, `preview_type`; the web interface)
   -h, --help              Print help
 
 where the data is:

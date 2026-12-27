@@ -4,6 +4,7 @@
 
 mod about;
 mod api;
+mod export;
 mod files;
 mod guard;
 mod http;
@@ -12,6 +13,7 @@ mod kept;
 mod routes;
 mod service;
 mod tray;
+mod zip;
 
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
