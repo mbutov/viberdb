@@ -491,6 +491,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
+- `viberdb web` for a source that is already open in another `viberdb web` opens that one instead of
+  starting a second server; another source gets a server of its own.
 
 ## Backup copy
 

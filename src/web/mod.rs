@@ -7,6 +7,7 @@ mod api;
 mod files;
 mod guard;
 mod http;
+mod instance;
 mod routes;
 
 use std::io::ErrorKind;
@@ -57,8 +58,21 @@ impl Server {
     }
 }
 
-/// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound.
-pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str)) -> Result<()> {
+/// How the history is reached: a new server, or the one already serving the same source (FR-024).
+pub enum Started {
+    New,
+    Running,
+}
+
+/// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound. When a
+/// server of this version already serves the same source, `ready` gets its link and nothing else starts.
+pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str, Started)) -> Result<()> {
+    let restarted = std::env::var(SECRET_VAR).is_ok();
+    if !restarted && let Some(link) = instance::running(&source, params.port) {
+        ready(&link, Started::Running);
+        return Ok(());
+    }
+    let record_source = source.clone();
     let mut source = source;
     let refresh = AtomicBool::new(std::mem::take(&mut source.refresh));
     let api = Api { source, refresh };
@@ -73,13 +87,17 @@ pub fn serve(source: SourceSpec, params: &Params, ready: impl FnOnce(&str)) -> R
         _ => guard::new_secret()?,
     };
     let server = Arc::new(Server { guard: Guard::new(secret.clone(), addr), api, restart: AtomicBool::new(false) });
+    let record = instance::record(&record_source, addr.port(), &secret);
     interrupt::gentle_stop();
-    ready(&server.guard.link());
+    ready(&server.guard.link(), Started::New);
     accept(&listener, &server)?;
     if server.restart.load(Ordering::SeqCst) {
         drop(listener);
-        return restart(addr.port(), &secret);
+        let r = restart(addr.port(), &secret);
+        drop(record);
+        return r;
     }
+    drop(record);
     Ok(())
 }
 

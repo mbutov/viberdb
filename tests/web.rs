@@ -24,7 +24,7 @@ impl Web {
         let dir = tempfile::tempdir().unwrap();
         let db = dir.path().join("plain.db");
         history::write(&db, history::Schema::S83);
-        let mut child = Command::new(BIN)
+        let mut child = home(Command::new(BIN), dir.path())
             .args(["--plain", db.to_str().unwrap(), "web", "--no-open"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -71,6 +71,13 @@ impl Web {
         let set = head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap();
         set.split(';').next().unwrap().to_string()
     }
+}
+
+/// The command with its home (and so its cache) in `dir`: the record of a running server stays out of the
+/// cache of the user running the tests.
+fn home(mut c: Command, dir: &std::path::Path) -> Command {
+    c.env("HOME", dir).env("LOCALAPPDATA", dir).env("VIBERDB_NO_UPDATE_CHECK", "1");
+    c
 }
 
 impl Drop for Web {
@@ -259,6 +266,24 @@ fn a_search_gives_what_the_command_gives() {
         assert!(!want.is_empty(), "{args}: the case finds something");
         assert_eq!(got, tokens(&want), "{args}");
     }
+}
+
+#[test]
+fn the_same_source_again_opens_the_running_server() {
+    let w = Web::start();
+    let out = home(Command::new(BIN), w._dir.path())
+        .args(["--plain", w.db.to_str().unwrap(), "web", "--no-open"])
+        .output()
+        .unwrap();
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{err}");
+    assert!(err.contains("already open at") && err.contains(&format!("http://{}/?key={}", w.host, w.key)), "{err}");
+    // another source is not the running one
+    let out = home(Command::new(BIN), w._dir.path())
+        .args(["--plain", "/nonexistent.db", "web", "--no-open"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stderr));
 }
 
 #[test]

@@ -21,6 +21,7 @@
 ### Session 2026-12-27 (the owner)
 
 - The owner: "на сайте должны быть наши иконки и фавикон, версия закреплённая в хидере или футере, ссылка на сайт, предупреждение о новой версии (если она вышла), обновление прямо из веб-интерфейса" -> User Story 9, FR-021 - FR-023. The upgrade replaces the viberdb binary (not the history, not Viber's files); it is the one action of the interface that writes, by the owner's request.
+- Q (the owner): "нужны ли два веб-сервера одновременно?" -> A (proposed by the agent, accepted with "да"): one server per source: `viberdb web` for a source a running server of the same version already serves opens that server (FR-024); another source gets its own server, and the session cookie is per port so two servers keep their sessions. The chosen language is kept in a cookie shared by every port of `127.0.0.1` (no secret in it), so it outlives a server on a port the system gave.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -222,6 +223,7 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 
 - **FR-021**: Every page MUST carry the icons of the site (favicon, logo) from the binary, and show the version of viberdb and a link to its site.
 - **FR-022**: When the update check (spec 017) saw a newer release and the check is on, the page MUST say so; `POST /api/upgrade` MUST run `viberdb upgrade` (sha256-checked) and, when the binary changed, start the new binary on the same port with the same secret, keeping the sessions; a viberdb from npm MUST show the npm command instead. This is the only writing action of the interface (FR-005 otherwise holds).
+- **FR-024**: `viberdb web` for a source that a running server of the same version already serves (the same profile, account, copy or file, and `--port` if given) MUST open that server's link (printed on stderr, the browser opened) and exit 0 instead of starting a second server; the record of a running server (port, secret, pid) lives in the private cache and goes with the server. The session cookie MUST be named per port.
 - **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
 
 ### Key Entities

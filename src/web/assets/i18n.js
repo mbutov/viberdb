@@ -1,5 +1,5 @@
 // The texts of the interface in English and Russian (spec 022 FR-012); the language of the browser, or the one
-// chosen and kept in localStorage.
+// the owner chose.
 const TEXTS = {
   en: {
     search_placeholder: "Search all messages", search_button: "Search", filter_placeholder: "Find a chat by name or phone",
@@ -43,7 +43,12 @@ const TEXTS = {
   },
 };
 
-let lang = localStorage.getItem("viberdb-lang")
+/// The chosen language is kept in a cookie (no secret in it): cookies of 127.0.0.1 are shared by every port, so
+/// the choice outlives a server on a port the system gave.
+const LANG_COOKIE = "viberdb_lang";
+const chosen = (/(?:^|;\s*)viberdb_lang=(\w+)/.exec(document.cookie) || [])[1];
+
+let lang = chosen
   || ((navigator.languages || [navigator.language || "en"]).some((l) => String(l).toLowerCase().startsWith("ru")) ? "ru" : "en");
 
 /// The text of `key`, with `{name}` replaced by the values of `vars`.
@@ -56,10 +61,10 @@ export function language() {
   return lang;
 }
 
-/// Sets the language and the texts of the elements that name a key.
-export function setLanguage(l) {
+/// Sets the language and the texts of the elements that name a key; `remember` when the owner chose it.
+export function setLanguage(l, remember = false) {
   lang = TEXTS[l] ? l : "en";
-  localStorage.setItem("viberdb-lang", lang);
+  if (remember) document.cookie = LANG_COOKIE + "=" + lang + "; Max-Age=31536000; Path=/; SameSite=Strict";
   document.documentElement.lang = lang;
   for (const e of document.querySelectorAll("[data-i18n]")) e.textContent = t(e.dataset.i18n);
   for (const e of document.querySelectorAll("[data-i18n-placeholder]")) e.placeholder = t(e.dataset.i18nPlaceholder);
