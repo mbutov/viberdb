@@ -45,13 +45,16 @@ pub fn start_service(dir: PathBuf, port: Option<u16>) -> Result<String> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port.unwrap_or_else(|| kept::port(&cfg))));
     let listener = bind(addr)?;
     let secret = kept::load_or_make()?;
+    let secret_link = secret.clone();
     let source = copy(dir);
     let record = instance::record(&source, addr.port(), &secret);
     let api = Api { source, refresh: AtomicBool::new(false) };
     let server = Arc::new(Server::new(api, addr, secret, true));
+    // the icon in the tray of Windows (FR-026): a click opens the archive
+    super::tray::start_tray(kept::link(addr.port(), &secret_link));
     thread::spawn(move || {
         let _record = record;
-        let _ = accept(&listener, &server);
+        let _ = accept(&listener, &server, None);
         if server.restart.load(Ordering::SeqCst) {
             UPGRADED.store(true, Ordering::SeqCst);
             interrupt::request_stop();

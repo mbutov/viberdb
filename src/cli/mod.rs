@@ -105,6 +105,7 @@ pub fn main() -> ExitCode {
         out.flush()?; // a closed pipe shows up here for short outputs
         Ok(status)
     });
+    web::stop_tray();
     if web::upgraded() {
         // the service manager starts the new binary: an exit that is not a success (systemd on-failure, the
         // restart of the Windows task, launchd KeepAlive)

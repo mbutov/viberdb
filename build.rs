@@ -13,8 +13,14 @@ mod archive;
 mod winres;
 
 /// The files outside the page directories.
-const FILES: [&str; 5] =
-    ["llms.txt", "llms.ru.txt", "skills/viberdb/SKILL.md", "docs/en/assets/favicon.svg", "docs/en/assets/logo.svg"];
+const FILES: [&str; 6] = [
+    "llms.txt",
+    "llms.ru.txt",
+    "skills/viberdb/SKILL.md",
+    "docs/en/assets/favicon.svg",
+    "docs/en/assets/logo.svg",
+    "docs/en/assets/icon.svg",
+];
 /// The directories whose files of one extension go in whole: a file added there goes in without a change here.
 const DIRS: [(&str, &[&str]); 3] =
     [("docs/en", &[".md"]), ("docs/ru", &[".md"]), ("src/web/assets", &[".html", ".css", ".js"])];

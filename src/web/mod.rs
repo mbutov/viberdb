@@ -11,10 +11,11 @@ mod instance;
 mod kept;
 mod routes;
 mod service;
+mod tray;
 
 use std::io::ErrorKind;
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
@@ -40,6 +41,10 @@ pub struct Params {
     /// do not open the browser
     #[arg(long)]
     pub no_open: bool,
+    /// stop after MINUTES without requests (an open page keeps asking; the shortcut of `install` uses it);
+    /// on Windows the console window goes away
+    #[arg(long, value_name = "MINUTES")]
+    pub idle: Option<u64>,
     /// print the link of the web interface the backup service serves (`[backup] web`) and exit
     #[arg(long, conflicts_with_all = ["port", "new_secret"])]
     pub link: bool,
@@ -49,6 +54,7 @@ pub struct Params {
 }
 
 pub use service::{service_link, start_service, upgraded};
+pub use tray::stop_tray;
 
 /// What the connections share.
 pub struct Server {
@@ -59,6 +65,9 @@ pub struct Server {
     api: Api,
     /// an upgrade replaced the binary: stop and start it in place of this process
     restart: AtomicBool,
+    /// when the last request came or ended (seconds since the start of the server), for `--idle`
+    last: AtomicU64,
+    started: std::time::Instant,
 }
 
 /// The secret a restarted server gets from the one that started it (FR-022): the sessions stay.
@@ -66,7 +75,15 @@ const SECRET_VAR: &str = "VIBERDB_WEB_SECRET";
 
 impl Server {
     fn new(api: Api, addr: SocketAddr, secret: String, kept: bool) -> Server {
-        Server { guard: RwLock::new(Guard::new(secret, addr)), addr, kept, api, restart: AtomicBool::new(false) }
+        Server {
+            guard: RwLock::new(Guard::new(secret, addr)),
+            addr,
+            kept,
+            api,
+            restart: AtomicBool::new(false),
+            last: AtomicU64::new(0),
+            started: std::time::Instant::now(),
+        }
     }
 
     /// The access of a request; the server of the service reads its secret again when a request does not match
@@ -138,7 +155,10 @@ pub fn serve(
     let record = instance::record(&record_source, addr.port(), &secret);
     interrupt::gentle_stop();
     ready(&server.link(), Started::New);
-    accept(&listener, &server)?;
+    if params.idle.is_some() {
+        crate::base::platform::detach_console();
+    }
+    accept(&listener, &server, params.idle.map(|m| m * 60))?;
     if server.restart.load(Ordering::SeqCst) {
         drop(listener);
         let r = restart(addr.port(), &secret);
@@ -183,10 +203,17 @@ fn restart(port: u16, secret: &str) -> Result<()> {
 }
 
 /// The loop of connections until an interruption asks to stop; a thread per connection.
-fn accept(listener: &TcpListener, server: &Arc<Server>) -> Result<()> {
+/// `idle`: seconds without requests (none in flight) after which the loop ends.
+fn accept(listener: &TcpListener, server: &Arc<Server>, idle: Option<u64>) -> Result<()> {
     listener.set_nonblocking(true)?;
     let busy = Arc::new(AtomicUsize::new(0));
     while !interrupt::stop_asked() && !server.restart.load(Ordering::SeqCst) {
+        if let Some(idle) = idle
+            && busy.load(Ordering::SeqCst) == 0
+            && server.started.elapsed().as_secs().saturating_sub(server.last.load(Ordering::SeqCst)) >= idle
+        {
+            break;
+        }
         match listener.accept() {
             Ok((stream, _)) => {
                 if busy.load(Ordering::SeqCst) >= MAX_CONNECTIONS {
@@ -195,8 +222,10 @@ fn accept(listener: &TcpListener, server: &Arc<Server>) -> Result<()> {
                 }
                 busy.fetch_add(1, Ordering::SeqCst);
                 let (server, busy) = (Arc::clone(server), Arc::clone(&busy));
+                server.last.store(server.started.elapsed().as_secs(), Ordering::SeqCst);
                 thread::spawn(move || {
                     let _ = handle(&server, stream);
+                    server.last.store(server.started.elapsed().as_secs(), Ordering::SeqCst);
                     busy.fetch_sub(1, Ordering::SeqCst);
                 });
             }

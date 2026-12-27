@@ -274,7 +274,9 @@ Layers in detail:
   --follow` with `[backup] web`, the secret kept next to config.toml and read
   again when it changed; an upgrade from the page asks the process to stop
   and `cli` exits with 75 so the service manager starts the new binary).
-  Loopback and a port the system gives
+  `tray.rs` (Windows only: the icon of the service's server in the tray, a
+  hidden window and its message loop in a thread; `cli` takes it away at the
+  end). Loopback and a port the system gives
   by default; a thread per connection, at most 32; Ctrl+C stops it
   (`interrupt::gentle_stop`). The pages put the history into the DOM only as
   text (no `innerHTML`), under a CSP of `'self'`.
@@ -460,6 +462,10 @@ Releases:
   `server.json` (twice), `.claude-plugin/plugin.json`,
   `gemini-extension.json`, `mcpb/manifest.json`: `tests/release.rs` checks
   them all.
+* `setup/shortcut.rs` - the shortcut `install` puts (spec 022 FR-025): a
+  `.desktop` file (Linux), `~/Applications/viberdb.app` (macOS), a Start menu
+  link made through PowerShell and WScript.Shell (Windows); it runs `viberdb
+  web --idle 10`; `uninstall` removes it. `setup/browser.rs` opens a link.
 * `setup/agents.rs` - the skill (carried in the binary) in
   `~/.claude/skills` and `~/.agents/skills`, the MCP server in the agents of
   the user (`install --skill`, `--mcp AGENT`, `uninstall`); only what

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1-5, 8 and 9 done; 6 (export), 7 (network), the shortcuts, the tray and the live checks open
+**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1-5, 8 and 9, the shortcuts and the Windows tray done; 6 (export), 7 (network) and the live checks open
 
 **Input**: The owner (2026-12-27), after the agent proposed a GUI for viberdb: "может сделать в виде веб-сервера?", then "начинай" on the proposal: `viberdb web` - a local web server in the same binary that opens the browser and shows the history: the state of the backup copy, the chats and the messages of a chat (deleted in Viber marked, edits, calls, files, reactions in place), a search over everything with the filters of `search`, export of a chat or a period; later tabs: calls, files, stats. Read only. Sources: the profile (live) or a backup copy. Safe by default: this machine only, a random port, a secret link, checks of the requests; the network only on an explicit request, with a password. Pages carried in the binary. A desktop window may wrap the same interface later.
 
@@ -225,6 +225,8 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 - **FR-021**: Every page MUST carry the icons of the site (favicon, logo) from the binary, and show the version of viberdb and a link to its site.
 - **FR-022**: When the update check (spec 017) saw a newer release and the check is on, the page MUST say so; `POST /api/upgrade` MUST run `viberdb upgrade` (sha256-checked) and, when the binary changed, start the new binary on the same port with the same secret, keeping the sessions; a viberdb from npm MUST show the npm command instead. This is the only writing action of the interface (FR-005 otherwise holds).
 - **FR-024**: `viberdb web` for a source that a running server of the same version already serves (the same profile, account, copy or file, and `--port` if given) MUST open that server's link (printed on stderr, the browser opened) and exit 0 instead of starting a second server; the record of a running server (port, secret, pid) lives in the private cache and goes with the server. The session cookie MUST be named per port.
+- **FR-025**: `install` MUST put a shortcut named viberdb where the system lists programs (Linux: a desktop entry in the applications directory of `XDG_DATA_HOME`, with the icon of the site; macOS: `~/Applications/viberdb.app`; Windows: a Start menu link with the icon of viberdb.exe) that runs `viberdb web --idle 10`; `uninstall` MUST remove it; a system that refuses it is a note, not an error. `web --idle MINUTES` MUST stop a server after so many minutes with no request (none in flight) and, on Windows, drop its console window.
+- **FR-026**: On Windows, `backup --follow` serving the web interface MUST show an icon in the tray (the icon of viberdb.exe, a tooltip): a click opens the archive (the kept link); its menu opens the archive or stops the backup (the process ends as on Ctrl+C); the icon goes when the process ends. Russian texts when Windows speaks Russian, English otherwise.
 - **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
 
 ### Key Entities
