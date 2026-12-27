@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.11.0 (not released yet)
+## 0.11.0
 
 * A negative chat or contact id (a backup copy numbers what the profile lacks below zero) works where an
   id does: `messages -72`, `--chat -72`, `--from -5`; it was taken for an unknown flag.
