@@ -181,6 +181,14 @@ of the service. A plain copy is not followed (it does not change, `events` does 
 - [x] T046 `src/web/tray.rs`: the tray icon of Windows (FR-026), started with the service's server, taken away
   by `cli` at the end; checked by `cargo check` and `clippy` for `x86_64-pc-windows-gnu` (Rust 1.89 and the
   newest) in docker; the live check on the VM is T038
+  Live on the VM (Windows 11, Viber 29.9.2, 2026-12-27, the build of #250): `install` made the Start menu link
+  (target, `web --idle 10`, the icon of viberdb.exe, a minimized window); `install --service backup DIR --web`
+  ran the task, the log named the web interface at 127.0.0.1:8423, `web --link` gave the kept link; the tray
+  showed the icon of viberdb (hidden by Windows 11 behind the arrow, as every new icon), its menu "Open the
+  archive" / "Stop the backup"; "Stop the backup" ended the process ("stopped" in the log, `web --link` then
+  says the service does not serve it). "Open the archive" and a click opened nothing: `explorer.exe` drops a
+  URL with a query; fixed with `rundll32 url.dll,FileProtocolHandler`, which opened the keyed link: the page
+  showed the chats and the state of the copy ("the backup service is running").
 - [ ] T047 macOS icon of the application (an `.icns` from the PNG of the site) - later
 
 ## Phase 10: Polish and cross-cutting
