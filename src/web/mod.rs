@@ -40,6 +40,13 @@ pub struct Params {
     /// the port to listen on (default: one the system gives)
     #[arg(long)]
     pub port: Option<u16>,
+    /// listen on this address instead of this computer only, e.g. 0.0.0.0:8080 (other devices of the network
+    /// then reach the history: a password is needed, from VIBERDB_WEB_PASSWORD or --password-file)
+    #[arg(long, value_name = "ADDRESS:PORT", conflicts_with = "port")]
+    pub listen: Option<String>,
+    /// the file whose first line is the password of --listen (not the password itself: other users see arguments)
+    #[arg(long, value_name = "FILE", requires = "listen")]
+    pub password_file: Option<std::path::PathBuf>,
     /// do not open the browser
     #[arg(long)]
     pub no_open: bool,
@@ -70,6 +77,40 @@ pub struct Server {
     /// when the last request came or ended (seconds since the start of the server), for `--idle`
     last: AtomicU64,
     started: std::time::Instant,
+    /// wrong passwords in a row per client address, and when the last came (research R11)
+    failures: std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, u32>>,
+}
+
+/// The variable that holds the password of the network mode.
+const PASSWORD_VAR: &str = "VIBERDB_WEB_PASSWORD";
+
+/// The address `params` listen on.
+fn address(params: &Params) -> Result<SocketAddr> {
+    match &params.listen {
+        Some(a) => a.parse().or_else(|_| fail(format!("--listen needs ADDRESS:PORT, such as 0.0.0.0:8080, not {a}"))),
+        None => Ok(SocketAddr::from((Ipv4Addr::LOCALHOST, params.port.unwrap_or(0)))),
+    }
+}
+
+/// Whether `params` open the history to the network (an address other than this computer's loopback).
+pub fn is_network(params: &Params) -> bool {
+    address(params).is_ok_and(|a| !a.ip().is_loopback())
+}
+
+/// The password of the network mode: the variable, else the first line of --password-file.
+fn password(params: &Params) -> Result<Option<guard::Password>> {
+    let text = match (std::env::var(PASSWORD_VAR), &params.password_file) {
+        (Ok(p), _) if !p.is_empty() => p,
+        (_, Some(f)) => match std::fs::read_to_string(f) {
+            Ok(t) => t.lines().next().unwrap_or_default().to_string(),
+            Err(e) => return fail(format!("{}: {e}", f.display())),
+        },
+        _ => return Ok(None),
+    };
+    if text.is_empty() {
+        return fail("the password is empty");
+    }
+    guard::Password::new(&text).map(Some)
 }
 
 /// The secret a restarted server gets from the one that started it (FR-022): the sessions stay.
@@ -85,6 +126,7 @@ impl Server {
             restart: AtomicBool::new(false),
             last: AtomicU64::new(0),
             started: std::time::Instant::now(),
+            failures: std::sync::Mutex::default(),
         }
     }
 
@@ -146,14 +188,23 @@ pub fn serve(
     if let Some(e) = api.check() {
         return fail(e);
     }
-    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, params.port.unwrap_or(0)));
+    let addr = address(params)?;
+    let password = password(params)?;
+    if !addr.ip().is_loopback() && password.is_none() {
+        return fail(format!("a password is needed to listen on the network: set {PASSWORD_VAR} or --password-file"));
+    }
     let listener = bind(addr)?;
     let addr = listener.local_addr()?;
     let secret = match std::env::var(SECRET_VAR) {
         Ok(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s,
         _ => guard::new_secret()?,
     };
-    let server = Arc::new(Server::new(api, addr, secret.clone(), false));
+    let mut server = Server::new(api, addr, secret.clone(), false);
+    if let Some(p) = password {
+        let g = server.guard.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        server.guard = RwLock::new(g.with_password(p));
+    }
+    let server = Arc::new(server);
     let record = instance::record(&record_source, addr.port(), &secret);
     interrupt::gentle_stop();
     ready(&server.link(), Started::New);
@@ -249,7 +300,8 @@ fn handle(server: &Server, mut stream: TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(READ_TIMEOUT))?;
     let response = match http::read(&stream) {
-        Ok(req) => {
+        Ok(mut req) => {
+            req.peer = stream.peer_addr().ok().map(|a| a.ip());
             let head = req.method == "HEAD";
             return guard::secure(routes::route(server, &req)).write(&mut stream, head);
         }

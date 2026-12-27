@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-27
 
-**Status**: In progress (2026-12-27): the core and safety rules, User Stories 1-6, 8 and 9, the shortcuts and the Windows tray done; 7 (network) and the live checks open
+**Status**: In progress (2026-12-27): the core and safety rules, every User Story, the shortcuts and the Windows tray done; the live checks on Linux and macOS and the macOS application icon open
 
 **Input**: The owner (2026-12-27), after the agent proposed a GUI for viberdb: "может сделать в виде веб-сервера?", then "начинай" on the proposal: `viberdb web` - a local web server in the same binary that opens the browser and shows the history: the state of the backup copy, the chats and the messages of a chat (deleted in Viber marked, edits, calls, files, reactions in place), a search over everything with the filters of `search`, export of a chat or a period; later tabs: calls, files, stats. Read only. Sources: the profile (live) or a backup copy. Safe by default: this machine only, a random port, a secret link, checks of the requests; the network only on an explicit request, with a password. Pages carried in the binary. A desktop window may wrap the same interface later.
 

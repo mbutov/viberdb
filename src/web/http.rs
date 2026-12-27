@@ -19,6 +19,8 @@ pub struct Request {
     /// header names in lower case
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
+    /// the address of the client
+    pub peer: Option<std::net::IpAddr>,
 }
 
 impl Request {

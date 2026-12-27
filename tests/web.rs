@@ -390,6 +390,54 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     out
 }
 
+/// Spec 022 User Story 7: the network mode refuses to start without a password; with one, a request without the
+/// session gets the login page and nothing else, a wrong password waits, the right one gives the session.
+#[test]
+fn the_network_mode_needs_a_password() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("plain.db");
+    history::write(&db, history::Schema::S83);
+    let plain = db.to_str().unwrap();
+    let out = home(Command::new(BIN), dir.path())
+        .args(["--plain", plain, "web", "--no-open", "--listen", "0.0.0.0:0"])
+        .env_remove("VIBERDB_WEB_PASSWORD")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("a password is needed"), "{out:?}");
+    let pw = dir.path().join("pw");
+    std::fs::write(&pw, "s3cret\nignored\n").unwrap();
+    let mut child = home(Command::new(BIN), dir.path())
+        .args(["--plain", plain, "web", "--no-open", "--listen", "0.0.0.0:0", "--password-file", pw.to_str().unwrap()])
+        .env_remove("VIBERDB_WEB_PASSWORD")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut err = BufReader::new(child.stderr.take().unwrap());
+    let (mut warning, mut line) = (String::new(), String::new());
+    err.read_line(&mut warning).unwrap();
+    err.read_line(&mut line).unwrap();
+    assert!(warning.contains("WARNING") && warning.contains("not encrypted"), "{warning}");
+    let host = line.split("http://").nth(1).unwrap().split('/').next().unwrap().to_string();
+    let w = Web { child, host: host.clone(), key: String::new(), _dir: dir, db };
+    let (status, _, body) = w.ask("GET", "/", &[], "");
+    assert!(status == 200 && body.contains("name=\"password\""), "the login page: {body}");
+    assert_eq!(w.ask("GET", "/api/tools", &[], "").0, 403);
+    assert_eq!(w.ask("GET", "/assets/app.css", &[], "").0, 200, "its styles");
+    assert_eq!(w.ask("GET", "/assets/app.js", &[], "").0, 403, "nothing more");
+    let start = std::time::Instant::now();
+    let (status, _, body) = w.ask("POST", "/login", &[], "password=wrong");
+    assert!(status == 403 && body.contains("Wrong password") && start.elapsed().as_millis() >= 900, "{body}");
+    let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
+    assert_eq!(status, 303, "{head}");
+    let cookie =
+        head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+    assert_eq!(w.ask("GET", "/api/tools", &[("Cookie", &cookie)], "").0, 200);
+    // another host name on the port (a phone of the network) with the session
+    let other = format!("pc.local:{}", host.rsplit(':').next().unwrap());
+    assert_eq!(w.ask("GET", "/api/tools", &[("Host", &other), ("Cookie", &cookie)], "").0, 200);
+}
+
 #[test]
 fn idle_ends_a_server_nobody_asks() {
     let dir = tempfile::tempdir().unwrap();

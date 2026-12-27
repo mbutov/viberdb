@@ -28,10 +28,35 @@ pub enum Access {
 /// The secret and the addresses of one server run (data-model.md, `Server run`).
 pub struct Guard {
     secret: String,
+    /// the network mode (User Story 7): any host name on the port, a password for a session
+    password: Option<Password>,
     /// the name and the value of the session cookie
     name: String,
     cookie: String,
     hosts: Vec<String>,
+    port: u16,
+}
+
+/// The password of the network mode, kept as a salted hash (research R11).
+pub struct Password {
+    salt: String,
+    hash: String,
+}
+
+impl Password {
+    pub fn new(text: &str) -> Result<Password> {
+        let salt = new_secret()?;
+        Ok(Password { hash: Self::hash_of(&salt, text), salt })
+    }
+
+    fn hash_of(salt: &str, text: &str) -> String {
+        hex(&Sha256::digest(format!("{salt}:{text}").as_bytes()))
+    }
+
+    /// Whether `text` is the password (compared in constant time).
+    pub fn matches(&self, text: &str) -> bool {
+        same(&self.hash, &Self::hash_of(&self.salt, text))
+    }
 }
 
 /// 32 random bytes of the system, in hex.
@@ -62,7 +87,27 @@ impl Guard {
         }
         hosts.dedup();
         let cookie = hex(&Sha256::digest(format!("viberdb web session {secret}").as_bytes()));
-        Guard { secret, name: cookie_name(port), cookie, hosts }
+        Guard { secret, password: None, name: cookie_name(port), cookie, hosts, port }
+    }
+
+    /// The guard of the network mode: the password gives a session, any host name on the port is taken (the
+    /// address a phone uses is not known here; the password and the origin check protect instead).
+    pub fn with_password(mut self, password: Password) -> Guard {
+        self.password = Some(password);
+        self
+    }
+
+    /// The password of the network mode, when there is one.
+    pub fn password(&self) -> Option<&Password> {
+        self.password.as_ref()
+    }
+
+    /// Whether `host` is one this server answers.
+    fn host_ok(&self, host: &str) -> bool {
+        if self.password.is_some() {
+            return host.rsplit_once(':').is_some_and(|(_, p)| p == self.port.to_string());
+        }
+        self.hosts.iter().any(|x| x.eq_ignore_ascii_case(host))
     }
 
     /// Whether this guard holds `secret`.
@@ -72,12 +117,18 @@ impl Guard {
 
     /// The link that opens a session.
     pub fn link(&self) -> String {
-        format!("http://{}/?key={}", self.hosts[0], self.secret)
+        // a server on every address (0.0.0.0) is opened here through the loopback address
+        let host = if self.hosts[0].starts_with("0.0.0.0:") || self.hosts[0].starts_with("[::]:") {
+            format!("127.0.0.1:{}", self.port)
+        } else {
+            self.hosts[0].clone()
+        };
+        format!("http://{host}/?key={}", self.secret)
     }
 
     /// The checks of research R5, in order: the host, where the request comes from, the key or the session.
     pub fn check(&self, req: &Request) -> Access {
-        let Some(host) = req.header("host").filter(|h| self.hosts.iter().any(|x| x.eq_ignore_ascii_case(h))) else {
+        let Some(host) = req.header("host").filter(|h| self.host_ok(h)) else {
             return Access::Refused("host");
         };
         if req.header("sec-fetch-site") == Some("cross-site") {
@@ -139,6 +190,7 @@ mod tests {
             query: super::super::http::form(query),
             headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             body: Vec::new(),
+            peer: None,
         }
     }
 
@@ -202,6 +254,24 @@ mod tests {
         let only_b = format!("{}={}", b.name, b.cookie);
         let r = req("/api/tools", &[("host", "127.0.0.1:4000"), ("cookie", &only_b)]);
         assert_eq!(a.check(&r), Access::Refused("session"));
+    }
+
+    #[test]
+    fn the_network_mode_takes_any_host_on_its_port_and_a_password() {
+        let g =
+            Guard::new("ab".repeat(32), "0.0.0.0:8080".parse().unwrap()).with_password(Password::new("pw").unwrap());
+        assert_eq!(g.link(), format!("http://127.0.0.1:8080/?key={}", "ab".repeat(32)));
+        assert_eq!(g.check(&req("/api/tools", &[("host", "192.168.1.5:8080")])), Access::Refused("session"));
+        assert_eq!(g.check(&req("/api/tools", &[("host", "192.168.1.5:9090")])), Access::Refused("host"));
+        let cookie = format!("{}={}", g.name, g.cookie);
+        let ok =
+            req("/api/tools", &[("host", "pc.local:8080"), ("cookie", &cookie), ("origin", "http://pc.local:8080")]);
+        assert_eq!(g.check(&ok), Access::Allowed);
+        let foreign =
+            req("/api/tools", &[("host", "pc.local:8080"), ("cookie", &cookie), ("origin", "http://evil:8080")]);
+        assert_eq!(g.check(&foreign), Access::Refused("origin"));
+        let p = g.password().unwrap();
+        assert!(p.matches("pw") && !p.matches("pW") && !p.matches(""));
     }
 
     #[test]

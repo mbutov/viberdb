@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>viberdb</title>
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/app.css">
+</head>
+<body>
+<main class="home login">
+  <img src="/assets/logo.svg" alt="viberdb" class="logo">
+  <h1>Password - Пароль</h1>
+  <p>The history of Viber on this computer. Enter the password viberdb was started with.<br>
+  История Viber на этом компьютере. Введите пароль, с которым запущен viberdb.</p>
+  <!--wrong-->
+  <form method="post" action="/login">
+    <input type="password" name="password" autocomplete="current-password" autofocus required aria-label="Password">
+    <button type="submit">Open - Открыть</button>
+  </form>
+</main>
+</body>
+</html>

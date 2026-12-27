@@ -84,5 +84,7 @@ mark { background: var(--mark); color: inherit; }
   .msg { max-width: 92%; }
 }
 .num { width: 6em; }
+.login form { display: flex; gap: 8px; margin-top: 12px; }
+.login .logo { height: 36px; }
 .export[hidden] { display: none; }
 .hint { color: var(--muted); font-size: 12px; flex-basis: 100%; }
