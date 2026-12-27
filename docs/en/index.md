@@ -178,7 +178,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | Command | What it does |
 | --- | --- |
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
-| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--member CONTACT`, `--all`, `--limit`) |
+| `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--member CONTACT`, `--all`, `--limit`; `--preview`: the beginning of the last message) |
 | `contacts` | contact ids, phones, names (`--grep`, `--chat`, `--with-messages`); `-o FILE` writes them as vCard or CSV ([address book](#address-book)) |
 | `members CHAT` | the members of a chat: role, messages, the last one (`--all`, `--role`, `--sort`); `--history` the joins and leaves ([members](#members)) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
@@ -495,6 +495,9 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
+- The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
+  JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the
+  download.
 - `--idle MINUTES` stops the server after so many minutes without requests (an open page keeps asking), as
   the shortcut of `install` does with 10.
 - `viberdb web` for a source that is already open in another `viberdb web` opens that one instead of

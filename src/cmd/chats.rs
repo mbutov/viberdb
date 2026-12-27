@@ -44,6 +44,26 @@ pub struct Params {
     /// only the chats this contact is in (id, name, part of the name, phone), with its role
     #[arg(long, value_name = "CONTACT")]
     pub member: Option<String>,
+    /// also the beginning of the last message of each chat (`preview`, `preview_type`; the web interface)
+    #[arg(long)]
+    pub preview: bool,
+}
+
+/// The characters of `preview`, at most.
+const PREVIEW: usize = 80;
+
+/// The beginning of the last message of a chat and its type (spec 022 FR-006): its text, else its file name.
+fn preview(data: &Data, chat: i64) -> Result<Option<(String, String)>> {
+    let ids = [chat];
+    let q = crate::history::Query { chat_ids: Some(&ids), newest_first: true, limit: Some(1), ..Default::default() };
+    let mut out = None;
+    data.messages(&q, |m| {
+        let text = m.text.as_str().filter(|t| !t.is_empty()).or_else(|| m.file_name.as_str()).unwrap_or_default();
+        let line: String = text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(PREVIEW).collect();
+        out = Some((line, m.kind.clone()));
+        Ok(())
+    })?;
+    Ok(out)
 }
 
 /// Whether a chat is listed, and with --grep what it matched by.
@@ -88,6 +108,12 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         let mut d = c.json();
         if let Some(role) = role {
             d.insert("role".into(), role.into());
+        }
+        if p.preview
+            && let Some((text, kind)) = preview(&o.data, c.id)?
+        {
+            d.insert("preview".into(), text.into());
+            d.insert("preview_type".into(), kind.into());
         }
         let phones = field(&d, "phones");
         let mut text = format!(

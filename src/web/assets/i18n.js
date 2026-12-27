@@ -22,6 +22,8 @@ const TEXTS = {
     state_title: "Your backup copy", copy_updated: "The copy was updated", kept_deleted: "deleted in Viber and kept here",
     files_n: "files", copy_behind: "The copy is more than a day behind Viber.", no_copy: "There is no backup copy yet. Keep one up to date with:",
     service_running: "The backup service is running.", service_stopped: "The backup service is not running. Start it with:",
+    export: "Export", download: "Download the archive",
+    export_hint: "Pages that open in a browser without viberdb, the files and JSON Lines, as viberdb export writes them.",
     updating: "Updating...", restarting: "Updated to {new}; starting it...", update_failed: "The update failed:",
   },
   ru: {
@@ -45,6 +47,8 @@ const TEXTS = {
     state_title: "Ваша резервная копия", copy_updated: "Копия обновлена", kept_deleted: "удалённых в Viber сохранено",
     files_n: "файлов", copy_behind: "Копия отстаёт от Viber больше чем на сутки.", no_copy: "Резервной копии пока нет. Поддерживать её можно так:",
     service_running: "Служба бэкапа работает.", service_stopped: "Служба бэкапа не работает. Запустить:",
+    export: "Выгрузить", download: "Скачать архив",
+    export_hint: "Страницы, которые открываются в браузере без viberdb, файлы и JSON Lines - как пишет viberdb export.",
     updating: "Обновление...", restarting: "Обновлено до {new}; запускается...", update_failed: "Обновить не удалось:",
   },
 };

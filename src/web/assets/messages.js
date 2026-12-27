@@ -26,12 +26,22 @@ export async function openChat(chat, at = null) {
   document.body.classList.add("in-chat");
   const main = mainPane();
   const feed = el("div", { class: "feed", role: "log", tabindex: "0", "aria-label": chat.name || "" });
+  // the export of User Story 6: a plain form, so the browser downloads the archive as it comes and can cancel it
+  const exportForm = el("form", { class: "filters export", method: "post", action: "/api/export", hidden: true },
+    el("input", { type: "hidden", name: "chat", value: chat.id }),
+    el("label", {}, t("f_since"), " ", el("input", { type: "date", name: "since" })),
+    el("label", {}, t("f_until"), " ", el("input", { type: "date", name: "until" })),
+    el("label", {}, el("input", { type: "checkbox", name: "deleted" }), t("f_deleted")),
+    el("button", { type: "submit" }, t("download")),
+    el("span", { class: "hint" }, t("export_hint")));
   main.append(
     el("div", { class: "chat-head" },
       el("button", { class: "back", onclick: () => document.body.classList.remove("in-chat") }, t("back")),
       face("chat", chat.id, chat.name),
       el("h2", {}, chat.name || "-"),
-      el("span", { class: "chat-meta" }, chat.members + " " + t("members_n"))),
+      el("span", { class: "chat-meta" }, chat.members + " " + t("members_n")),
+      el("button", { onclick: () => exportForm.toggleAttribute("hidden") }, t("export"))),
+    exportForm,
     feed);
   view = { chat, feed, items: new Map(), order: [], atStart: false, atEnd: at === null, busy: false };
   try {

@@ -21,6 +21,7 @@ pub fn route(server: &Server, req: &Request) -> Response {
         "/api/about" if read => about::about(server),
         "/api/state" if read => server.api.state(req.query.get("since").and_then(|s| s.parse().ok())),
         "/api/upgrade" if req.method == "POST" => about::upgrade(server),
+        "/api/export" if req.method == "POST" => super::export::export(server, req),
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),
         "/file" if read => web_files::message(server, req),

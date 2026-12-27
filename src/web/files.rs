@@ -32,7 +32,7 @@ fn kind(path: &Path) -> (&'static str, bool) {
 }
 
 /// A name for `Content-Disposition`: ASCII kept, the rest as `filename*` in UTF-8.
-fn disposition(inline: bool, name: &str) -> String {
+pub(super) fn disposition(inline: bool, name: &str) -> String {
     let ascii: String =
         name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
     let encoded: String = name

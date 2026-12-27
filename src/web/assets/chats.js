@@ -15,7 +15,7 @@ export async function loadChats() {
     const out = [];
     let offset = 0;
     for (;;) {
-      const d = await call("chats", { page: 1000, offset, all });
+      const d = await call("chats", { page: 1000, offset, all, preview: true });
       out.push(...d.records);
       if (!d.next || d.next.offset === undefined) break;
       offset = d.next.offset;
@@ -44,6 +44,10 @@ export function bumpChat(m, fresh) {
     return;
   }
   c.last = m.time || c.last;
+  if (fresh) {
+    c.preview = String(m.text || m.file_name || "").replace(/\s+/g, " ").slice(0, 80);
+    c.preview_type = m.type;
+  }
   if (fresh) c.messages = (Number(c.messages) || 0) + 1;
   chats = [c, ...chats.filter((x) => x !== c)];
   render();
@@ -70,6 +74,7 @@ function row(c) {
     face("chat", c.id, c.name),
     el("span", { class: "chat-body" },
       el("span", { class: "chat-name" }, c.name || "-"),
+      el("span", { class: "chat-preview" }, c.preview || (c.preview_type ? "[" + c.preview_type + "]" : "")),
       el("span", { class: "chat-meta" },
         el("span", {}, t("kind_" + c.kind) + ", " + c.messages + " " + t("messages_n")),
         el("span", {}, (c.last || "").slice(0, 16)))));
