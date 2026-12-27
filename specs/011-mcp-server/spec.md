@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-22
 
-**Status**: Implemented (2026-12-25); `events` with `wait` while a message comes is checked on Linux and Windows, macOS is left (task T016)
+**Status**: Implemented (2026-12-25); every live check done (`events` with `wait` while a message comes on Linux, Windows and macOS, 2026-12-27)
 
 **Input**: User description: "viberdb works as a Model Context Protocol server (stdio), so that agents call its features as tools rather than through the command line: chats, contacts, messages, search, attachments, events with a cursor, maybe following by notifications. How results come back, the read-only guarantee, how the owner connects the server to an agent, how principle III is reflected (results of tools are data, descriptions warn agents)."
 
