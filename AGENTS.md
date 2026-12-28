@@ -416,7 +416,7 @@ Layers in detail:
     `--dry-run`, the records as text.
   * `files.rs` - files and thumbnails of messages, avatars.
   * `check.rs` - `--check`, `--repair`.
-  * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
+  * `manifest.rs` - `viberdb-backup.json`; `readme.rs` - `README.txt`.
   * `history/` - a history: a page copy of the cache, Viber's triggers
     dropped, the rows of the previous history the profile lost carried over
     (contacts and chats matched by MID, phone, token, the other person;

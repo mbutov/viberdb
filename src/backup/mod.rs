@@ -20,6 +20,7 @@ pub mod history;
 pub mod manifest;
 mod only_sources;
 mod plan;
+mod readme;
 mod report;
 
 use std::fs::{self, File, TryLockError};
@@ -226,7 +227,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
             remove_old_generations(&dir, &o.entry);
         }
     }
-    manifest::write_readme(&dir)?;
+    readme::write(&dir)?;
     let mut rows: Vec<Map<String, Value>> = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
     rows.extend(only.iter().map(|o| only_sources::summary(&dir, o)));
     Ok(Outcome { rows, notes, failed })
