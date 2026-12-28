@@ -334,12 +334,8 @@ fn unchunk(raw: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Spec 022 User Story 6: the archive of a chat has what `export` writes, and nothing stays behind.
-#[test]
-fn an_export_is_a_zip_of_what_export_writes() {
-    let w = Web::start();
-    let cookie = w.cookie();
-    let body = "chat=10&since=2025-12-01";
+/// The head of the answer to a form `body` posted to `/api/export`, and the entries of its archive.
+fn export_of(w: &Web, cookie: &str, body: &str) -> (String, Vec<String>) {
     let req = format!(
         "POST /api/export HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
         w.host,
@@ -351,11 +347,9 @@ fn an_export_is_a_zip_of_what_export_writes() {
     s.read_to_end(&mut raw).unwrap();
     let split = raw.windows(4).position(|x| x == b"\r\n\r\n").unwrap();
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
-    assert!(head.starts_with("HTTP/1.1 200") && head.contains("Content-Type: application/zip"), "{head}");
-    assert!(head.contains("filename=\"Alice-2025-12-01.zip\""), "{head}");
     let zip = unchunk(&raw[split + 4..]);
-    // the entries in the central directory: the names `export` writes for the chat
-    let names: Vec<String> = zip
+    // the entries in the central directory
+    let names = zip
         .windows(4)
         .enumerate()
         .filter(|(_, x)| *x == [0x50, 0x4b, 0x01, 0x02])
@@ -364,10 +358,16 @@ fn an_export_is_a_zip_of_what_export_writes() {
             String::from_utf8_lossy(&zip[i + 46..i + 46 + n]).to_string()
         })
         .collect();
+    (head, names)
+}
+
+/// The files `viberdb export` writes with `args`, sorted.
+fn export_files(w: &Web, args: &[&str]) -> Vec<String> {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("x");
     let status = Command::new(BIN)
-        .args(["--plain", w.db.to_str().unwrap(), "export", "10", "--since", "2025-12-01", "-o", out.to_str().unwrap()])
+        .args(["--plain", w.db.to_str().unwrap(), "export", "-o", out.to_str().unwrap()])
+        .args(args)
         .output()
         .unwrap()
         .status;
@@ -375,7 +375,18 @@ fn an_export_is_a_zip_of_what_export_writes() {
     let mut want: Vec<String> =
         walk(&out).into_iter().map(|p| p.strip_prefix(&out).unwrap().to_string_lossy().replace('\\', "/")).collect();
     want.sort();
-    assert_eq!(names, want);
+    want
+}
+
+/// Spec 022 User Story 6: the archive of a chat has what `export` writes, and nothing stays behind.
+#[test]
+fn an_export_is_a_zip_of_what_export_writes() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    let (head, names) = export_of(&w, &cookie, "chat=10&since=2025-12-01");
+    assert!(head.starts_with("HTTP/1.1 200") && head.contains("Content-Type: application/zip"), "{head}");
+    assert!(head.contains("filename=\"Alice-2025-12-01.zip\""), "{head}");
+    assert_eq!(names, export_files(&w, &["--since", "2025-12-01", "--", "10"]));
     assert!(
         !walk(w._dir.path()).iter().any(|p| p.to_string_lossy().contains("web-export-")),
         "the temporary export is gone"
@@ -384,7 +395,18 @@ fn an_export_is_a_zip_of_what_export_writes() {
     assert_eq!(status, 400, "no chat");
 }
 
-/// Every file under `dir`.
+/// Several chats in one archive, as the choice in the list of chats sends them (empty dates included).
+#[test]
+fn an_export_of_several_chats() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    let (head, names) = export_of(&w, &cookie, "chat=10&chat=20&since=&until=");
+    assert!(head.starts_with("HTTP/1.1 200") && head.contains("filename=\"chats.zip\""), "{head}");
+    let want = export_files(&w, &["--", "10", "20"]);
+    assert!(want.iter().any(|n| n.starts_with("10/")) && want.iter().any(|n| n.starts_with("20/")), "{want:?}");
+    assert_eq!(names, want);
+}
+
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
     let mut out = Vec::new();
     for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {

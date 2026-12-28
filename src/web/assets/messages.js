@@ -10,6 +10,26 @@ const PAGE = 100;
 /// The view of the open chat.
 let view = null;
 
+/// The export of User Story 6 for the chats of `ids`: a plain form, so the browser downloads the archive as it comes
+/// and can cancel it; `setChats` of the form changes the chats.
+export function exportOf(ids) {
+  const chats = el("span", { class: "export-chats" });
+  const submit = el("button", { type: "submit" }, t("download"));
+  const form = el("form", { class: "filters export", method: "post", action: "/api/export" },
+    chats,
+    el("label", {}, t("f_since"), " ", dateField("since")),
+    el("label", {}, t("f_until"), " ", dateField("until")),
+    el("label", {}, el("input", { type: "checkbox", name: "deleted" }), t("f_deleted")),
+    submit,
+    el("span", { class: "hint" }, t("export_hint")));
+  form.setChats = (list) => {
+    chats.replaceChildren(...list.map((id) => el("input", { type: "hidden", name: "chat", value: id })));
+    submit.disabled = list.length === 0;
+  };
+  form.setChats(ids);
+  return form;
+}
+
 /// The key of a message: its token, or its time without one.
 function key(m) {
   return m.token && m.token !== "0" ? "t" + m.token : "c" + m.ts;
@@ -28,14 +48,8 @@ export async function openChat(chat, at = null) {
   document.body.classList.add("in-chat");
   const main = mainPane();
   const feed = el("div", { class: "feed", role: "log", tabindex: "0", "aria-label": chat.name || "" });
-  // the export of User Story 6: a plain form, so the browser downloads the archive as it comes and can cancel it
-  const exportForm = el("form", { class: "filters export", method: "post", action: "/api/export", hidden: true },
-    el("input", { type: "hidden", name: "chat", value: chat.id }),
-    el("label", {}, t("f_since"), " ", dateField("since")),
-    el("label", {}, t("f_until"), " ", dateField("until")),
-    el("label", {}, el("input", { type: "checkbox", name: "deleted" }), t("f_deleted")),
-    el("button", { type: "submit" }, t("download")),
-    el("span", { class: "hint" }, t("export_hint")));
+  const exportForm = exportOf([chat.id]);
+  exportForm.hidden = true;
   main.append(
     el("div", { class: "chat-head" },
       el("button", { class: "back", onclick: () => document.body.classList.remove("in-chat") }, t("back")),

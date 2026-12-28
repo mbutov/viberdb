@@ -15,7 +15,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   (`VIBERDB_WEB_PASSWORD` or `--password-file`): a login page, a growing wait after a wrong password, a
   warning that the connection is not encrypted.
 * The web interface downloads a chat as an archive of what `export` writes (the "Export" button: a period,
-  the deleted messages only); the list of chats shows the beginning of the last message (`chats --preview`:
+  the deleted messages only), also several chats in one archive ("Export several chats" over the list of
+  chats); the list of chats shows the beginning of the last message (`chats --preview`:
   the fields `preview` and `preview_type`).
 * On Windows a link opens in the browser through the protocol handler of the system (`url.dll`): `explorer`
   dropped the link of the web interface (its `?key=`).
