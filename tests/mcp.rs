@@ -332,3 +332,40 @@ fn a_waiting_call_is_cancelled() {
     std::thread::sleep(Duration::from_millis(300));
     s.ends_with_stdin();
 }
+
+/// The tool `web` (spec 022 FR-032): a server of the source of the MCP server, its link, the same one on a
+/// second call; the server it started is stopped here by the pid of its record (it would wait ten minutes).
+#[test]
+fn the_tool_web_gives_the_link_of_the_history_in_the_browser() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    history::write(&db, Schema::S85);
+    let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
+    let list = s.ask("tools/list", &json!({}));
+    let web = list["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "web").cloned().unwrap();
+    assert_eq!(web["annotations"]["readOnlyHint"], true, "{web}");
+    let bad = s.ask("tools/call", &json!({"name": "web", "arguments": {"port": 1}}));
+    assert_eq!(bad["result"]["isError"], true, "{bad}");
+    let first = s.tool("web", &json!({"open": false}));
+    let link = first["link"].as_str().unwrap().to_string();
+    assert!(link.starts_with("http://127.0.0.1:") && link.contains("?key="), "{first}");
+    assert_eq!(first["opened"], false);
+    let again = s.tool("web", &json!({"open": false}));
+    assert_eq!(again["link"], first["link"], "the running server is found, not a second one started");
+    s.ends_with_stdin();
+    // the server outlives the MCP server; stop it by its record
+    let records: Vec<Value> = std::fs::read_dir(d.path().join("cache").join("viberdb").join("web"))
+        .unwrap()
+        .filter_map(|e| std::fs::read_to_string(e.unwrap().path()).ok())
+        .filter_map(|t| serde_json::from_str::<Value>(&t).ok())
+        .filter(|v| v["pid"].is_u64())
+        .collect();
+    assert_eq!(records.len(), 1, "{records:?}");
+    let pid = records[0]["pid"].to_string();
+    let stop = if cfg!(windows) {
+        Command::new("taskkill").args(["/PID", &pid, "/F"]).output()
+    } else {
+        Command::new("kill").args(["-TERM", &pid]).output()
+    };
+    assert!(stop.unwrap().status.success());
+}

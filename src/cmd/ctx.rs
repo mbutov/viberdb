@@ -39,6 +39,33 @@ pub struct SourceSpec {
     pub phones: bool,
 }
 
+impl SourceSpec {
+    /// The global options that name this source again, for another viberdb process (the tool `web` of the MCP
+    /// server); `--refresh` was done once and `--phones` is the web interface's own.
+    pub fn args(&self) -> Vec<std::ffi::OsString> {
+        let mut a: Vec<std::ffi::OsString> = Vec::new();
+        match &self.at {
+            At::Live => {}
+            At::Plain(p) => a.extend(["--plain".into(), p.into()]),
+            At::Backup(d) => a.extend(["--backup".into(), d.into()]),
+        }
+        let options = [
+            ("--profile", &self.profile),
+            ("--account", &self.account),
+            ("--machine-id", &self.machine_id),
+            ("--user", &self.user),
+            ("--key", &self.key),
+            ("--downloads", &self.downloads),
+        ];
+        for (name, value) in options {
+            if let Some(v) = value {
+                a.extend([name.into(), v.into()]);
+            }
+        }
+        a
+    }
+}
+
 /// What every command gets.
 pub struct Ctx {
     pub source: SourceSpec,

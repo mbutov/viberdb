@@ -51,6 +51,11 @@ Read `viberdb docs` before the first real task: it lists every command and optio
     viberdb backup /backup/viber          # a backup copy that keeps what Viber deleted
     viberdb --backup /backup/viber search "invoice"   # read the copy like the profile
 
+When the user wants to look through the history themselves, start `viberdb web --idle 10` in the
+background and give them the link it prints on stderr: it opens the browser (`--no-open`: only the link)
+and stops ten minutes after the page is closed. Through MCP the tool `web` does the same. The link
+carries a secret that opens the history: give it only to the user.
+
 `--format json` gives JSON Lines for parsing; errors are on stderr with exit code 1.
 For questions the commands do not answer, `viberdb sql` runs a read-only query on the decrypted
 copy (`viberdb docs schema` describes the tables).

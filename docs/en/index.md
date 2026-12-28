@@ -746,6 +746,10 @@ or, in the settings of another client:
 {"mcpServers": {"viberdb": {"command": "viberdb", "args": ["mcp"]}}}
 ```
 
+Besides the reading tools, the tool `web` opens the history in the browser for the owner: ask the agent "open
+my Viber history in the browser" (in Claude Desktop too, without a terminal). It starts the
+[web interface](#web-interface) of the source of the server, or finds the one running, and gives its link.
+
 Or in one step, without installing viberdb first (the npm package brings it):
 
 ```sh

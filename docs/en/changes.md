@@ -26,6 +26,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * On Windows a double click on viberdb.exe opens the history in the browser, as the shortcut does; `viberdb`
   with no command in a terminal names `viberdb web` (and still exits with 1). `install` and `upgrade` end with
   how to open the history (the shortcut, `viberdb web`); the first command in a terminal says it once.
+* The MCP server has the tool `web`: it opens the history in the browser for the owner and gives the link
+  (Claude Desktop too); the skill and `llms.txt` tell an agent to start `viberdb web` when the owner wants to
+  look through the history.
 * The backup service can serve the web interface of its copy (spec 022): `install --service backup DIR --web
   [--web-port N]`, `[backup] web` and `web_port`, or `backup --follow --web`; port 8423 on this computer, a
   secret kept next to `config.toml` (a bookmark works after restarts); `viberdb web --link` prints the link,

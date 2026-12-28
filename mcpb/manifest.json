@@ -71,6 +71,10 @@
     {
       "name": "docs",
       "description": "The documentation for agents"
+    },
+    {
+      "name": "web",
+      "description": "The history in the browser, for the owner"
     }
   ],
   "keywords": [
