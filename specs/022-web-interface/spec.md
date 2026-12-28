@@ -201,6 +201,23 @@ A click on the name of a direct chat, or on the author of a message in a group, 
 
 ---
 
+### User Story 11 - Find it and start it (Priority: P1; the owner's request of 2026-12-28)
+
+Someone who does not live in a terminal hears of viberdb, or upgrades from 0.11, and should find the history in the browser without reading the whole manual: the README and the top of the site show it with a picture and the way to start it; a double click on the downloaded viberdb.exe opens it; `install` and `upgrade` say where the shortcut is; an agent asked to show the history starts it and gives the link, and an MCP client without a terminal (Claude Desktop) opens it with a tool.
+
+**Why this priority**: the web interface is the way for people who do not use a terminal, and nothing led them to it: the README did not name it, the section of the site was far down, a double click on the binary printed an error, the agents did not know it.
+
+**Independent Test**: a double click on viberdb.exe opens the browser; `viberdb` with no command names `viberdb web`; `install` names the shortcut and `viberdb web`; the README and the top of the site show the web interface; the skill and the MCP tool `web` start it.
+
+**Acceptance Scenarios**:
+
+1. **Given** viberdb.exe downloaded on Windows, **When** it is started by a double click, **Then** the browser opens the history as the shortcut does (`web --idle 10`) and the console window goes.
+2. **Given** a terminal (or a program), **When** `viberdb` runs with no command, **Then** it fails as before (exit 1) and its message names `viberdb web` first.
+3. **Given** `install` or an `upgrade` of an installed viberdb, **When** it ends, **Then** it says how to open the history: the shortcut and `viberdb web`.
+4. **Given** a viberdb upgraded to a version with the web interface, **When** it first runs a command in a terminal, **Then** one line says that the history opens in the browser (`viberdb web`, the shortcut); never again for that version, never in a script.
+5. **Given** the README or the home page of the site (en, ru), **When** read, **Then** the history in the browser is near the top with a picture of synthetic data and how to start it.
+6. **Given** an agent with the skill, **When** the user asks to look through the history themselves, **Then** the agent starts `viberdb web` and gives the link; **Given** an MCP client, **When** it calls the tool `web`, **Then** the browser opens the history and the tool answers with the link.
+
 ### Edge Cases
 
 - No Viber profile and no backup copy: the server does not start; stderr says what it looked for, as other commands do.
@@ -247,6 +264,10 @@ A click on the name of a direct chat, or on the author of a message in a group, 
 - **FR-026**: On Windows, `backup --follow` serving the web interface MUST show an icon in the tray (the icon of viberdb.exe, a tooltip): a click opens the archive (the kept link); its menu opens the archive or stops the backup (the process ends as on Ctrl+C); the icon goes when the process ends. Russian texts when Windows speaks Russian, English otherwise.
 - **FR-027**: A click on the name of a direct chat or on the author of a message in a group MUST open the card of the person (User Story 10) from the records of `contacts --id`, `stats --from`, `calls --with --summary` and `chats --member`, and the avatars the backup copy kept of them (`GET /api/avatars/contact/<id>`, each served by `/avatar/contact/<id>?n=N`; the copy is the source when it is one, else the copy of the config). A click on the name of a group MUST open its members (`members`, `--all`, `--history`) with the avatars of the group (`/api/avatars/chat/<id>`). Every avatar of a card or of the members MUST be viewable in its own size, as the file is.
 - **FR-028**: The pages MUST show every phone, also of people outside the address book: the server reads as `--phones` does (the owner's choice of 2026-12-28).
+- **FR-029**: `viberdb` with no command MUST, on Windows when its console window is its own (a double click), do what the shortcut does (`web --idle 10`); otherwise it MUST fail as before (exit 1) with `viberdb web` named first in its message. On Linux and macOS it MUST NOT start a server for want of a terminal: programs (agents) run it so too (User Story 11).
+- **FR-030**: `install`, and `upgrade` of an installed viberdb, MUST end with how to open the history (the shortcut, `viberdb web`). The first command a newly upgraded viberdb runs with stderr on a terminal MUST say once, in one line, that the history opens in the browser (the version is kept with the update mark of spec 017).
+- **FR-031**: The README (en, ru) and the top of the home page of the site (en, ru) MUST show the web interface with a picture of synthetic data and how to start it (the download, the double click or `viberdb web`, the shortcut of `install`).
+- **FR-032**: The skill and `llms.txt` MUST tell an agent to start `viberdb web` and give the link when the user wants to look through the history themselves; the MCP server MUST have a tool `web` that starts the server of the source (or finds the running one), opens the browser unless asked not to, and answers with the link.
 - **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
 
 ### Key Entities
