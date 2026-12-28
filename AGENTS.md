@@ -79,8 +79,9 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   network.
 * `attachments [CHAT] [--type] [--from] [--found|--missing] [--deleted]
   [--orphans] [--copy-to DIR] [--summary --by type|chat|from|month]` - where the
-  files of a chat (or of every chat) are on disk (spec 010, `cmd/attachments.rs`);
-  `no_profile` with `--plain`; copies as `DIR/[<chat>/]YYYY-MM/<time>_<sender>.<ext>`.
+  files of a chat (or of every chat) are on disk (spec 010, `cmd/attachments.rs`;
+  `cmd/attachments/`: `records.rs`, `summary.rs`, `copy.rs`); `no_profile` with
+  `--plain`; copies as `DIR/[<chat>/]YYYY-MM/<time>_<sender>.<ext>`.
 * `export CHAT... -o DIR [--since] [--until] [--deleted] [--force]` - chats
   into DIR (spec 003): `index.html`, per chat `<id>/` with pages by month,
   `messages.jsonl`, `export.json`, `files/`; private, written through
@@ -399,11 +400,17 @@ Layers in detail:
   and its files and writes the copy; its functions return records and
   stderr lines, `cmd/backup.rs` gives them to the sink:
   * `mod.rs` - `backup DIR`: checks of DIR, its lock, the caches of all
-    accounts first, a plan (histories whose profile changed by the
-    fingerprint of the cache pages, files not yet in the copy), the free
-    space, then files, new history generations, the manifest (the commit)
-    and the removal of the previous generation; `open` and `info` for
-    `--backup`.
+    accounts first, the plans, the free space, then what each plan writes,
+    the manifest (the commit) and the removal of the previous generation.
+  * `plan.rs` - the plan of an account (`Plan`): a history whose profile
+    changed by the fingerprint of the cache pages (or its content), files
+    not yet in the copy, the deletions of the owner; the free space.
+  * `generation.rs` - what a plan writes: the files, the next history
+    generation (the previous one kept aside on a schema change, an
+    unknown schema kept aside), the removal of earlier generations, the
+    record of the account.
+  * `report.rs` - the copy read: `open` and `info` for `--backup`,
+    `--dry-run`, the records as text.
   * `files.rs` - files and thumbnails of messages, avatars.
   * `check.rs` - `--check`, `--repair`.
   * `manifest.rs` - `viberdb-backup.json` and `README.txt`.
