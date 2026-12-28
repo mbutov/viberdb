@@ -478,6 +478,12 @@ Releases:
   `.desktop` file (Linux), `~/Applications/viberdb.app` (macOS), a Start menu
   link made through PowerShell and WScript.Shell (Windows); it runs `viberdb
   web --idle 10`; `uninstall` removes it. `setup/browser.rs` opens a link.
+* `setup/user_path.rs` - the user PATH of Windows (`HKCU\Environment`, value `Path`, never the
+  system one): `install` appends its default directory when it is not in PATH (entries compared
+  ignoring case, `%VARS%` expanded, without trailing backslashes; the others and the value type kept),
+  `uninstall` removes the entries that are that directory, then `WM_SETTINGCHANGE` is broadcast. A
+  directory of `--dir` (and so `upgrade` of a binary run from elsewhere) is not added. The text editing is
+  plain code tested everywhere; the registry is behind `cfg(windows)`.
 * `setup/agents.rs` - the skill (carried in the binary) in
   `~/.claude/skills` and `~/.agents/skills`, the MCP server in the agents of
   the user (`install --skill`, `--mcp AGENT`, `uninstall`); only what

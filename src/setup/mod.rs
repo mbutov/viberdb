@@ -8,6 +8,7 @@ pub mod net;
 pub mod service;
 pub mod shortcut;
 pub mod update;
+pub mod user_path;
 
 use std::env;
 use std::fs::{self};

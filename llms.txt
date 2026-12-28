@@ -17,7 +17,8 @@ Ask the user before downloading or installing anything.
   `viberdb-linux-x86_64` (static), `viberdb-macos-arm64`, `viberdb-windows-x86_64.exe`.
   The newest is at `https://github.com/mbutov/viberdb/releases/latest/download/<file>`.
 - It runs as downloaded (`chmod +x viberdb; ./viberdb info`).
-  `viberdb install` copies it into `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`),
+  `viberdb install` copies it into `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`, added to
+  the user PATH: a new terminal finds `viberdb`),
   `viberdb upgrade` replaces it with the newest release (sha256-checked).
 - It needs only a Viber profile: not Viber itself, its libraries or the network. The binary carries
   this documentation (`viberdb docs`, `viberdb docs --full`, in Russian with `--lang ru`) and keeps a

@@ -3,6 +3,13 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.12.1 (not released yet)
+
+* On Windows `install` adds `%LOCALAPPDATA%\Programs\viberdb` to the PATH of the user (`HKCU\Environment`,
+  never the system PATH) when it is not there, and tells the other programs: terminals opened after it find
+  `viberdb`. `uninstall` takes that entry out; `upgrade` does not add it twice. A directory of `--dir` is
+  left to the user, as before.
+
 ## 0.12.0
 
 * The web interface opens the card of a person (the photo and the avatars the backup copy kept, each also in

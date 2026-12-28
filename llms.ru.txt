@@ -17,7 +17,8 @@
   `viberdb-linux-x86_64` (статический), `viberdb-macos-arm64`, `viberdb-windows-x86_64.exe`.
   Последний релиз лежит по адресу `https://github.com/mbutov/viberdb/releases/latest/download/<file>`.
 - Он работает сразу после скачивания (`chmod +x viberdb; ./viberdb info`).
-  `viberdb install` копирует его в `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`),
+  `viberdb install` копирует его в `~/.local/bin` (Windows `%LOCALAPPDATA%\Programs\viberdb`, он
+  добавляется в PATH пользователя: новый терминал находит `viberdb`),
   `viberdb upgrade` заменяет его последним релизом (со сверкой sha256).
 - Ему нужен только профиль Viber: ни сам Viber, ни его библиотеки, ни сеть не нужны. Бинарник несёт
   эту документацию (`viberdb docs`, `viberdb docs --full`; по-русски - `viberdb docs --lang ru`,
