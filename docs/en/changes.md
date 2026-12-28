@@ -8,6 +8,11 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * The browser keeps the avatars of the web interface for 10 minutes instead of loading them again each time
   they are shown; a new avatar may appear that much later. Everything else is still not kept, and with
   `--listen` neither are the avatars.
+* The open chat of the web interface: an edit changes the message in place instead of adding one at the end; a
+  message that comes while older ones are shown leaves no gap before it; more than a hundred reactions in a
+  row, or messages of the same time, no longer end the paging; "No messages in this chat" goes away with the
+  first message; more than a hundred new messages of a backup copy are all loaded; a chat opened while a
+  found message was loading does not get messages of the other chat (#301).
 
 ## 0.12.1
 
