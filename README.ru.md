@@ -53,7 +53,11 @@ chmod +x viberdb
 ## Агенты
 
 Напишите агенту с терминалом (Claude Code, Codex, Gemini CLI):
-"Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+
+```text
+Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл.
+```
+
 Он установит viberdb и его скилл. Или вручную:
 
 ```text

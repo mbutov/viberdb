@@ -36,7 +36,9 @@ viberdb is one binary from the [releases](https://github.com/mbutov/viberdb/rele
 without installation: download, run, delete.
 
 !!! example "Or tell an agent with a terminal (Claude Code, Codex, Gemini CLI)"
-    "Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill."
+    ```text
+    Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill.
+    ```
 
     The agent downloads the binary of the platform, makes it a command and connects the skill.
 

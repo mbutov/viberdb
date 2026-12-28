@@ -12,7 +12,11 @@ the [main page](index.md).
 Download the binary of the platform from the [releases](https://github.com/mbutov/viberdb/releases):
 it runs without installation, and `viberdb install` makes it a command. Or let an agent with a
 terminal (Claude Code, Codex, Gemini CLI) do it; tell it:
-"Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill."
+
+```text
+Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill.
+```
+
 See [installation](index.md#installation).
 
 ## How do I open an encrypted viber.db ("file is not a database")?

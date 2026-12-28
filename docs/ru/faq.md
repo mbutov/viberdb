@@ -12,7 +12,11 @@ description: "Как открыть зашифрованную viber.db, выг�
 Скачать бинарник для своей платформы из [релизов](https://github.com/mbutov/viberdb/releases): он
 работает без установки, а `viberdb install` делает его командой. Или поручить это агенту с терминалом
 (Claude Code, Codex, Gemini CLI), написав ему:
-"Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+
+```text
+Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл.
+```
+
 См. [установку](index.md#установка).
 
 ## Как открыть зашифрованную viber.db ("file is not a database")?
