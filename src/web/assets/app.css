@@ -20,6 +20,8 @@ button, input, select { font: inherit; color: inherit; }
 .update { display: flex; gap: 10px; align-items: center; padding: 6px 12px; background: var(--mark); border-bottom: 1px solid var(--line); font-size: 14px; }
 .update[hidden] { display: none; }
 .search { flex: 1; display: flex; gap: 6px; max-width: 640px; }
+/* the language at the right edge, the version right after the logo */
+#lang { margin-left: auto; }
 .search input { flex: 1; }
 input[type=search], input[type=text], input[type=number], select { padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 button { padding: 5px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; }
@@ -119,7 +121,6 @@ mark { background: var(--mark); color: inherit; }
 @media (max-width: 720px) {
   .top { flex-wrap: wrap; gap: 8px; }
   .search { order: 3; flex-basis: 100%; max-width: none; }
-  .version { margin-left: auto; }
   .side { width: 100%; }
   body.in-chat .side { display: none; }
   body:not(.in-chat) .main { display: none; }

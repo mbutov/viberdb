@@ -76,7 +76,7 @@ async function loadAbout() {
   }
   const site = about.site + (language() === "ru" ? "ru/" : "");
   const version = document.getElementById("version");
-  version.textContent = "viberdb " + about.version;
+  version.textContent = about.version;
   version.title = t("changes");
   version.href = site + "changes/";
   const logo = document.getElementById("site-logo");
