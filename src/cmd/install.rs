@@ -87,6 +87,8 @@ pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         Ok(at) => sink.line(&format!("the shortcut: {}", show(&at)))?,
         Err(e) => sink.note(&format!("note: no shortcut: {e}")),
     }
+    sink.line(setup::update::WEB_HINT)?;
+    setup::update::web_told();
     if let Some(s) = &service {
         register(s, &got.path, sink)?;
     }
@@ -127,6 +129,13 @@ pub fn upgrade(p: &UpgradeParams, sink: &mut dyn Sink) -> Result<Status> {
         format!("viberdb {} is up to date (newest release: {})", u.from, u.to)
     };
     sink.line(&text)?;
+    // the new binary's `install` above put the shortcut; its output is not shown, so say where the history is
+    let shortcut = setup::shortcut::location();
+    if u.changed && shortcut.exists() {
+        sink.line(&format!("the shortcut: {}", show(&shortcut)))?;
+        sink.line(setup::update::WEB_HINT)?;
+        setup::update::web_told();
+    }
     Ok(Status::Ok)
 }
 

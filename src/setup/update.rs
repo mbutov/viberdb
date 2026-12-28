@@ -90,6 +90,44 @@ pub fn notice(cfg: &Config, mark: &Mark) -> Option<String> {
     Some(format!("viberdb: version {latest} is out (this is {VERSION}); update: {how}"))
 }
 
+/// How to open the history in the browser, the line of `install`, `upgrade` and of the first command (spec 022
+/// FR-030).
+pub const WEB_HINT: &str = "the history opens in the browser: the viberdb shortcut, or viberdb web";
+
+/// `<cache>/web-told`: the line of the web interface was shown (a file of its own: the check rewrites
+/// update.json with what it read before its request).
+fn web_told_path() -> PathBuf {
+    paths::cache_dir().join("web-told")
+}
+
+/// The line that tells once that the history opens in the browser: only to a person (stderr on a terminal),
+/// then marked; `install` and `upgrade` mark it by telling it themselves.
+pub fn web_hint(terminal: bool) -> Option<String> {
+    web_hint_at(&web_told_path(), terminal)
+}
+
+fn web_hint_at(told: &std::path::Path, terminal: bool) -> Option<String> {
+    if !terminal || told.exists() {
+        return None;
+    }
+    mark_told(told);
+    Some("viberdb: the history also opens in the browser: viberdb web".to_string())
+}
+
+/// Marks the line of the web interface as told.
+pub fn web_told() {
+    mark_told(&web_told_path());
+}
+
+/// A mark that cannot be written is told again next time: nothing to fail for.
+fn mark_told(told: &std::path::Path) {
+    if let Some(dir) = told.parent()
+        && paths::create_private_dir(dir).is_ok()
+    {
+        let _ = fs::write(told, VERSION);
+    }
+}
+
 /// The check itself (`viberdb __check-update`): at most one at a time (a lock next to the mark); records the
 /// try first, so a failing check is not started again by every command.
 pub fn check(now: i64) -> Result<()> {
@@ -137,6 +175,18 @@ mod tests {
         assert!(!due(&cfg(0), &none, now), "0 turns it off");
         assert_eq!(std::env::var(OFF_VAR).as_deref(), Ok("1"), "tests run with the check off (.cargo/config.toml)");
         assert!(!due(&cfg(7), &none, now), "the variable turns it off");
+    }
+
+    #[test]
+    fn the_web_interface_is_told_once_and_only_to_a_terminal() {
+        let dir = tempfile::tempdir().expect("a temp dir");
+        let told = dir.path().join("cache").join("web-told");
+        assert_eq!(web_hint_at(&told, false), None, "a script is not told");
+        assert!(!told.exists(), "nor marked");
+        let line = web_hint_at(&told, true).expect("a person is told");
+        assert!(line.contains("viberdb web"), "{line}");
+        assert!(told.exists());
+        assert_eq!(web_hint_at(&told, true), None, "once");
     }
 
     #[test]
