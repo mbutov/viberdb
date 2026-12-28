@@ -412,18 +412,14 @@ fn web_get(host: &str, path: &str, cookie: &str) -> (u16, String, String) {
     (status, head.to_string(), body.to_string())
 }
 
-#[test]
-fn the_web_interface_shows_the_avatars_the_copy_kept() {
+/// The web interface of a source (`args` before `web`) with an open session: the server (killed also when an
+/// assert fails, else it is left running), its host and the cookie.
+fn web_of(v: &Viber, args: &[&str]) -> (Killed, String, String) {
     use std::io::BufRead;
-    let v = with_files();
-    v.backup(&[]);
-    fs::write(v.profile.join(PHONE).join("Avatars").join("av-alice"), "alice, newer").unwrap();
-    v.backup(&[]);
-    let dir = v.backup_dir();
-    // killed also when an assert fails, else the server is left running
     let mut web = Killed(
         Command::new(BIN)
-            .args(["--backup", dir.to_str().unwrap(), "web", "--no-open"])
+            .args(args)
+            .args(["web", "--no-open"])
             .env("XDG_CACHE_HOME", v.cache())
             .env("VIBERDB_CONFIG", v.dir.path().join("config.toml"))
             .env("HOME", v.dir.path())
@@ -443,6 +439,47 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert_eq!(status, 303, "{head}");
     let cookie =
         head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+    (web, host.to_string(), cookie)
+}
+
+#[test]
+fn the_web_interface_shows_the_avatars_of_a_profile() {
+    let v = with_files();
+    let account = v.profile.join(PHONE);
+    let profile = snapshot(&v.profile);
+    let (_web, host, cookie) = web_of(&v, &["--profile", v.profile.to_str().unwrap()]);
+    for (path, want) in [
+        ("/avatar/contact/2", "\r\nalice\r\n"),
+        ("/avatar/chat/20", "\r\nfamily\r\n"),
+        // the direct chat has no picture of its own: the one of Alice
+        ("/avatar/chat/10", "\r\nalice\r\n"),
+    ] {
+        let (status, head, body) = web_get(&host, path, &cookie);
+        assert!(status == 200 && body.contains(want), "{path}: {status}: {body}");
+        assert!(head.contains("Cache-Control: private, max-age=600"), "{path}: {head}");
+    }
+    // Bob and the community have no picture; the owner of the direct chat is not taken for the other person
+    for path in ["/avatar/contact/1", "/avatar/contact/3", "/avatar/chat/30", "/avatar/chat/2", "/avatar/contact/99"] {
+        assert_eq!(web_get(&host, path, &cookie).0, 404, "{path}");
+    }
+    assert_eq!(web_get(&host, "/avatar/chat/10", "").0, 403, "nothing without the session");
+    // a file that went away is no avatar
+    fs::remove_file(account.join("Avatars").join("av-alice")).unwrap();
+    assert_eq!(web_get(&host, "/avatar/chat/10", &cookie).0, 404);
+    fs::write(account.join("Avatars").join("av-alice"), "alice").unwrap();
+    let names = |s: &BTreeMap<PathBuf, _>| s.keys().cloned().collect::<Vec<_>>();
+    assert_eq!(names(&snapshot(&v.profile)), names(&profile), "nothing is created in the profile");
+}
+
+#[test]
+fn the_web_interface_shows_the_avatars_the_copy_kept() {
+    let v = with_files();
+    v.backup(&[]);
+    fs::write(v.profile.join(PHONE).join("Avatars").join("av-alice"), "alice, newer").unwrap();
+    v.backup(&[]);
+    let dir = v.backup_dir();
+    let (_web, host, cookie) = web_of(&v, &["--backup", dir.to_str().unwrap()]);
+    let host = host.as_str();
     let (status, _, body) = web_get(host, "/api/avatars/contact/2", &cookie);
     let list: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
     let kept = list["avatars"].as_array().unwrap();
