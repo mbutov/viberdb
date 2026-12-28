@@ -4,6 +4,7 @@ import { call, el, mainPane, showError } from "/assets/app.js";
 import { t } from "/assets/i18n.js";
 import { chatById, setCurrent } from "/assets/chats.js";
 import { openChat } from "/assets/messages.js";
+import { dateField } from "/assets/dates.js";
 
 /// The filters shown, in this order (the parameters of the `search` tool).
 const FILTERS = ["chat", "kind", "from", "type", "since", "until", "deleted", "word", "forms", "fuzzy", "regex", "meta", "limit"];
@@ -33,10 +34,12 @@ function filters(props) {
     }
     if (p.enum) {
       input = el("select", { name }, el("option", { value: "" }, t("any")), ...p.enum.map((v) => el("option", { value: v }, t("kind_" + v))));
+    } else if (name === "since" || name === "until") {
+      input = dateField(name);
     } else if (p.type === "integer") {
       input = el("input", { type: "number", name, min: "1", class: "num" });
     } else {
-      input = el("input", { type: "text", name, placeholder: p.type === "array" ? "photo,file" : name === "since" || name === "until" ? "YYYY-MM-DD" : "" });
+      input = el("input", { type: "text", name, placeholder: p.type === "array" ? "photo,file" : "" });
     }
     box.append(el("label", { title: p.description || "" }, label, " ", input));
   }
@@ -102,6 +105,10 @@ export async function startSearch(text) {
 }
 
 async function query(text, form, results, offset, fresh) {
+  if (!form.checkValidity()) {
+    form.reportValidity();
+    return;
+  }
   const a = args(text, form);
   if (fresh) results.replaceChildren(el("p", { class: "empty" }, t("loading")));
   if (!Object.keys(a).length) {

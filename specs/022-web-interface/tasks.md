@@ -192,6 +192,12 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   showed the chats and the state of the copy ("the backup service is running").
 - [x] T047 macOS icon of the application: `Contents/Resources/viberdb.icns` made of the carried `mcpb/icon.png`
   (512x512, type `ic09`); the archive of carried files holds bytes now (`files::bytes`)
+- [x] T048 `src/web/assets/dates.js`: a date field in the language of the page for the export and search
+  forms (FR-012). The date input of the browser speaks the language of the browser (Chrome ignores the lang
+  of the page: the owner saw an English calendar on the Russian page, 2026-12-28), and the search had plain
+  text fields with "YYYY-MM-DD". A text field (DD.MM.YYYY in Russian, YYYY-MM-DD in English, either read),
+  a month calendar with the names of `Intl` (the week from Monday in Russian), a hidden field with
+  YYYY-MM-DD; a wrong date stops the form. Checked in headless Chrome, ru and en
 
 ## Phase 10: Polish and cross-cutting
 
