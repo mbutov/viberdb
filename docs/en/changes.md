@@ -26,7 +26,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * On Windows `install` adds `%LOCALAPPDATA%\Programs\viberdb` to the PATH of the user (`HKCU\Environment`,
   never the system PATH) when it is not there, and tells the other programs: terminals opened after it find
   `viberdb`. `uninstall` takes that entry out; `upgrade` does not add it twice. A directory of `--dir` is
-  left to the user, as before.
+  left to the user, as before. When the Start menu link cannot be saved at once (`install` run twice in a
+  row: the link of a second ago is still held), `install` tries again a second later.
 * Message records (`messages`, `search`, `events`, the export) have `sender_id`: the contact id of the author,
   the owner's for own messages (in TSV a new column after `sender_phone`). In the web interface a click on who
   reacted opens the card of that person by it: the owner's own reactions no longer open a member whose name
