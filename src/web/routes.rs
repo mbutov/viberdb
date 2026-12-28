@@ -74,9 +74,10 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
             Some(asset(&req.path["/assets/".len()..]))
         }
         "/login" if req.method == "POST" => {
-            let given = String::from_utf8_lossy(&req.body)
-                .split('&')
-                .find_map(|p| p.strip_prefix("password=").and_then(super::http::decode))
+            let given = super::http::form(&req.body)
+                .into_iter()
+                .find(|(k, _)| k == "password")
+                .map(|(_, v)| v)
                 .unwrap_or_default();
             let peer = req.peer.unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
             if password.matches(&given) {

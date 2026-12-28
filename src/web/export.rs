@@ -11,18 +11,6 @@ use crate::base::paths;
 use crate::cmd::Status;
 use crate::mcp::sink::Page;
 
-/// The fields of a form body, in order (a name may repeat).
-fn fields(body: &[u8]) -> Vec<(String, String)> {
-    String::from_utf8_lossy(body)
-        .split('&')
-        .filter(|p| !p.is_empty())
-        .filter_map(|p| {
-            let (k, v) = p.split_once('=').unwrap_or((p, ""));
-            Some((http::decode(k)?, http::decode(v)?))
-        })
-        .collect()
-}
-
 /// A file name of letters, digits, `-` and `_`.
 fn file_name(s: &str) -> String {
     let n: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
@@ -54,7 +42,7 @@ pub fn sweep() {
 
 /// The export of the chats of the form (`chat`, repeatable; `since`, `until`; `deleted`).
 pub fn export(server: &Server, req: &Request) -> Response {
-    let form = fields(&req.body);
+    let form = http::form(&req.body);
     let value = |k: &str| form.iter().find(|(n, v)| n == k && !v.trim().is_empty()).map(|(_, v)| v.trim().to_string());
     let chats: Vec<&str> = form.iter().filter(|(n, v)| n == "chat" && !v.is_empty()).map(|(_, v)| v.as_str()).collect();
     if chats.is_empty() {
@@ -114,7 +102,7 @@ mod tests {
 
     #[test]
     fn a_form_with_repeated_names_and_safe_file_names() {
-        let f = fields(b"chat=10&chat=%D0%A1%D0%B5%D0%BC%D1%8C%D1%8F&since=2025-01-01&until=&deleted=on");
+        let f = http::form(b"chat=10&chat=%D0%A1%D0%B5%D0%BC%D1%8C%D1%8F&since=2025-01-01&until=&deleted=on");
         assert_eq!(f[1], ("chat".to_string(), "Семья".to_string()));
         assert_eq!(f.len(), 5);
         assert_eq!(file_name("Семья / друзья: 2025"), "Семья___друзья__2025");
