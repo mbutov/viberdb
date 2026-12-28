@@ -60,11 +60,14 @@ export async function openChat(chat, at = null) {
       el("button", { onclick: () => exportForm.toggleAttribute("hidden") }, t("export"))),
     exportForm,
     feed);
-  view = { chat, feed, items: new Map(), order: [], atStart: false, atEnd: at === null, busy: false };
+  // reactions: by the token of the message they are about, each once (a reaction comes with the page of its own
+  // time, maybe before its message is loaded)
+  view = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: at === null, busy: false };
   try {
     if (at) {
-      await load({ chat: String(chat.id), until: at.time, last: PAGE / 2, reactions: true }, "end");
-      await load({ chat: String(chat.id), since: at.time, page: PAGE, reactions: true }, "end");
+      const time = at.ts ? "@" + at.ts : at.time;
+      await load({ chat: String(chat.id), until: time, last: PAGE / 2, reactions: true }, "end");
+      await load({ chat: String(chat.id), since: time, page: PAGE, reactions: true }, "end");
       const hit = feed.querySelector('[data-key="t' + CSS.escape(String(at.token)) + '"]');
       if (hit) {
         hit.classList.add("hit");
@@ -92,7 +95,9 @@ async function older() {
   const first = v.order.length ? v.items.get(v.order[0]).m : null;
   if (!first) return;
   const before = v.feed.scrollHeight;
-  const added = await load({ chat: String(v.chat.id), until: first.time, last: PAGE, reactions: true }, "start");
+  // by the exact time, the millisecond of the first message included (others of the same time are older than
+  // it in the list too); the ones already shown are skipped
+  const added = await load({ chat: String(v.chat.id), until: at(first, 1), last: PAGE, reactions: true }, "start");
   if (added === 0) v.atStart = true;
   v.feed.scrollTop += v.feed.scrollHeight - before;
 }
@@ -101,8 +106,21 @@ async function newer() {
   const v = view;
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
   if (!last) return;
-  const added = await load({ chat: String(v.chat.id), since: last.time, page: PAGE, reactions: true }, "end");
+  const added = await load({ chat: String(v.chat.id), since: at(last, 0), page: PAGE, reactions: true }, "end");
   if (added === 0) v.atEnd = true;
+}
+
+/// The exact time of a message for `since`/`until` (`@` and its ms, plus `more`); its local time when a record
+/// has no `ts`.
+function at(m, more) {
+  return m.ts ? "@" + (Number(m.ts) + more) : m.time;
+}
+
+/// The node of a message with the reactions to it known so far.
+function node(m) {
+  const n = message(m);
+  showReactions(n, m.token);
+  return n;
 }
 
 /// Loads a page and puts the new messages at the start or the end; the number of new ones.
@@ -118,9 +136,9 @@ async function load(args, where) {
       else if (!v.items.has(key(m))) fresh.push(m);
     }
     const nodes = fresh.map((m) => {
-      const node = message(m);
-      v.items.set(key(m), { m, node });
-      return node;
+      const n = node(m);
+      v.items.set(key(m), { m, node: n });
+      return n;
     });
     if (where === "start") {
       v.order.unshift(...fresh.map(key));
@@ -144,9 +162,9 @@ export function markDeleted(d) {
   const item = v.items.get("t" + d.token);
   if (!item) return;
   const m = { ...item.m, deleted_in_viber: d.time, deleted_for: d.deleted_for };
-  const node = message(m);
-  item.node.replaceWith(node);
-  v.items.set("t" + d.token, { m, node });
+  const n = node(m);
+  item.node.replaceWith(n);
+  v.items.set("t" + d.token, { m, node: n });
 }
 
 /// Loads what came after the newest message of the open chat (a backup copy changed).
@@ -154,7 +172,7 @@ export async function refreshNewer() {
   const v = view;
   if (!v || !v.atEnd || v.busy) return;
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
-  const args = last ? { since: last.time } : { last: PAGE };
+  const args = last ? { since: at(last, 0) } : { last: PAGE };
   const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
   await load({ chat: String(v.chat.id), page: PAGE, reactions: true, ...args }, "end");
   if (near) v.feed.scrollTop = v.feed.scrollHeight;
@@ -171,16 +189,16 @@ export function appendLive(m) {
   const k = key(m);
   if (v.items.has(k)) {
     const old = v.items.get(k);
-    const node = message(m);
-    old.node.replaceWith(node);
-    v.items.set(k, { m, node });
+    const n = node(m);
+    old.node.replaceWith(n);
+    v.items.set(k, { m, node: n });
     return true;
   }
   const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
-  const node = message(m);
-  v.items.set(k, { m, node });
+  const n = node(m);
+  v.items.set(k, { m, node: n });
   v.order.push(k);
-  v.feed.append(node);
+  v.feed.append(n);
   days();
   if (near) v.feed.scrollTop = v.feed.scrollHeight;
   else if (!v.feed.querySelector(".notice")) {
@@ -192,18 +210,31 @@ export function appendLive(m) {
   return true;
 }
 
+/// Keeps a reaction (once: a page asked again brings it again) and shows it under its message when that is
+/// loaded, now or later.
 function addReaction(r) {
   const target = reactionTarget(r);
-  const item = target && view.items.get("t" + target);
-  if (!item) return;
-  let box = item.node.querySelector(".reactions");
-  if (!box) {
-    box = el("div", { class: "reactions" }, t("reaction_by"));
-    item.node.append(box);
-  }
+  if (!target) return;
+  const known = view.reactions.get(target) || new Map();
+  if (known.has(key(r))) return;
+  known.set(key(r), r);
+  view.reactions.set(target, known);
+  const item = view.items.get("t" + target);
+  if (item) showReactions(item.node, target);
+}
+
+/// The line of who reacted under the node of a message, made anew from the reactions known.
+function showReactions(n, token) {
+  n.querySelector(".reactions")?.remove();
+  const known = token && view.reactions.get(String(token));
+  if (!known || !known.size) return;
   // who reacted opens their card, as the author of a message does
-  const who = r.outgoing ? t("me") : r.sender;
-  box.append(" ", el("button", { type: "button", class: "reactor", title: t("open_card"), onclick: () => openSender(view.chat, r) }, who));
+  const box = el("div", { class: "reactions" }, t("reaction_by"));
+  for (const r of known.values()) {
+    const who = r.outgoing ? t("me") : r.sender;
+    box.append(" ", el("button", { type: "button", class: "reactor", title: t("open_card"), onclick: () => openSender(view.chat, r) }, who));
+  }
+  n.append(box);
 }
 
 /// The date lines between days.

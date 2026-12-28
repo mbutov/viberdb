@@ -134,7 +134,7 @@ function result(m, text, regex) {
   const shown = m.text || m.file_name || m.type;
   return el("button", {
     class: "result",
-    onclick: () => openChat(chatById(m.chat_id) || { id: m.chat_id, name: m.chat, kind: "", members: "" }, { time: m.time, token: m.token }),
+    onclick: () => openChat(chatById(m.chat_id) || { id: m.chat_id, name: m.chat, kind: "", members: "" }, { time: m.time, ts: m.ts, token: m.token }),
   },
   el("div", { class: "meta" }, m.chat + " - " + (m.outgoing ? t("me") : m.sender) + " - " + m.time),
   el("div", { class: "text" }, marked(String(shown), text, regex)));
