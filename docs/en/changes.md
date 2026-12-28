@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.12.0 (not released yet)
+## 0.12.0
 
 * The web interface opens the card of a person (the photo and the avatars the backup copy kept, each also in
   full size, the names,
