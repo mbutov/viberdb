@@ -30,6 +30,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .side { width: 330px; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--line); }
 .side-tools { padding: 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line); }
 .all { font-size: 13px; color: var(--muted); }
+/* the export of several chats: the button that starts the choice, the ticks, the count under the list */
+.pick { align-self: flex-start; font-size: 13px; }
+.tick { flex: none; margin: 0; pointer-events: none; }
+.chat[aria-pressed=true] { background: var(--mark); }
+.pick-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px;
+  border-top: 1px solid var(--line); font-size: 14px; }
+.pick-bar[hidden] { display: none; }
+.pick-next { display: none; }
+.picked { margin: 0; padding-left: 20px; }
+.picked .empty { list-style: none; margin-left: -20px; padding: 0; }
 .chat-list { overflow-y: auto; flex: 1; }
 .chat { display: flex; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0;
   background: none; text-align: left; align-items: center; }
@@ -124,7 +134,7 @@ mark { background: var(--mark); color: inherit; }
   .side { width: 100%; }
   body.in-chat .side { display: none; }
   body:not(.in-chat) .main { display: none; }
-  .back { display: inline-block; }
+  .back, .pick-next { display: inline-block; }
   .msg { max-width: 92%; }
 }
 .num { width: 6em; }

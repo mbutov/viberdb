@@ -522,7 +522,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the
-  download.
+  download. "Export several chats" over the list of chats puts ticks on the chats: the ticked ones go into
+  one archive.
 - `--listen ADDRESS:PORT` (for example `0.0.0.0:8080`) opens the history to other devices of the network, a
   phone or another computer at home: it needs a password, from `VIBERDB_WEB_PASSWORD` or the first line of
   `--password-file FILE` (never an argument: other users of the computer see arguments). A browser of another

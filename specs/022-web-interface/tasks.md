@@ -122,6 +122,9 @@ the directory `viberdb export` writes for them.
 - [x] T028 [US6] `src/web/assets/messages.js`: the export dialog (chats, period), progress and cancel
 - [x] T029 [US6] `tests/web.rs`: the archive equals the `export` directory; no temporary directory left after a
   full and after a cancelled download
+- [x] T062 [US6] `src/web/assets/chats.js`, `messages.js`: several chats in one archive (the owner's request of
+  2026-12-28): "Export several chats" over the list ticks chats, the main pane shows their names and the export
+  form; `tests/web.rs`: the archive of two chats equals the `export` directory
 
 ## Phase 8: User Story 7 - Look from another device at home (P3)
 
