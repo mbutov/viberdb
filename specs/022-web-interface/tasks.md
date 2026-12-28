@@ -221,6 +221,10 @@ of the service. A plain copy is not followed (it does not change, `events` does 
 - [x] T055 [US10] `src/web/assets/people.js`: a click on a kept avatar shows it in its full size too (it no
   longer goes to the big place); the viewer steps through the avatar now and the kept ones, newest first, by its
   arrow buttons and the arrow keys, with "N / M". Checked in headless Chrome, ru and en
+- [x] T056 `tests/web.rs`: every key of `i18n.js` once per language, the same keys in en and ru, every literal
+  `t("key")` of the scripts with its text (the link of the avatar viewer had taken `open_file` a second time, so
+  the link of a file without a name read "Open the file"; now `photo_file`); the check of what the pages run
+  covers every carried script and page
 
 ## Phase 10: Polish and cross-cutting
 
