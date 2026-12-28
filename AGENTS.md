@@ -252,7 +252,9 @@ Layers in detail:
   request, `server/discover` with the rules; the earlier revisions after
   `initialize`, `Era::shape` of their results; the notice),
   `tools.rs` (the tools and their input schemas from the clap `Params` of the
-  commands; the arguments of a call -> argv -> the same `Params`), `sink.rs`
+  commands; a tool has only the parameters `PARAMS` lists for it, which also
+  lists the writing options it leaves out, and a test fails on an option in
+  neither list; the arguments of a call -> argv -> the same `Params`), `sink.rs`
   (the sink of a call: a page of records, notes, the cursor; a full page
   stops the command with `Error::Stopped`), `mod.rs` (the loop over stdin,
   each call in a thread, `notifications/cancelled`, the end with stdin).
