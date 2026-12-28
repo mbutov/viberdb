@@ -77,6 +77,7 @@ dialog.photo::backdrop { background: rgba(0, 0, 0, .7); }
 dialog.photo img { display: block; max-width: 96vw; max-height: calc(96vh - 44px); margin: 0 auto; cursor: zoom-out; }
 .photo-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; font-size: 13px; }
 .photo-size { color: var(--muted); }
+.photo-step { min-width: 2.2em; }
 .photo-foot .close { margin-left: auto; }
 .kept-title { font-size: 12px; color: var(--muted); }
 .kept { display: flex; gap: 6px; flex-wrap: wrap; max-width: 260px; }
