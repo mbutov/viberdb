@@ -183,6 +183,24 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 
 ---
 
+### User Story 10 - Who is this person? (Priority: P2)
+
+A click on the name of a direct chat, or on the author of a message in a group, opens the card of the person: the photo, and every avatar of them the backup copy kept (a new one is added when they change it, the old ones stay), the name in the address book and in Viber, the phone, the birthday, whether they are in the address book, their messages (how many, the first and the last), the calls with them, and the chats with them, each opening the chat. A click on the name of a group opens its members with their roles, the former ones on request, and its joins and leaves; a member opens their card.
+
+**Why this priority**: the owner's request of 2026-12-28 ("profiles of other users"); the commands know all this (`contacts`, `members`, `stats`, `calls`, `chats --member`) but the pages showed only a name.
+
+**Independent Test**: on a backup copy where a contact changed the avatar twice, the card shows three avatars with the times they were added and the facts of `contacts --id`; the members of a group are those of `members`, with `--all` and `--history` on request.
+
+**Acceptance Scenarios**:
+
+1. **Given** a direct chat, **When** the owner clicks its name, **Then** the card of the other person opens with the facts of `contacts`, `stats --from`, `calls --with --summary` and `chats --member`.
+2. **Given** a backup copy (the source, or the copy of the config for a profile) with several avatars of the person, **When** the card is open, **Then** it shows them newest first with the time each was added; a click shows one large.
+3. **Given** a group, **When** the owner clicks its name, **Then** its members open (`members`), with "also former" (`--all`) and "joins and leaves" (`--history`); a click on a member opens the card.
+4. **Given** a message of a group, **When** the owner clicks its author, **Then** the card of that member opens.
+5. **Given** a person outside the address book, **When** any page shows them, **Then** their phone is shown (the owner's choice of 2026-12-28: the pages read as `--phones`).
+
+---
+
 ### Edge Cases
 
 - No Viber profile and no backup copy: the server does not start; stderr says what it looked for, as other commands do.
@@ -227,6 +245,8 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 - **FR-024**: `viberdb web` for a source that a running server of the same version already serves (the same profile, account, copy or file, and `--port` if given) MUST open that server's link (printed on stderr, the browser opened) and exit 0 instead of starting a second server; the record of a running server (port, secret, pid) lives in the private cache and goes with the server. The session cookie MUST be named per port.
 - **FR-025**: `install` MUST put a shortcut named viberdb where the system lists programs (Linux: a desktop entry in the applications directory of `XDG_DATA_HOME`, with the icon of the site; macOS: `~/Applications/viberdb.app`; Windows: a Start menu link with the icon of viberdb.exe) that runs `viberdb web --idle 10`; `uninstall` MUST remove it; a system that refuses it is a note, not an error. `web --idle MINUTES` MUST stop a server after so many minutes with no request (none in flight) and, on Windows, drop its console window.
 - **FR-026**: On Windows, `backup --follow` serving the web interface MUST show an icon in the tray (the icon of viberdb.exe, a tooltip): a click opens the archive (the kept link); its menu opens the archive or stops the backup (the process ends as on Ctrl+C); the icon goes when the process ends. Russian texts when Windows speaks Russian, English otherwise.
+- **FR-027**: A click on the name of a direct chat or on the author of a message in a group MUST open the card of the person (User Story 10) from the records of `contacts --id`, `stats --from`, `calls --with --summary` and `chats --member`, and the avatars the backup copy kept of them (`GET /api/avatars/contact/<id>`, each served by `/avatar/contact/<id>?n=N`; the copy is the source when it is one, else the copy of the config). A click on the name of a group MUST open its members (`members`, `--all`, `--history`).
+- **FR-028**: The pages MUST show every phone, also of people outside the address book: the server reads as `--phones` does (the owner's choice of 2026-12-28).
 - **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
 
 ### Key Entities
@@ -234,7 +254,7 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 - **Server run**: one `viberdb web` (or a service with `--web`): the source, the address, the secret, the sessions given by it.
 - **Session**: what a browser got for the secret or the password; valid while the server runs and the secret is the same.
 - **Secret**: random, per run (or kept for the service); the only way into a session besides the password of User Story 7.
-- **Page data**: the JSON records of the existing commands; the interface adds no data of its own.
+- **Page data**: the JSON records of the existing commands; the interface adds no data of its own, except the list of the avatars a backup copy kept (when each was added), read from its manifest.
 
 ## Success Criteria *(mandatory)*
 

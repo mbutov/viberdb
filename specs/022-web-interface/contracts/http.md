@@ -15,7 +15,8 @@ Every response carries the headers of research R5 (CSP, `nosniff`, `no-referrer`
 | `POST /api/call/<tool>` | body: the JSON arguments of the MCP tool (`account`, `offset`, `page` too); answer: `{"records", "next", "notes"}` or `{"error"}` (data-model.md) |
 | `GET /api/state[?since=T]` | the state of the backup (data-model.md); with `since`, waits up to 60 s for `changed > T` |
 | `GET /file/<chat>/<message>[?thumb=1]` | the file (or thumbnail) of that message, streamed; `404` when the history names none or it is missing |
-| `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>` | the avatar image; `404` when there is none |
+| `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>` | the avatar image; `404` when there is none; with `?n=N`, the N-th avatar the backup copy kept (User Story 10) |
+| `GET /api/avatars/chat/<id>`, `GET /api/avatars/contact/<id>` | `{"avatars": [{"n", "added"}]}`: the avatars the backup copy kept, oldest first (the source when it is a copy, else the copy of the config; none without one) |
 | `POST /api/export` | body: the arguments of `export` (`chats`, `since`, `until`, options); answer: `application/zip` streamed, `Content-Disposition: attachment; filename="<chat or chats>-<period>.zip"` |
 | `GET /login`, `POST /login` | network mode only: the login page; a right password sets the cookie and `303 /`, a wrong one waits (R11) and shows the page again |
 

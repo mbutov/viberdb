@@ -89,7 +89,7 @@ src/web/                  the new layer (uses mcp, cmd, out, setup, base)
   api.rs                  /api/call over mcp::tools + mcp::sink; /api/state; the long poll
   files.rs                /file and /avatar through cmd
   zip.rs                  the stored ZIP writer with CRC-32
-  assets/                 index.html, app.css, app.js, chats.js, messages.js, search.js, i18n.js, dates.js
+  assets/                 index.html, app.css, app.js, chats.js, messages.js, search.js, i18n.js, dates.js, people.js
 src/cli/mod.rs            the subcommand `web`
 src/cmd/attachments.rs    a function: the path of the file of one message (the lookup of `attachments`)
 src/cmd/backup_follow.rs  --web: start the server thread over the copy

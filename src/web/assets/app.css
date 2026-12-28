@@ -54,7 +54,38 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .msg.out { align-self: flex-end; background: var(--out); }
 .msg.service { align-self: center; background: none; border: 0; font-size: 13px; color: var(--muted); max-width: 90%; text-align: center; }
 .msg.hit { outline: 2px solid var(--accent); }
-.who { font-size: 12px; font-weight: 600; color: var(--accent); }
+.who { font-size: 12px; font-weight: 600; color: var(--accent); padding: 0; border: 0; background: none; text-align: left; }
+.who:hover, .chat-title:hover h2 { text-decoration: underline; }
+.chat-title { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
+dialog.people { width: min(560px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--panel); color: var(--text); overflow: auto; }
+dialog.people::backdrop { background: rgba(0, 0, 0, .35); }
+.people-head { position: sticky; top: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: var(--panel);
+  border-bottom: 1px solid var(--line); }
+.people-head h2 { flex: 1; font-size: 16px; margin: 0; overflow-wrap: anywhere; }
+dialog.people h3 { font-size: 14px; margin: 12px 14px 4px; }
+.people .empty { padding: 0 14px; color: var(--muted); }
+.card { display: flex; gap: 16px; padding: 14px; flex-wrap: wrap; }
+.photos { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
+.face.big { width: 120px; height: 120px; font-size: 44px; }
+.kept-title { font-size: 12px; color: var(--muted); }
+.kept { display: flex; gap: 6px; flex-wrap: wrap; max-width: 260px; }
+.kept-one { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px; font-size: 11px; color: var(--muted); }
+.kept-one img { width: 48px; height: 48px; border-radius: 50%; object-fit: cover; }
+.facts { display: flex; flex-direction: column; gap: 4px; padding: 0 14px; flex: 1; min-width: 200px; }
+.card .facts { padding: 0; }
+.kv { display: flex; gap: 8px; font-size: 14px; }
+.kv .k { color: var(--muted); min-width: 9em; }
+.people-tools { display: flex; gap: 14px; padding: 8px 14px; font-size: 13px; border-bottom: 1px solid var(--line); }
+.people-tools label { display: inline-flex; gap: 4px; align-items: center; }
+.people-list { display: flex; flex-direction: column; padding-bottom: 8px; }
+.person { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px 14px; border: 0; border-radius: 0; background: none; text-align: left; }
+.person:hover { background: var(--bg); }
+.person.former { opacity: .6; }
+.person-body { display: flex; flex-direction: column; min-width: 0; }
+.person-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person-meta { font-size: 12px; color: var(--muted); }
+.change .person-meta { min-width: 9.5em; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .quote { border-left: 3px solid var(--accent); padding-left: 6px; margin-bottom: 4px; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
 .meta { font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }

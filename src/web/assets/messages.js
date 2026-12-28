@@ -4,6 +4,7 @@ import { call, el, face, mainPane, showError } from "/assets/app.js";
 import { t } from "/assets/i18n.js";
 import { setCurrent } from "/assets/chats.js";
 import { dateField } from "/assets/dates.js";
+import { openChatPeople, openSender } from "/assets/people.js";
 
 const PAGE = 100;
 /// The view of the open chat.
@@ -38,8 +39,9 @@ export async function openChat(chat, at = null) {
   main.append(
     el("div", { class: "chat-head" },
       el("button", { class: "back", onclick: () => document.body.classList.remove("in-chat") }, t("back")),
-      face("chat", chat.id, chat.name),
-      el("h2", {}, chat.name || "-"),
+      el("button", { type: "button", class: "chat-title", title: t(chat.kind === "direct" ? "open_card" : "open_members"), onclick: () => openChatPeople(chat) },
+        face("chat", chat.id, chat.name),
+        el("h2", {}, chat.name || "-")),
       el("span", { class: "chat-meta" }, chat.members + " " + t("members_n")),
       el("button", { onclick: () => exportForm.toggleAttribute("hidden") }, t("export"))),
     exportForm,
@@ -295,7 +297,7 @@ function message(m) {
   const group = view && view.chat.kind !== "direct";
   const meta = [m.time ? m.time.slice(11, 16) : "", m.edited ? t("edited") : "", m.forwarded ? t("forwarded") : ""];
   return el("div", { class: "msg" + (m.outgoing ? " out" : ""), "data-key": key(m) },
-    group && !m.outgoing ? el("div", { class: "who" }, m.sender) : null,
+    group && !m.outgoing ? el("button", { type: "button", class: "who", onclick: () => openSender(view.chat, m) }, m.sender) : null,
     m.reply_text ? el("div", { class: "quote" }, m.reply_text) : null,
     body(m),
     m.deleted_in_viber ? el("div", { class: "deleted" },

@@ -1,5 +1,5 @@
 //! `contacts`: ids, phones, names, the name in Viber, the birthday, whether in the address book; the choice of
-//! `--grep`, `--chat`, `--with-messages`; `-o FILE` writes them as vCard or CSV (spec 006).
+//! `--id`, `--grep`, `--chat`, `--with-messages`; `-o FILE` writes them as vCard or CSV (spec 006).
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -15,6 +15,9 @@ use crate::out::{Row, Sink};
 
 #[derive(Args)]
 pub struct Params {
+    /// only the contact with this id (the `id` of a record, `contact_id` of `members` and `calls`)
+    #[arg(long)]
+    pub id: Option<i64>,
     /// the name, the name in Viber or the phone (in any form) contains TEXT
     #[arg(long, value_name = "TEXT")]
     pub grep: Option<String>,
@@ -59,6 +62,7 @@ fn chosen(data: &Data, p: &Params) -> Result<Vec<Contact>> {
         .contacts
         .iter()
         .filter(|c| !(c.name.is_empty() && c.phone.is_empty()))
+        .filter(|c| p.id.is_none_or(|id| c.id == id))
         .filter(|c| grep.as_ref().is_none_or(|g| c.grep(g).is_some()))
         .filter(|c| members.as_ref().is_none_or(|m| m.contains(&c.id)))
         .filter(|c| talked.as_ref().is_none_or(|t| t.contains(&c.id)))

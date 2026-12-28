@@ -1,6 +1,7 @@
 //! The files the web interface serves (spec 022 research R7): the file or thumbnail of one message and the
-//! avatar of a chat or contact, found by the rules of `attachments` and `export`. No path comes from outside:
-//! a message is named by its chat, time and token, an avatar by its id.
+//! avatar of a chat or contact, found by the rules of `attachments` and `export`, and the avatars a backup copy
+//! kept of one (spec 002 FR-028: a new avatar is added, the old one stays). No path comes from outside: a message
+//! is named by its chat, time and token, an avatar by its id and its number in the copy.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,4 +57,49 @@ pub fn avatar(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Opt
         keys.push(format!("contact-{other}"));
     }
     Ok(keys.iter().find_map(|k| files.get(k).cloned()))
+}
+
+/// The avatars a backup copy kept of a chat or contact (`what` is `chat` or `contact`), oldest first: when each
+/// was added and its file. Empty for a source that is not a backup copy.
+pub fn kept_avatars(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Vec<(String, PathBuf)>> {
+    let o = ctx.open(sink)?;
+    let Origin::Backup { dir, entry } = &o.origin else { return Ok(Vec::new()) };
+    Ok(kept_of(dir, &entry.files, &format!("{what}-{id}")))
+}
+
+/// The avatars of `key` in the files of a copy, in the order they were added.
+fn kept_of(dir: &std::path::Path, files: &[backup::manifest::FileEntry], key: &str) -> Vec<(String, PathBuf)> {
+    files
+        .iter()
+        .filter(|f| f.kind == "avatar" && f.key == key)
+        .map(|f| (f.added.clone(), backup::manifest::path_in(dir, &f.path)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::backup::manifest::FileEntry;
+
+    #[test]
+    fn kept_avatars_are_those_of_the_key_in_the_order_added() {
+        let f = |key: &str, kind: &str, path: &str, added: &str| FileEntry {
+            path: path.into(),
+            kind: kind.into(),
+            key: key.into(),
+            added: added.into(),
+            ..FileEntry::default()
+        };
+        let files = [
+            f("contact-2", "avatar", "avatars/contact-2-1.jpg", "2026-12-01 10:00:00"),
+            f("contact-3", "avatar", "avatars/contact-3-1.jpg", "2026-12-02 10:00:00"),
+            f("contact-2", "file", "files/x", "2026-12-03 10:00:00"),
+            f("contact-2", "avatar", "avatars/contact-2-2.jpg", "2026-12-04 10:00:00"),
+        ];
+        let dir = std::path::Path::new("/copy");
+        let got = kept_of(dir, &files, "contact-2");
+        let added: Vec<&str> = got.iter().map(|(a, _)| a.as_str()).collect();
+        assert_eq!(added, ["2026-12-01 10:00:00", "2026-12-04 10:00:00"]);
+        assert!(got[1].1.ends_with("avatars/contact-2-2.jpg"), "{:?}", got[1].1);
+    }
 }

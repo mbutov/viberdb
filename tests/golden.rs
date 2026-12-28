@@ -336,6 +336,7 @@ fn listing_cases() -> Vec<Case<'static>> {
         ("chats-grep-member", ALL, vec!["chats", "--all", "--grep", "bobby"]),
         ("chats-limit", ALL, vec!["chats", "--kind", "group", "--limit", "1"]),
         ("contacts", ALL, vec!["contacts"]),
+        ("contacts-id", ALL, vec!["contacts", "--id", "6"]),
         ("contacts-grep", ALL, vec!["contacts", "--grep", "карл"]),
         ("contacts-grep-phone", ALL, vec!["contacts", "--grep", "(029) 123 45 67"]),
         ("contacts-grep-client", ALL, vec!["contacts", "--grep", "BOB"]),
