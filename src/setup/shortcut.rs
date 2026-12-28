@@ -123,11 +123,22 @@ pub fn create(exe: &Path, data: &Path) -> Result<PathBuf> {
         fs::create_dir_all(dir).at(dir)?;
     }
     if cfg!(windows) {
-        let out = Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &windows_script(exe, &at)])
-            .output()?;
-        if !out.status.success() {
-            return fail(format!("the Start menu link was not made: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        // a link made a moment ago may still be held (the search indexer, Explorer): Save() fails, a second
+        // later it works (seen on Windows 11 with install run twice)
+        let mut tries = 0;
+        loop {
+            let out = Command::new("powershell")
+                .args(["-NoProfile", "-NonInteractive", "-Command", &windows_script(exe, &at)])
+                .output()?;
+            tries += 1;
+            if out.status.success() {
+                break;
+            }
+            if tries == 3 {
+                let said = String::from_utf8_lossy(&out.stderr);
+                return fail(format!("the Start menu link was not made: {}", said.trim()));
+            }
+            std::thread::sleep(std::time::Duration::from_secs(1));
         }
     } else if cfg!(target_os = "macos") {
         let macos = at.join("Contents/MacOS");
