@@ -243,6 +243,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   `t("key")` of the scripts with its text (the link of the avatar viewer had taken `open_file` a second time, so
   the link of a file without a name read "Open the file"; now `photo_file`); the check of what the pages run
   covers every carried script and page
+- [x] T061 [US10] `src/web/assets/messages.js`: each name of who reacted is a button that opens their card
+  (`openSender`, as the author of a message). Checked in headless Chrome on `examples/demo-screenshot.rs`
 
 ## Phase 10: Polish and cross-cutting
 
