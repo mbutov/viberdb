@@ -182,7 +182,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 
 `CHAT` is an id from `chats`, an exact name, a unique part of a name, or the phone number of the other
 person in a direct chat; an ambiguous name fails with the list of candidates. Times are local,
-`YYYY-MM-DD[ HH:MM[:SS]]`.
+`YYYY-MM-DD[ HH:MM[:SS]]`, or `@MS` (the `ts` of a record, exact: for paging).
 
 ## Message records
 

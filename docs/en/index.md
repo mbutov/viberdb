@@ -180,7 +180,8 @@ viberdb decrypt -o viber-plain.db     # a plain SQLite copy for other tools
 
 A chat is given by its id, its exact name, a unique part of the name or, for a direct chat, the phone
 number of the other person; an ambiguous name fails with the list of candidates.
-Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`.
+Times are local, `YYYY-MM-DD[ HH:MM[:SS]]`, or `@MS`: the milliseconds of the field `ts` of a
+record, exact (to go page by page without losing the messages of one second).
 
 Names are compared without case, "ё" as "е" and without the marks Viber puts around some names. A
 phone is found in any form (`+375 29 123-45-67`, `80291234567`, `(029) 123 45 67`): only the digits

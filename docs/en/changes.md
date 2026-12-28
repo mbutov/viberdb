@@ -48,6 +48,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   and Russian, a narrow screen; the header shows the icons, the version and the site, and offers an update when a
   newer version is out (the only thing the pages may change: `upgrade`, then the server restarts in place).
   Ctrl+C stops it.
+* `--since` and `--until` also take `@MS`, the milliseconds of the field `ts` of a record: exact, so going
+  page by page does not lose the messages of one second (the web interface pages so).
 
 ## 0.11.0
 
