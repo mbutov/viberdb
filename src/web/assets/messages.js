@@ -148,6 +148,8 @@ async function load(args, where) {
       v.feed.append(...nodes);
     }
     for (const r of reactions) addReaction(r);
+    if (v.order.length) v.feed.querySelector(":scope > p.empty")?.remove();
+    else if (!v.feed.querySelector(":scope > p.empty")) v.feed.append(el("p", { class: "empty" }, t("no_messages")));
     days();
     return fresh.length;
   } finally {
@@ -331,6 +333,7 @@ function body(m) {
     default:
   }
   if (m.text) parts.push(el("div", { class: "text" }, linked(m.text)));
+  else if (m.type === "type0") parts.push(el("div", { class: "missing" }, t("pt_type0")));
   else if (!parts.length) parts.push(el("div", { class: "missing" }, t(m.type === "service" ? "service" : "unknown_type") + " (" + m.type + ")"));
   return parts;
 }

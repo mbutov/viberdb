@@ -420,20 +420,23 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     fs::write(v.profile.join(PHONE).join("Avatars").join("av-alice"), "alice, newer").unwrap();
     v.backup(&[]);
     let dir = v.backup_dir();
-    let mut child = Command::new(BIN)
-        .args(["--backup", dir.to_str().unwrap(), "web", "--no-open"])
-        .env("XDG_CACHE_HOME", v.cache())
-        .env("VIBERDB_CONFIG", v.dir.path().join("config.toml"))
-        .env("HOME", v.dir.path())
-        .env("LOCALAPPDATA", v.dir.path())
-        .env("VIBERDB_NO_UPDATE_CHECK", "1")
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    // killed also when an assert fails, else the server is left running
+    let mut web = Killed(
+        Command::new(BIN)
+            .args(["--backup", dir.to_str().unwrap(), "web", "--no-open"])
+            .env("XDG_CACHE_HOME", v.cache())
+            .env("VIBERDB_CONFIG", v.dir.path().join("config.toml"))
+            .env("HOME", v.dir.path())
+            .env("LOCALAPPDATA", v.dir.path())
+            .env("VIBERDB_NO_UPDATE_CHECK", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
     let mut line = String::new();
-    std::io::BufReader::new(child.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    std::io::BufReader::new(web.0.stderr.take().unwrap()).read_line(&mut line).unwrap();
     let link = line.split_whitespace().find(|w| w.starts_with("http://")).unwrap_or_else(|| panic!("{line}"));
     let (host, key) = link.trim_start_matches("http://").split_once("/?key=").unwrap();
     let (status, head, _) = web_get(host, &format!("/?key={key}"), "");
@@ -459,8 +462,16 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert_eq!((status, body.as_str()), (200, r#"{"avatars":[]}"#));
     files_of_messages_are_served(host, &cookie);
     assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
-    let _ = child.kill();
-    let _ = child.wait();
+}
+
+/// A child process killed when it goes out of scope.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
 }
 
 /// The files of messages the copy kept, named by chat, time and token.
