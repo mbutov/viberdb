@@ -103,7 +103,7 @@ pub fn main() -> ExitCode {
     if checked.is_ok() {
         start_service_web(&cmd, &mut out);
     }
-    let ctx = Ctx { source: a.src.spec() };
+    let ctx = Ctx { source: a.src.spec(), cancel: None };
     let r = checked.and_then(|()| cmd.run(&ctx, &mut out)).and_then(|status| {
         out.flush()?; // a closed pipe shows up here for short outputs
         Ok(status)

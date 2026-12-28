@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
@@ -17,6 +18,22 @@ use crate::mcp::{self, Ran};
 pub struct Api {
     pub source: SourceSpec,
     pub refresh: AtomicBool,
+}
+
+/// How long a call of a tool may run: then its queries stop and the page gets an error (a thread of the
+/// server and the cache are not held by a query nobody waits for).
+const CALL_TIME: Duration = Duration::from_secs(120);
+
+/// Sets `cancel` once `after` has passed, unless the returned sender is dropped first.
+fn watchdog(cancel: &Arc<AtomicBool>, after: Duration) -> mpsc::Sender<()> {
+    let (done, wait) = mpsc::channel::<()>();
+    let cancel = cancel.clone();
+    std::thread::spawn(move || {
+        if wait.recv_timeout(after) == Err(mpsc::RecvTimeoutError::Timeout) {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    });
+    done
 }
 
 /// `GET /api/tools`: the tools with their input schemas.
@@ -33,7 +50,14 @@ impl Api {
             _ => return Response::json(400, &json!({"error": "the arguments must be a JSON object"})),
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        match mcp::run_tool(&self.source, &self.refresh, tool, &args, &cancel) {
+        let watchdog = watchdog(&cancel, CALL_TIME);
+        let ran = mcp::run_tool(&self.source, &self.refresh, tool, &args, &cancel);
+        drop(watchdog);
+        if cancel.load(Ordering::Relaxed) {
+            let error = format!("the call took longer than {} s and was stopped", CALL_TIME.as_secs());
+            return Response::json(503, &json!({"error": error}));
+        }
+        match ran {
             Ran::Refused(e) => Response::json(400, &json!({"error": e})),
             Ran::Error(e) => Response::json(500, &json!({"error": e})),
             Ran::Done { page, call, failed } => Response::json(
@@ -122,4 +146,22 @@ fn changed(path: &Path) -> i64 {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(0))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The watchdog cancels a call that runs past its time, and leaves alone one that ended before.
+    #[test]
+    fn the_watchdog_cancels_only_a_call_that_runs_too_long() {
+        let late = Arc::new(AtomicBool::new(false));
+        let _running = watchdog(&late, Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(late.load(Ordering::Relaxed));
+        let done = Arc::new(AtomicBool::new(false));
+        drop(watchdog(&done, Duration::from_millis(50)));
+        std::thread::sleep(Duration::from_millis(500));
+        assert!(!done.load(Ordering::Relaxed));
+    }
 }

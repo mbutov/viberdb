@@ -61,7 +61,7 @@ pub fn upgrade(server: &Server) -> Response {
         Err(e) => return Response::json(500, &json!({"error": e})),
     };
     let mut page = Page::new(0, 10, std::sync::Arc::default());
-    let ctx = Ctx { source: server.api.source.clone() };
+    let ctx = Ctx { source: server.api.source.clone(), cancel: None };
     match command.run(&ctx, &mut page) {
         Ok(Status::Ok) => {
             let line = page.lines.join("\n");
