@@ -201,7 +201,12 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("chats.js", include_str!("../src/web/assets/chats.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),
         ("search.js", include_str!("../src/web/assets/search.js")),
+        ("people.js", include_str!("../src/web/assets/people.js")),
+        ("dates.js", include_str!("../src/web/assets/dates.js")),
+        ("live.js", include_str!("../src/web/assets/live.js")),
+        ("state.js", include_str!("../src/web/assets/state.js")),
         ("i18n.js", include_str!("../src/web/assets/i18n.js")),
+        ("login.html", include_str!("../src/web/assets/login.html")),
         ("app.css", include_str!("../src/web/assets/app.css")),
     ] {
         for bad in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "style="]
@@ -460,4 +465,94 @@ fn a_source_that_cannot_be_read_stops_it_before_it_listens() {
     let out = Command::new(BIN).args(["--plain", "/nonexistent/viber.db", "web", "--no-open"]).output().unwrap();
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).starts_with("viberdb web: "), "{out:?}");
+}
+
+/// The keys of each language of `i18n.js` (`TEXTS = { en: { key: "text", ... }, ru: { ... } }`), in order, a
+/// key as often as it is written; the texts are skipped, so a colon in one is no key.
+fn i18n_keys(src: &str) -> Vec<(String, Vec<String>)> {
+    let body = &src[src.find("const TEXTS = {").expect("TEXTS") + "const TEXTS = {".len()..];
+    let mut langs: Vec<(String, Vec<String>)> = Vec::new();
+    let (mut depth, mut word, mut chars) = (0, String::new(), body.chars().peekable());
+    while let Some(c) = chars.next() {
+        match c {
+            '"' => {
+                while let Some(s) = chars.next() {
+                    match s {
+                        '\\' => {
+                            chars.next();
+                        }
+                        '"' => break,
+                        _ => {}
+                    }
+                }
+                word.clear();
+            }
+            '/' if chars.peek() == Some(&'/') => {
+                for s in chars.by_ref() {
+                    if s == '\n' {
+                        break;
+                    }
+                }
+                word.clear();
+            }
+            '{' => {
+                depth += 1;
+                word.clear();
+            }
+            '}' => {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+                word.clear();
+            }
+            ':' => {
+                let key = std::mem::take(&mut word);
+                match depth {
+                    0 => langs.push((key, Vec::new())),
+                    _ => langs.last_mut().expect("a language").1.push(key),
+                }
+            }
+            c if c.is_ascii_alphanumeric() || c == '_' => word.push(c),
+            _ => word.clear(),
+        }
+    }
+    langs
+}
+
+#[test]
+fn every_text_of_the_pages_is_there_once_in_both_languages() {
+    let langs = i18n_keys(include_str!("../src/web/assets/i18n.js"));
+    assert_eq!(langs.iter().map(|(l, _)| l.as_str()).collect::<Vec<_>>(), ["en", "ru"]);
+    for (lang, keys) in &langs {
+        let mut seen = std::collections::BTreeSet::new();
+        let twice: Vec<&String> = keys.iter().filter(|k| !seen.insert(*k)).collect();
+        assert!(twice.is_empty(), "{lang}: written twice (the later one wins): {twice:?}");
+    }
+    let set = |i: usize| langs[i].1.iter().cloned().collect::<std::collections::BTreeSet<String>>();
+    let (en, ru) = (set(0), set(1));
+    assert_eq!(en.difference(&ru).collect::<Vec<_>>(), Vec::<&String>::new(), "only in en");
+    assert_eq!(ru.difference(&en).collect::<Vec<_>>(), Vec::<&String>::new(), "only in ru");
+    // every literal t("key") of the scripts has its text (keys made of parts, as "role_" + r, are not literal)
+    for (name, text) in [
+        ("app.js", include_str!("../src/web/assets/app.js")),
+        ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("dates.js", include_str!("../src/web/assets/dates.js")),
+        ("live.js", include_str!("../src/web/assets/live.js")),
+        ("messages.js", include_str!("../src/web/assets/messages.js")),
+        ("people.js", include_str!("../src/web/assets/people.js")),
+        ("search.js", include_str!("../src/web/assets/search.js")),
+        ("state.js", include_str!("../src/web/assets/state.js")),
+    ] {
+        for (at, _) in text.match_indices("t(\"") {
+            // t itself, not the end of a longer name (new Event("change"))
+            if text[..at].ends_with(|c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.') {
+                continue;
+            }
+            let part = &text[at + 3..];
+            let key = &part[..part.find('"').expect("a closing quote")];
+            let literal = part[key.len() + 1..].starts_with([')', ',']);
+            assert!(!literal || en.contains(key), "{name}: t(\"{key}\") has no text");
+        }
+    }
 }

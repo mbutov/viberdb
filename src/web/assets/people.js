@@ -147,7 +147,7 @@ function viewPhoto(list, i) {
       list.length > 1 ? el("span", { class: "photo-size" }, (i + 1) + " / " + list.length) : null,
       list.length > 1 ? arrow(1, "\u2192", t("photo_older")) : null,
       el("span", {}, caption), size,
-      el("a", { href: src, target: "_blank", rel: "noopener" }, t("open_file")),
+      el("a", { href: src, target: "_blank", rel: "noopener" }, t("photo_file")),
       el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))));
   if (!d.open) d.showModal();
 }
