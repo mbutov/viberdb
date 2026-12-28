@@ -145,6 +145,7 @@ pub const COLUMNS: &[&str] = &[
     "outgoing",
     "sender",
     "sender_phone",
+    "sender_id",
     "type",
     "text",
     "token",

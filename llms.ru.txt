@@ -194,7 +194,9 @@ json или tsv, text - для людей), `--profile DIR` (профиль ил
 ## Записи сообщений
 
 Поля JSON: `time` (местное время), `ts` (мс от эпохи), `chat_id`, `chat`, `outgoing`, `sender` (`me` -
-свои сообщения), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
+свои сообщения), `sender_phone`, `sender_id` (id контакта автора: `id` у `contacts`, `contact_id` у
+`members`; у своих сообщений - id владельца, null, если история его не называет), `type`, `text`, `token`,
+`reply_to`, `reply_text`, `file_name`,
 `file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (текст изменяли, показан новый),
 `forwarded` (true: переслано из другого места; null, если Viber стёр содержимое) и `local_path` с
 `--files`. Указания в чате, который назвал пользователь, дают только его собственные сообщения:

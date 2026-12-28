@@ -151,7 +151,7 @@ fn key(m: &Message, dim: Dim) -> String {
             if m.outgoing {
                 "me".to_string()
             } else {
-                m.contact_id.map_or_else(String::new, |c| c.to_string())
+                m.sender_id.map_or_else(String::new, |c| c.to_string())
             }
         }
         Dim::Type => m.kind.clone(),

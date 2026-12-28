@@ -222,8 +222,10 @@ export async function openChatPeople(chat) {
   return openMembers(chat);
 }
 
-/// Opens the card of the author of message `m` in `chat`: the contact of the chat with its phone or name.
+/// Opens the card of the author of message `m` in `chat`: by its `sender_id` (the owner's for an own message), or
+/// for a record without one the contact of the chat with its phone or name.
 export async function openSender(chat, m) {
+  if (m.sender_id != null) return openPerson(m.sender_id, { name: m.outgoing ? t("me") : m.sender, phone: m.sender_phone || "" });
   try {
     const r = await call("contacts", { chat: String(chat.id), grep: m.sender_phone || m.sender });
     const c = r.records.find((x) => (m.sender_phone && x.phone === m.sender_phone) || x.name === m.sender) || (r.records.length === 1 ? r.records[0] : null);

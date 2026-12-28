@@ -92,8 +92,7 @@ fn members(data: &Data, chat: &Chat, all: bool) -> Result<Vec<Member>> {
     let roles = data.roles()?;
     let mut counts: HashMap<i64, (u64, i64)> = HashMap::new();
     data.messages(&Query { chat_ids: Some(&[chat.id]), ..Default::default() }, |m| {
-        let who = if m.outgoing { Some(data.self_id) } else { m.contact_id };
-        if let Some(w) = who {
+        if let Some(w) = m.sender_id {
             let c = counts.entry(w).or_insert((0, 0));
             c.0 += 1;
             c.1 = c.1.max(m.ts_ms());

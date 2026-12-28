@@ -92,8 +92,8 @@ pub struct Message {
     pub local_path: Option<String>,
     /// a call (type `call`, spec 009)
     pub call: Option<Call>,
-    /// the contact of the sender (not in the record: `sender` names it)
-    pub contact_id: Option<i64>,
+    /// the contact of the sender: the owner's for an own message, None when the history does not name one
+    pub sender_id: Option<i64>,
     /// a link message: the URL and the title of its preview (`Info.URL`, `Title`; not in the record, spec 010)
     pub link: Option<(String, Value)>,
 }
@@ -109,6 +109,7 @@ impl Message {
         m.insert("outgoing".into(), Value::Bool(self.outgoing));
         m.insert("sender".into(), Value::from(self.sender.clone()));
         m.insert("sender_phone".into(), self.sender_phone.clone().map_or(Value::Null, Value::from));
+        m.insert("sender_id".into(), self.sender_id.map_or(Value::Null, Value::from));
         m.insert("type".into(), Value::from(self.kind.clone()));
         m.insert("text".into(), self.text.clone());
         m.insert("token".into(), self.token.clone());

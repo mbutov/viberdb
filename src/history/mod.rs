@@ -362,6 +362,7 @@ mod tests {
                 "outgoing",
                 "sender",
                 "sender_phone",
+                "sender_id",
                 "type",
                 "text",
                 "token",
