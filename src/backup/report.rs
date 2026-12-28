@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use super::manifest::{self, AccountEntry};
-use super::{Outcome, accounts, filter, history};
+use super::{Outcome, accounts, filter, history, in_place};
 use crate::base::error::Result;
 use crate::base::paths::show;
 use crate::history::Data;
@@ -18,6 +18,7 @@ use crate::store::profile::Profile;
 pub fn open(dir: &Path, account: Option<&str>) -> Result<(PathBuf, AccountEntry)> {
     let m = manifest::load(dir)?;
     let entry = m.pick(account)?.clone();
+    in_place::recover(dir, &entry);
     Ok((manifest::path_in(dir, &entry.history), entry))
 }
 
@@ -36,6 +37,7 @@ pub fn info(dir: &Path) -> Result<Map<String, Value>> {
         let mut v = account_info(a);
         let path = manifest::path_in(dir, &a.history);
         if !a.history.is_empty() && path.is_file() {
+            in_place::recover(dir, a);
             let origins = history::origins(&path)?;
             if !origins.is_empty() {
                 v["origins"] = origins.into();
@@ -91,6 +93,7 @@ pub fn dry_run(
         r.insert("messages_skipped".into(), sum(&skipped).into());
         let (mut copy_chats, mut copy_messages) = (0_usize, 0_i64);
         if let Some(e) = m.as_ref().and_then(|m| m.account(&acc.id)).filter(|e| !e.history.is_empty()) {
+            in_place::recover(dir, e);
             let copy = Data::open(&manifest::path_in(dir, &e.history), Some(&acc.id))?;
             let skip = filter.skipped(&copy, true, |_| ())?;
             for c in copy.chats()?.iter().filter(|c| skip.contains(&c.id) && c.messages > 0) {

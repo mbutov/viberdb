@@ -13,6 +13,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   row, or messages of the same time, no longer end the paging; "No messages in this chat" goes away with the
   first message; more than a hundred new messages of a backup copy are all loaded; a chat opened while a
   found message was loading does not get messages of the other chat (#301).
+* `backup DIR` and the backup service write only the changed part of the history into the copy, not the whole
+  history: about 200 KB instead of 96 MB per update on a history of 175 000 messages. Changes of Viber that no
+  command shows (counters of comments, contacts of strangers) do not write anything (#288).
 
 ## 0.12.1
 

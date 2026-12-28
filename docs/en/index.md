@@ -575,7 +575,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
 * A run prints a record per account: `account`, `path`, `state`, `messages`, `new_messages`, `files`
   (copied by this run), `missing_files` (never downloaded on this machine), `deleted`, `bytes`; exit
   code 0, nothing on stderr. A second run at the same time fails with code 1 and changes nothing.
-  When the profile did not change, nothing is written.
+  When the profile did not change, nothing is written; when it did, only the changed part of the history
+  is, in one transaction, so an interrupted run leaves the copy readable, and the next run finishes the work.
+  Copy `DIR` elsewhere when no update is running, or check the result with `backup --check`.
 * What is in `DIR`: `viberdb-backup.json` (the manifest: accounts, machine, Viber and schema versions,
   every file with its size and MD5), `README.txt`, and per account `<phone>/history-<N>.db` (the
   history; the manifest names the current one), `files/`, `avatars/`, `previous/` (the history before

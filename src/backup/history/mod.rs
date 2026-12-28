@@ -5,6 +5,7 @@
 //! over.
 
 mod carry;
+mod in_place;
 mod merge;
 mod sides;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+pub use self::in_place::update;
 pub use self::merge::Forget;
 use self::merge::{Mode, Skip, load_messages, merge};
 use crate::base::error::Result;
@@ -172,16 +174,14 @@ pub fn build(work: &Path, old: Option<&Path>, phone: &str, now_ms: i64) -> Resul
     build_forgetting(work, old, phone, now_ms, (&Forget::Nothing, &HashSet::new()))
 }
 
-/// The page copy at `work` made ready to be a history: no foreign keys (as Viber; the bundled SQLite turns
+/// The page copy `con` made ready to be a history: no foreign keys (as Viber; the bundled SQLite turns
 /// them on, and rows are carried over in any order, so a cascade must not delete anything), no triggers, the
 /// tables of viberdb, without the messages of the chats of `skip` (spec 021).
-fn prepare(work: &Path, skip: &HashSet<i64>) -> Result<Connection> {
-    let con = Connection::open(work)?;
+fn prepare(con: &Connection, skip: &HashSet<i64>) -> Result<()> {
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
-    drop_triggers(&con)?;
-    viberdb_tables(&con)?;
-    strip(&con, skip)?;
-    Ok(con)
+    drop_triggers(con)?;
+    viberdb_tables(con)?;
+    strip(con, skip)
 }
 
 /// `build`, with the deletions of the owner leaving the history where `forget` says (spec 020), and without
@@ -195,7 +195,8 @@ pub fn build_forgetting(
     now_ms: i64,
     (forget, skip): (&Forget, &HashSet<i64>),
 ) -> Result<Built> {
-    let con = prepare(work, skip)?;
+    let con = Connection::open(work)?;
+    prepare(&con, skip)?;
     let mut dropped = Vec::new();
     let mut new_messages = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
     if let Some(old) = old {
@@ -407,8 +408,16 @@ pub fn drop_skipped(path: &Path, skip: &HashSet<i64>) -> Result<()> {
     }
     let con = Connection::open(path)?;
     con.execute_batch("PRAGMA foreign_keys = OFF")?;
-    temp_ids(&con, "vdb_skip", skip)?;
-    sql::drop_empty_chats(&con)?;
+    drop_skipped_in(&con, skip)
+}
+
+/// `drop_skipped` on an open history.
+fn drop_skipped_in(con: &Connection, skip: &HashSet<i64>) -> Result<()> {
+    if skip.is_empty() {
+        return Ok(());
+    }
+    temp_ids(con, "vdb_skip", skip)?;
+    sql::drop_empty_chats(con)?;
     con.execute_batch("drop table temp.vdb_skip")?;
     Ok(())
 }

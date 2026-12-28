@@ -73,12 +73,13 @@ stays (FR-006); for an avatar, the last added one is the newest (FR-028).
 
 ```text
 none -> first run -> generation 1
-generation N -> profile changed (fingerprint) -> generation N+1 (new file, then manifest)
+generation N -> profile changed (content) -> generation N updated in place, then manifest (research R12)
+generation N -> cannot be updated in place -> generation N+1 (new file, then manifest)
 generation N -> profile did not change -> generation N (nothing is written)
 generation N -> profile schema is newer (known) -> previous/... + generation N+1 in the new schema
 generation N -> profile schema is unknown -> unsupported/... + generation N, exit code 1
 generation N -> account is not in the profile -> generation N, in_profile = false
-run interrupted -> generation N and manifest are the previous ones, new files are extra
+run interrupted -> generation N whole (before or after the update, `.history-update` marks it), new files are extra
 ```
 
 ## Backup message (`--backup` record)

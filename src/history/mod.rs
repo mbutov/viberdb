@@ -62,7 +62,11 @@ pub struct Data {
 
 impl Data {
     pub fn open(path: &Path, account_id: Option<&str>) -> Result<Data> {
-        let con = sqlite::open_ro(path)?;
+        Data::on(sqlite::open_ro(path)?, account_id)
+    }
+
+    /// The history of an open connection.
+    pub fn on(con: Connection, account_id: Option<&str>) -> Result<Data> {
         let mut contacts = Vec::new();
         let mut by_id = HashMap::new();
         {
@@ -127,7 +131,11 @@ impl Data {
         let chats = crate::viber::merge::chats(&self.con, "main")?;
         let where_ = if without.is_empty() { String::new() } else { format!(" where ChatID {without}") };
         queries.push(format!("select * from ({chats}){where_} order by 1"));
-        queries.push(format!("select * from ({}) order by 1", crate::viber::merge::contacts(&self.con, "main")?));
+        queries.push(format!(
+            "select * from ({}) where {} order by 1",
+            crate::viber::merge::contacts(&self.con, "main")?,
+            sql::shown_contacts(self.layout)
+        ));
         for query in queries {
             let mut st = self.con.prepare(&query)?;
             let columns = st.column_count();

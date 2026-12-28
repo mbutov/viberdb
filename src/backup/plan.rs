@@ -221,6 +221,7 @@ pub(super) fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf,
             Source::Copy(dir) => {
                 let m = manifest::load(dir)?;
                 let Some(e) = m.account(id).filter(|e| !e.history.is_empty()) else { continue };
+                super::in_place::recover(dir, e);
                 manifest::path_in(dir, &e.history)
             }
             other => match other.histories().and_then(|list| list.iter().find(|(acc, _)| acc == id)) {

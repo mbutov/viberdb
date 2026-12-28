@@ -408,6 +408,9 @@ Layers in detail:
   * `plan.rs` - the plan of an account (`Plan`): a history whose profile
     changed by the fingerprint of the cache pages (or its content), files
     not yet in the copy, the deletions of the owner; the free space.
+  * `in_place.rs` - the current history updated in one transaction, only
+    the changed rows (research R12), its mark and what follows an
+    interruption; else `generation.rs` writes a new file.
   * `generation.rs` - what a plan writes: the files, the next history
     generation (the previous one kept aside on a schema change, an
     unknown schema kept aside), the removal of earlier generations, the
@@ -425,7 +428,8 @@ Layers in detail:
     meeting of two schemas), `sides.rs` (contacts and chats matched, the
     journal of members), `merge.rs` (the fate of each message, its mark and
     reactions), `carry.rs` (the rows written, by the tables of
-    `viber::merge`).
+    `viber::merge`), `in_place.rs` (the rows that differ written into the
+    current history).
 * `cmd/follow.rs` - `watch` and `events`: event records from the cache and the
   deletion journal (`store/journal.rs`) merged by time (`history/follow.rs`); cursor checks (ahead, older than the
   journal, gaps). A watcher keeps nothing of the history: it looks at the

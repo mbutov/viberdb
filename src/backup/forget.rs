@@ -208,6 +208,7 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
     let mut m = manifest::load(dir)?;
     let (mut rows, mut notes, mut removals) = (Vec::new(), Vec::new(), Vec::new());
     for entry in &mut m.accounts {
+        super::in_place::roll_back(dir, entry);
         let (tokens, back) = forget_account(dir, entry, f, dry_run, (&mut rows, &mut removals))?;
         if !tokens.is_empty() && !f.files_only {
             let journal = cache_dir.join(format!("{}.deleted.db", entry.id));

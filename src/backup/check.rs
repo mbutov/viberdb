@@ -8,7 +8,7 @@ use serde_json::Map;
 
 use super::files::copy_file;
 use super::manifest::{self, AccountEntry};
-use super::{Outcome, lock};
+use super::{Outcome, in_place, lock};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::abspath;
 use crate::base::sqlite;
@@ -49,10 +49,13 @@ fn history_sound(path: &Path) -> bool {
 /// the history.
 pub fn check(dir: &Path, repair: bool) -> Result<Outcome> {
     let dir = abspath(dir);
-    let m = manifest::load(&dir)?;
+    manifest::load(&dir)?;
     let _lock = lock(&dir)?;
+    // under the lock: an update may have ended meanwhile
+    let mut m = manifest::load(&dir)?;
     let mut c = Checker { dir: &dir, repair, notes: Vec::new() };
     let mut failed = c.leftovers()?;
+    c.interrupted(&mut m)?;
     let mut rows = Vec::new();
     for a in &m.accounts {
         let n = c.account(a);
@@ -106,6 +109,26 @@ impl Checker<'_> {
         Ok(failed)
     }
 
+    /// Updates in place that were interrupted: SQLite rolls back what was not committed, and `repair` records
+    /// the history as it is in the manifest.
+    fn interrupted(&mut self, m: &mut manifest::Manifest) -> Result<()> {
+        let mut settled = false;
+        for a in &mut m.accounts {
+            in_place::roll_back(self.dir, a);
+            if self.repair && in_place::settle(self.dir, a) {
+                self.say(&a.history, "an update was interrupted, recorded as it is");
+                settled = true;
+            }
+        }
+        if settled {
+            manifest::save(self.dir, m)?;
+            for a in &m.accounts {
+                in_place::unmark(self.dir, a);
+            }
+        }
+        Ok(())
+    }
+
     fn account(&mut self, a: &AccountEntry) -> Counts {
         let mut n = Counts::default();
         self.histories(a, &mut n);
@@ -118,7 +141,10 @@ impl Checker<'_> {
     fn histories(&mut self, a: &AccountEntry, n: &mut Counts) {
         if !a.history.is_empty() {
             let path = manifest::path_in(self.dir, &a.history);
-            let what = file_problem(&path, a.history_size, &a.history_md5)
+            let interrupted = in_place::interrupted(self.dir, a);
+            let what = interrupted
+                .then_some("an update was interrupted; the next `backup` or --repair records the history")
+                .or_else(|| file_problem(&path, a.history_size, &a.history_md5))
                 .or_else(|| (!history_sound(&path)).then_some("damaged (SQLite integrity check)"));
             if let Some(what) = what {
                 self.say(&a.history, what);
@@ -158,6 +184,10 @@ impl Checker<'_> {
         let mut present = Vec::new();
         files_under(self.dir, &self.dir.join(&a.id), &mut present);
         present.sort();
+        if in_place::interrupted(self.dir, a) {
+            // said with the history already
+            present.retain(|r| !r.ends_with(in_place::MARK) && *r != format!("{}-journal", a.history));
+        }
         for rel in present.iter().filter(|r| !known.contains(r.as_str())) {
             if self.repair && fs::remove_file(manifest::path_in(self.dir, rel)).is_ok() {
                 self.say(rel, "extra, removed");
