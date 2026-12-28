@@ -1,7 +1,7 @@
 //! Pages of the cache: decrypted from a snapshot of the live files, and the header of page 1.
 
 use std::fs::File;
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io;
 
 use crate::base::error::{Result, fail};
 use crate::store::live::Snapshot;
@@ -41,8 +41,18 @@ pub(super) fn read_counter(file: &File) -> io::Result<u32> {
     Ok(u32::from_be_bytes(b))
 }
 
+/// Writes `buf` at `offset` by position, not by the shared file position (the descriptor is kept and shared).
 pub(super) fn write_at(file: &File, buf: &[u8], offset: u64) -> io::Result<()> {
-    let mut f = file;
-    f.seek(SeekFrom::Start(offset))?;
-    f.write_all(buf)
+    let mut done = 0;
+    while done < buf.len() {
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::write_at(file, &buf[done..], offset + done as u64)?;
+        #[cfg(windows)]
+        let n = std::os::windows::fs::FileExt::seek_write(file, &buf[done..], offset + done as u64)?;
+        if n == 0 {
+            return Err(io::Error::from(io::ErrorKind::WriteZero));
+        }
+        done += n;
+    }
+    Ok(())
 }

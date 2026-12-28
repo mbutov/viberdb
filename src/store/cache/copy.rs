@@ -24,8 +24,18 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
     let _interrupt = crate::base::interrupt::RemoveOnInterrupt::new(part.path());
     paths::chmod(part.path(), 0o600).at(part.path())?;
-    let mut from = File::open(&cache.db).at(&cache.db)?;
-    io::copy(&mut from, part.as_file_mut()).at(part.path())?;
+    // by positions on the kept descriptor (`kept`), which other threads read too
+    let from = super::kept(&cache.db).at(&cache.db)?;
+    let mut buf = vec![0u8; 1 << 20];
+    let mut at = 0u64;
+    loop {
+        let n = crate::store::io::read_some(&from, &mut buf, at);
+        if n == 0 {
+            break;
+        }
+        io::Write::write_all(part.as_file_mut(), &buf[..n]).at(part.path())?;
+        at += n as u64;
+    }
     part.as_file().sync_all().at(part.path())?;
     persist(part.into_temp_path(), out)
 }
@@ -33,18 +43,24 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
 /// The fingerprint of the cache of an account, taken under its lock (no sync changes it meanwhile).
 pub fn fingerprint(cache: &Cache) -> Result<String> {
     let _lock = lock_account(cache)?;
-    fingerprint_file(&cache.db)
+    let file = super::kept(&cache.db).at(&cache.db)?;
+    fingerprint_of(&file, &cache.db)
 }
 
 /// The fingerprint of a page copy of viber.db (the cache or a copy of it): SHA-256 over the page size,
 /// the number of pages and the nonce of every page. A nonce is new with every write of a page, so equal
 /// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read. A database
 /// without nonces (plain, or SEE with a reserve below 12; spec 016) gives the bytes of its pages instead.
+#[cfg(test)]
 pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
+    fingerprint_of(&File::open(path).at(path)?, path)
+}
+
+/// The fingerprint of the open file of `path`.
+fn fingerprint_of(file: &File, path: &Path) -> Result<String> {
     use sha2::{Digest, Sha256};
-    let file = File::open(path).at(path)?;
     let mut head = [0u8; 100];
-    crate::store::io::read_at(&file, &mut head, 0).at(path)?;
+    crate::store::io::read_at(file, &mut head, 0).at(path)?;
     let layout =
         Layout::from_header(&head).map_err(|e| crate::base::error::Error::Msg(format!("{}: {e}", path.display())))?;
     let pages = u32::try_from(file.metadata().at(path)?.len() / layout.page_size as u64).unwrap_or(u32::MAX);
@@ -52,13 +68,13 @@ pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
     h.update((layout.page_size as u64).to_le_bytes());
     h.update(pages.to_le_bytes());
     if layout.has_nonce() {
-        for nonce in live::read_nonces(&file, layout, pages).at(path)? {
+        for nonce in live::read_nonces(file, layout, pages).at(path)? {
             h.update(nonce);
         }
     } else {
         let mut page = vec![0u8; layout.page_size];
         for i in 0..u64::from(pages) {
-            crate::store::io::read_at(&file, &mut page, i * layout.page_size as u64).at(path)?;
+            crate::store::io::read_at(file, &mut page, i * layout.page_size as u64).at(path)?;
             h.update(&page);
         }
     }

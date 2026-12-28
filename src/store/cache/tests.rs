@@ -574,3 +574,25 @@ fn an_open_database_converted_by_viber_builds_the_cache_anew() {
     assert!(!g.cache.hashes.exists(), "nonces again");
     assert_eq!(g.cache.load_meta().unwrap().reserve, 12);
 }
+
+/// Issue #280: one descriptor of a cache file per process, kept; a file put in its place gets its own.
+#[cfg(unix)]
+#[test]
+fn the_descriptor_of_the_cache_is_kept_for_the_process() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("375000000001.db");
+    fs::write(&path, b"one").unwrap();
+    let a = super::kept(&path).unwrap();
+    let b = super::kept(&path).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&a, &b), "the same file: the same descriptor");
+    let other = dir.path().join("new.db");
+    fs::write(&other, b"two").unwrap();
+    fs::rename(&other, &path).unwrap();
+    let c = super::kept(&path).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&a, &c), "a file built anew: its own descriptor");
+    let mut buf = [0u8; 3];
+    crate::store::io::read_at(&c, &mut buf, 0).unwrap();
+    assert_eq!(&buf, b"two");
+    crate::store::io::read_at(&a, &mut buf, 0).unwrap();
+    assert_eq!(&buf, b"one", "the old one stays open on the old file");
+}

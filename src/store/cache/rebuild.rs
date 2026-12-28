@@ -1,7 +1,7 @@
 //! A cache built from scratch: every page of the live database decrypted into a new file that replaces
 //! the old one.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io::{BufWriter, Write};
 
 use super::pages::{check_key, patch_header, read_counter};
@@ -33,7 +33,7 @@ pub(super) fn rebuild(
     old: Option<&Meta>,
     hooks: &mut Hooks<'_>,
 ) -> Result<SyncReport> {
-    let counter = File::open(&cache.db).and_then(|f| read_counter(&f)).map_or(1, |c| c.wrapping_add(1));
+    let counter = super::kept(&cache.db).and_then(|f| read_counter(&f)).map_or(1, |c| c.wrapping_add(1));
     let built = live::read_consistent(src.db, &mut *hooks.pause, |snap| {
         let part = build(cache, snap, src.key, counter);
         (hooks.read)();
