@@ -3,6 +3,7 @@
 import { call, el, face, mainPane, showError } from "/assets/app.js";
 import { t } from "/assets/i18n.js";
 import { setCurrent } from "/assets/chats.js";
+import { dateField } from "/assets/dates.js";
 
 const PAGE = 100;
 /// The view of the open chat.
@@ -29,8 +30,8 @@ export async function openChat(chat, at = null) {
   // the export of User Story 6: a plain form, so the browser downloads the archive as it comes and can cancel it
   const exportForm = el("form", { class: "filters export", method: "post", action: "/api/export", hidden: true },
     el("input", { type: "hidden", name: "chat", value: chat.id }),
-    el("label", {}, t("f_since"), " ", el("input", { type: "date", name: "since" })),
-    el("label", {}, t("f_until"), " ", el("input", { type: "date", name: "until" })),
+    el("label", {}, t("f_since"), " ", dateField("since")),
+    el("label", {}, t("f_until"), " ", dateField("until")),
     el("label", {}, el("input", { type: "checkbox", name: "deleted" }), t("f_deleted")),
     el("button", { type: "submit" }, t("download")),
     el("span", { class: "hint" }, t("export_hint")));

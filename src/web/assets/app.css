@@ -88,3 +88,16 @@ mark { background: var(--mark); color: inherit; }
 .login .logo { height: 36px; }
 .export[hidden] { display: none; }
 .hint { color: var(--muted); font-size: 12px; flex-basis: 100%; }
+.date-field { position: relative; display: inline-block; }
+input.date { width: 9.5em; }
+input.date.invalid { border-color: var(--warn); }
+.calendar { position: absolute; top: calc(100% + 4px); left: 0; z-index: 10; padding: 8px; width: 16.5em; background: var(--panel);
+  border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 13px; }
+.cal-head, .cal-foot { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.cal-title { font-weight: 600; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin: 6px 0; text-align: center; }
+.cal-wd { color: var(--muted); font-size: 11px; padding: 2px 0; }
+.cal-day { padding: 4px 0; border-color: transparent; background: none; }
+.cal-day:hover { border-color: var(--line); }
+.cal-day.today { border-color: var(--accent); }
+.cal-day.chosen { background: var(--accent); color: var(--panel); }
