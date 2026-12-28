@@ -1,0 +1,19 @@
+# Lints and tests on macOS (Apple Silicon), by hand: `gh workflow run macos.yml --ref BRANCH`. Not on every
+# push: the hosted macOS runners were often not given and the job cancelled (the owner's decision,
+# 2026-12-28). A release tests on macOS too (release.yml).
+name: macos
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: node npm/check.mjs target/debug/viberdb

@@ -446,8 +446,13 @@ Releases:
   version in `Cargo.toml`) releases everything: viberdb per platform (Linux
   static musl, macOS on `macos-latest`, Windows with the C runtime inside);
   the release has `viberdb-*`, `SHA256SUMS` and attestations. On a pull
-  request that changes the platform code or the workflow it only builds (the
-  files stay as artifacts).
+  request that changes the platform code or the workflow it only builds Linux
+  and Windows (the files stay as artifacts).
+* macOS is tested only by hand and in a release (the owner's decision of
+  2026-12-28: the hosted macOS runners were often not given and the job was
+  cancelled): `gh workflow run macos.yml --ref BRANCH` (lints and tests),
+  `gh workflow run release.yml --ref BRANCH` (the binaries), or the CI set on
+  the test Mac mini.
   `viberdb upgrade` finds the newest version tag (the first Rust release was
   still tagged `v0.3.0`). There are no `helper-N` releases any more
   (`helper-4` was the last).
