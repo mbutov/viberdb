@@ -4,7 +4,7 @@ Every route but `GET /` with `?key=` and the login of the network mode needs the
 `Host` the server accepts and, when present, an `Origin` equal to `http://<host>` (research R5). A refused
 request: `403`, `text/plain`, "access refused: open the link viberdb printed", no data.
 
-Every response carries the headers of research R5 (CSP, `nosniff`, `same-origin` referrer, `no-store`, no CORS).
+Every response carries the headers of research R5 (CSP, `nosniff`, `same-origin` referrer, `no-store` except for the avatars, no CORS).
 
 | Method and path | Answer |
 | --- | --- |
@@ -18,7 +18,7 @@ Every response carries the headers of research R5 (CSP, `nosniff`, `same-origin`
 | `POST /api/call/<tool>` | body: the JSON arguments of the MCP tool (`account`, `offset`, `page` too); answer: `{"records", "next", "notes"}` or `{"error"}` (data-model.md) |
 | `GET /api/state[?since=T]` | the state of the backup (data-model.md); with `since`, waits up to 60 s for `changed > T` |
 | `GET /file/<chat>/<message>[?thumb=1]` | the file (or thumbnail) of that message, streamed; `404` when the history names none or it is missing |
-| `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>` | the avatar image; `404` when there is none; with `?n=N`, the N-th avatar the backup copy kept (User Story 10) |
+| `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>` | the avatar image; `404` when there is none; with `?n=N`, the N-th avatar the backup copy kept (User Story 10); `Cache-Control: private, max-age=600` and `Vary: Cookie`, also on the `404`; `no-store` in the network mode |
 | `GET /api/avatars/chat/<id>`, `GET /api/avatars/contact/<id>` | `{"avatars": [{"n", "added"}]}`: the avatars the backup copy kept, oldest first (the source when it is a copy, else the copy of the config; none without one) |
 | `POST /api/export` | body: the arguments of `export` (`chats`, `since`, `until`, options); answer: `application/zip` streamed, `Content-Disposition: attachment; filename="<chat or chats>-<period>.zip"` |
 | `GET /login`, `POST /login` | network mode only: the login page; a right password sets the cookie and `303 /`, a wrong one waits (R11) and shows the page again |

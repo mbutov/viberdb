@@ -88,7 +88,7 @@ function previewType(type) {
 }
 
 /// The pictures of the chats, made once: the list is drawn again on every key of the filter and every new message,
-/// and a new img would load the picture again (the server sends it with no-store). The slot keeps the letter that
+/// and a new img would load the picture again (the browser keeps it ten minutes, in the network mode not at all). The slot keeps the letter that
 /// replaces a picture that failed.
 const faces = new Map();
 

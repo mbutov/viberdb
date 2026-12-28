@@ -453,7 +453,11 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert!(status == 200 && body.contains("\r\nalice\r\n"), "{status}: {body}");
     let (status, _, body) = web_get(host, "/avatar/contact/2?n=2", &cookie);
     assert!(status == 200 && body.contains("alice, newer"), "{status}: {body}");
-    let (status, _, body) = web_get(host, "/avatar/contact/2", &cookie);
+    let (status, head, body) = web_get(host, "/avatar/contact/2", &cookie);
+    assert!(head.contains("Cache-Control: private, max-age=600") && head.contains("Vary: Cookie"), "{head}");
+    assert!(!head.contains("no-store"), "{head}");
+    let (_, refused, _) = web_get(host, "/avatar/contact/2", "");
+    assert!(refused.contains("Cache-Control: no-store"), "a refusal is not kept: {refused}");
     assert!(status == 200 && body.contains("alice, newer"), "the newest without n: {status}: {body}");
     for path in ["/avatar/contact/2?n=3", "/avatar/contact/2?n=0", "/avatar/contact/2?n=x", "/api/avatars/file/2"] {
         assert_eq!(web_get(host, path, &cookie).0, 404, "{path}");

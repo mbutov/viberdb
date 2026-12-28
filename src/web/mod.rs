@@ -202,6 +202,11 @@ impl Server {
         self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).link()
     }
 
+    /// Whether other devices read the history here, with the password (`--listen`).
+    fn is_network(&self) -> bool {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).password().is_some()
+    }
+
     /// The context the commands of a request run in.
     fn ctx(&self) -> crate::cmd::Ctx {
         crate::cmd::Ctx { source: self.api.source.clone(), cancel: None }
