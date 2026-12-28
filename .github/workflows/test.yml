@@ -1,5 +1,6 @@
-# Formatting, lints and tests on every push and pull request (tests on Linux, macOS and Windows); no Viber
-# is needed.
+# Formatting, lints and tests on every push and pull request (tests on Linux and Windows); no Viber is
+# needed. macOS runs by hand (macos.yml) and in a release (release.yml): the hosted macOS runners were often not
+# given and the job cancelled (the owner's decision, 2026-12-28).
 name: test
 
 on:
@@ -33,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

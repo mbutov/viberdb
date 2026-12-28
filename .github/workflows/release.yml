@@ -10,7 +10,8 @@ name: release
 on:
   push:
     tags: ['[0-9]+.[0-9]+.[0-9]+']
-  # a pull request that changes this workflow or the platform code builds everything; only a tag publishes
+  # a pull request that changes this workflow or the platform code builds Linux and Windows (macOS only by a
+  # tag or by hand: its hosted runners are often not given); only a tag publishes
   pull_request:
     paths: ['.github/workflows/release.yml', 'src/base/platform.rs', 'build.rs', 'npm/**', 'mcpb/**']
   # the binaries of any branch on demand (live checks in a VM): `gh workflow run release.yml --ref BRANCH`
@@ -54,6 +55,7 @@ jobs:
           path: dist/
 
   macos-arm64:
+    if: github.event_name != 'pull_request'
     runs-on: macos-latest
     env:
       MACOSX_DEPLOYMENT_TARGET: '13.0'
