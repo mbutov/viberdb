@@ -142,6 +142,11 @@
 
 - **Decision**: `xdg-open` on Linux, `open` on macOS, `explorer` on Windows (the same way `docs` would
   open a page), started detached; a failure is a note on stderr, the server keeps running (edge case).
+  The browser gets `/?code=CODE`, a code that opens one session and expires in 10 minutes, not the secret:
+  the command lines of the opener and of the browser are seen by other users of the computer. A server
+  already running gives the code to a request signed with the secret (`/code`); `viberdb web` checks that a
+  server is alive by `/proof` (a keyed hash of a nonce), so the secret never goes to another program that
+  may hold the port.
 
 ## R13. The constitution
 

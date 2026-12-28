@@ -10,6 +10,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::code;
 use crate::base::paths;
 use crate::cmd::SourceSpec;
 
@@ -21,27 +22,60 @@ fn file(source: &SourceSpec) -> PathBuf {
     paths::cache_dir().join("web").join(format!("{hash}.json"))
 }
 
-/// The link of a server of this version already serving `source` (on `port` when one is asked for).
-pub fn running(source: &SourceSpec, port: Option<u16>) -> Option<String> {
+/// A server running on this computer, found by its record or by the kept secret of the service.
+pub struct Running {
+    pub host: String,
+    pub secret: String,
+}
+
+impl Running {
+    /// The link with the secret (it opens sessions as long as the server keeps the secret).
+    pub fn link(&self) -> String {
+        format!("http://{}/?key={}", self.host, self.secret)
+    }
+
+    /// A link that opens one session, for the browser: a code the server gives to a request signed with the
+    /// secret, after it proved that it holds the secret too.
+    pub fn code_link(&self) -> Option<String> {
+        let nonce = code::nonce().ok()?;
+        let mac = code::mac(&self.secret, &format!("code:{nonce}"));
+        let body = get(&self.host, &format!("/code?nonce={nonce}&mac={mac}"))?;
+        let (proof, c) = body.split_once(' ')?;
+        let real = proof == code::mac(&self.secret, &format!("proof:{nonce}"));
+        (real && !c.is_empty() && c.bytes().all(|b| b.is_ascii_hexdigit()))
+            .then(|| format!("http://{}/?code={c}", self.host))
+    }
+}
+
+/// The server of this version already serving `source` (on `port` when one is asked for).
+pub fn running(source: &SourceSpec, port: Option<u16>) -> Option<Running> {
     let v: Value = serde_json::from_str(&fs::read_to_string(file(source)).ok()?).ok()?;
     let (at, secret) = (u16::try_from(v["port"].as_u64()?).ok()?, v["secret"].as_str()?);
     if v["version"] != env!("CARGO_PKG_VERSION") || port.is_some_and(|p| p != at) {
         return None;
     }
     let host = format!("127.0.0.1:{at}");
-    alive(&host, secret).then(|| format!("http://{host}/?key={secret}"))
+    alive(&host, secret).then(|| Running { host, secret: secret.to_string() })
 }
 
-/// Whether the server on `host` answers the key with a session.
+/// Whether the server on `host` holds `secret`: it answers a nonce with its keyed hash (the secret is not sent:
+/// another program may hold the port).
 pub(super) fn alive(host: &str, secret: &str) -> bool {
-    let Ok(addr) = host.parse::<SocketAddr>() else { return false };
-    let Ok(mut s) = TcpStream::connect_timeout(&addr, Duration::from_secs(1)) else { return false };
-    let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
-    if write!(s, "GET /?key={secret} HTTP/1.1\r\nHost: {host}\r\n\r\n").is_err() {
-        return false;
-    }
-    let mut head = [0u8; 12];
-    s.read_exact(&mut head).is_ok() && head.starts_with(b"HTTP/1.1 303")
+    let Ok(nonce) = code::nonce() else { return false };
+    get(host, &format!("/proof?nonce={nonce}")).is_some_and(|p| p == code::mac(secret, &format!("proof:{nonce}")))
+}
+
+/// The body of a 200 answer of the server on `host` to `GET path`.
+fn get(host: &str, path: &str) -> Option<String> {
+    let addr = host.parse::<SocketAddr>().ok()?;
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(1)).ok()?;
+    s.set_read_timeout(Some(Duration::from_secs(2))).ok()?;
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").ok()?;
+    let mut answer = Vec::new();
+    s.take(64 * 1024).read_to_end(&mut answer).ok()?;
+    let text = String::from_utf8(answer).ok()?;
+    let (head, body) = text.split_once("\r\n\r\n")?;
+    head.starts_with("HTTP/1.1 200").then(|| body.trim().to_string())
 }
 
 /// The record of this server; removed when the server stops (unless a restarted one took it over).

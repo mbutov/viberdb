@@ -46,13 +46,13 @@ pub fn start_service(dir: PathBuf, port: Option<u16>) -> Result<String> {
     let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, port.unwrap_or_else(|| kept::port(&cfg))));
     let listener = bind(addr)?;
     let secret = kept::load_or_make()?;
-    let secret_link = secret.clone();
     let source = copy(dir);
     let record = instance::record(&source, addr.port(), &secret);
     let api = Api { source, refresh: AtomicBool::new(false) };
     let server = Arc::new(Server::new(api, addr, secret, true));
     // the icon in the tray of Windows (FR-026): a click opens the archive
-    super::tray::start_tray(kept::link(addr.port(), &secret_link));
+    let opener = server.clone();
+    super::tray::start_tray(Box::new(move || opener.code_link().ok()));
     thread::spawn(move || {
         let _record = record;
         let _ = accept(&listener, &server, None);
@@ -64,12 +64,12 @@ pub fn start_service(dir: PathBuf, port: Option<u16>) -> Result<String> {
     Ok(format!("http://{addr}/"))
 }
 
-/// The link of the service's server when it runs with the kept secret.
-pub fn running_link() -> Option<String> {
+/// The service's server when it runs with the kept secret.
+pub fn running() -> Option<instance::Running> {
     let (cfg, _) = config::load();
     let secret = kept::read()?;
-    let port = kept::port(&cfg);
-    instance::alive(&format!("127.0.0.1:{port}"), &secret).then(|| kept::link(port, &secret))
+    let host = format!("127.0.0.1:{}", kept::port(&cfg));
+    instance::alive(&host, &secret).then_some(instance::Running { host, secret })
 }
 
 /// `viberdb web --link` (`renew`: `--new-secret`): the link of the service's server and whether it runs now.

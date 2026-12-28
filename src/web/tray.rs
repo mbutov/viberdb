@@ -5,13 +5,13 @@
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The link the icon opens.
-static LINK: OnceLock<String> = OnceLock::new();
+/// The link the icon opens: a new one-time link each time.
+static LINK: OnceLock<Box<dyn Fn() -> Option<String> + Send + Sync>> = OnceLock::new();
 /// Asked to go away (the process ends).
 static GONE: AtomicBool = AtomicBool::new(false);
 
-/// Shows the icon in a thread of its own; `link` is what "Open the archive" opens.
-pub fn start_tray(link: String) {
+/// Shows the icon in a thread of its own; `link` gives what "Open the archive" opens.
+pub fn start_tray(link: Box<dyn Fn() -> Option<String> + Send + Sync>) {
     if LINK.set(link).is_ok() {
         #[cfg(windows)]
         std::thread::spawn(win::run);
@@ -99,8 +99,8 @@ mod win {
     }
 
     fn open() {
-        if let Some(link) = LINK.get() {
-            let _ = crate::setup::browser::open(link);
+        if let Some(link) = LINK.get().and_then(|f| f()) {
+            let _ = crate::setup::browser::open(&link);
         }
     }
 

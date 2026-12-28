@@ -4,6 +4,7 @@
 
 mod about;
 mod api;
+mod code;
 mod export;
 mod files;
 mod guard;
@@ -163,12 +164,33 @@ impl Server {
         if !matches!(access, guard::Access::Refused(_)) || !self.kept {
             return access;
         }
-        let Some(secret) = kept::read() else { return access };
+        self.reread_secret();
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).check(req)
+    }
+
+    /// The server of the service takes the kept secret when it was replaced.
+    fn reread_secret(&self) {
+        let Some(secret) = kept::read() else { return };
         let mut g = self.guard.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !g.has_secret(&secret) {
             *g = Guard::new(secret, self.addr);
         }
-        g.check(req)
+    }
+
+    /// The answers to other viberdb processes of this computer (`Guard::local`): the proof, a one-time code.
+    fn local(&self, req: &http::Request) -> Option<http::Response> {
+        if !matches!(req.path.as_str(), "/proof" | "/code") {
+            return None;
+        }
+        if self.kept {
+            self.reread_secret();
+        }
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).local(req)
+    }
+
+    /// A link that opens one session, for the browser.
+    pub fn code_link(&self) -> Result<String> {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).code_link()
     }
 
     /// The answer that gives a session.
@@ -192,23 +214,25 @@ pub enum Started {
     Running,
 }
 
-/// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound. When a
-/// server of this version already serves the same source, `ready` gets its link and nothing else starts.
+/// Serves the history of `source` until an interruption; `ready` gets the link once the port is bound, and unless
+/// `--no-open` a one-time link for the browser (None when the server gave none). When a server of this version
+/// already serves the same source, `ready` gets its links and nothing else starts.
 /// `default_source`: no option chose the source, so the server of the backup service, when it runs, is the one.
 pub fn serve(
     source: SourceSpec,
     params: &Params,
     default_source: bool,
-    ready: impl FnOnce(&str, Started),
+    ready: impl FnOnce(&str, Started, Option<&str>),
 ) -> Result<()> {
     // the pages show every phone, also of people outside the address book (the owner's choice, 2026-12-28)
     let source = SourceSpec { phones: true, ..source };
     let restarted = std::env::var(SECRET_VAR).is_ok();
     // `--listen` asks for a server on that address: one already running elsewhere is not it
     let reuse = !restarted && params.listen.is_none();
-    let service = (reuse && default_source && params.port.is_none()).then(service::running_link).flatten();
-    if reuse && let Some(link) = service.or_else(|| instance::running(&source, params.port)) {
-        ready(&link, Started::Running);
+    let service = (reuse && default_source && params.port.is_none()).then(service::running).flatten();
+    if reuse && let Some(running) = service.or_else(|| instance::running(&source, params.port)) {
+        let open = (!params.no_open).then(|| running.code_link()).flatten();
+        ready(&running.link(), Started::Running, open.as_deref());
         return Ok(());
     }
     let record_source = source.clone();
@@ -238,7 +262,8 @@ pub fn serve(
     let server = Arc::new(server);
     let record = instance::record(&record_source, addr.port(), &secret);
     interrupt::gentle_stop();
-    ready(&server.link(), Started::New);
+    let open = (!params.no_open).then(|| server.code_link().ok()).flatten();
+    ready(&server.link(), Started::New, open.as_deref());
     if params.idle.is_some() {
         crate::base::platform::detach_console();
     }
