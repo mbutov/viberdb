@@ -30,7 +30,7 @@
   records, the same paging, the same set of commands. `GET /api/tools` gives the tool list (the pages build
   their filter forms from the input schemas, so a new option of `search` shows up without a new page).
 - **Rationale**: FR-015 (the records of the commands, stable fields) and FR-005 (only reading) hold by
-  construction: the MCP tool set already excludes writing commands and writing options (`WRITING`,
+  construction: the MCP tool set already excludes writing commands and writing options (the allowlist `PARAMS`,
   `accepts(..).mcp`). One code path for two front ends.
 - **Alternatives**: hand-made REST routes per command (a second mapping of the parameters to keep in step).
 
