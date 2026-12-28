@@ -526,6 +526,13 @@ schemas (the history with `samples_sql`) and compares it with
 `tests/golden/samples/` (the same file for every schema); the Russian page must
 have the same SQL.
 
+`tests/web_js.rs` tests the JS of the web interface: `node --test` on
+`tests/web-js/*.test.mjs` (alone: `node --test tests/web-js/*.test.mjs`; no npm
+packages; skipped where there is no node, except on GitHub). `page.mjs` opens a
+tab with the modules of `src/web/assets/` as they are, a document of
+`index.html` and a server that answers from a list of messages; `dom.mjs` is
+the part of the DOM the pages use: a page that needs more of it adds it there.
+
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
 `.github/workflows/site.yml`: the newest release at the root, master under

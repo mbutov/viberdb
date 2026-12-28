@@ -7,6 +7,8 @@ import { dateField } from "/assets/dates.js";
 import { openChatPeople, openSender } from "/assets/people.js";
 
 const PAGE = 100;
+/// The largest page the server gives.
+const MAX_PAGE = 1000;
 /// The view of the open chat.
 let view = null;
 
@@ -62,22 +64,25 @@ export async function openChat(chat, at = null) {
     feed);
   // reactions: by the token of the message they are about, each once (a reaction comes with the page of its own
   // time, maybe before its message is loaded)
-  view = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: at === null, busy: false };
+  const v = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: false, busy: false, late: false };
+  view = v;
   try {
     if (at) {
       const time = at.ts ? "@" + at.ts : at.time;
-      await load({ chat: String(chat.id), until: time, last: PAGE / 2, reactions: true }, "end");
-      await load({ chat: String(chat.id), since: time, page: PAGE, reactions: true }, "end");
+      v.atStart = !await load(v, { until: time }, "end", PAGE / 2);
+      v.atEnd = !await loadEnd(v, { since: time });
       const hit = feed.querySelector('[data-key="t' + CSS.escape(String(at.token)) + '"]');
       if (hit) {
         hit.classList.add("hit");
         hit.scrollIntoView({ block: "center" });
       }
     } else {
-      await load({ chat: String(chat.id), last: PAGE, reactions: true }, "end");
+      v.atStart = !await loadEnd(v, {});
+      v.atEnd = true;
       feed.scrollTop = feed.scrollHeight;
     }
   } catch (e) {
+    v.atEnd = at === null;
     showError(feed, "error", e);
   }
   feed.addEventListener("scroll", onScroll);
@@ -97,8 +102,7 @@ async function older() {
   const before = v.feed.scrollHeight;
   // by the exact time, the millisecond of the first message included (others of the same time are older than
   // it in the list too); the ones already shown are skipped
-  const added = await load({ chat: String(v.chat.id), until: at(first, 1), last: PAGE, reactions: true }, "start");
-  if (added === 0) v.atStart = true;
+  v.atStart = !await load(v, { until: at(first, 1) }, "start");
   v.feed.scrollTop += v.feed.scrollHeight - before;
 }
 
@@ -106,8 +110,7 @@ async function newer() {
   const v = view;
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
   if (!last) return;
-  const added = await load({ chat: String(v.chat.id), since: at(last, 0), page: PAGE, reactions: true }, "end");
-  if (added === 0) v.atEnd = true;
+  v.atEnd = !await loadEnd(v, { since: at(last, 0) });
 }
 
 /// The exact time of a message for `since`/`until` (`@` and its ms, plus `more`); its local time when a record
@@ -117,18 +120,29 @@ function at(m, more) {
 }
 
 /// The node of a message with the reactions to it known so far.
-function node(m) {
-  const n = message(m);
-  showReactions(n, m.token);
+function node(v, m) {
+  const n = message(v, m);
+  showReactions(v, n, m.token);
   return n;
 }
 
-/// Loads a page and puts the new messages at the start or the end; the number of new ones.
-async function load(args, where) {
-  const v = view;
+/// A page of the records of the chat: the first `size` of a time (`since`), else the last ones. A full page without
+/// a new message (only reactions, or many messages of one time) is asked again larger, or the paging would end there.
+async function page(v, args, size) {
+  const cut = args.since ? {} : { last: size };
+  const d = await call("messages", { chat: String(v.chat.id), reactions: true, page: size, ...cut, ...args });
+  const full = d.records.length >= size;
+  const some = d.records.some((m) => m.type !== "reaction" && !v.items.has(key(m)));
+  if (full && !some && size < MAX_PAGE) return page(v, args, Math.min(size * 4, MAX_PAGE));
+  return { records: d.records, more: full && some };
+}
+
+/// Loads a page into the view `v` (the owner may open another chat meanwhile) and puts the new messages at the
+/// start or the end; whether there may be more.
+async function load(v, args, where, size = PAGE) {
   v.busy = true;
   try {
-    const d = await call("messages", args);
+    const d = await page(v, args, size);
     const fresh = [];
     const reactions = [];
     for (const m of d.records) {
@@ -136,7 +150,7 @@ async function load(args, where) {
       else if (!v.items.has(key(m))) fresh.push(m);
     }
     const nodes = fresh.map((m) => {
-      const n = node(m);
+      const n = node(v, m);
       v.items.set(key(m), { m, node: n });
       return n;
     });
@@ -147,14 +161,38 @@ async function load(args, where) {
       v.order.push(...fresh.map(key));
       v.feed.append(...nodes);
     }
-    for (const r of reactions) addReaction(r);
-    if (v.order.length) v.feed.querySelector(":scope > p.empty")?.remove();
-    else if (!v.feed.querySelector(":scope > p.empty")) v.feed.append(el("p", { class: "empty" }, t("no_messages")));
-    days();
-    return fresh.length;
+    for (const r of reactions) addReaction(v, r);
+    emptyLine(v);
+    days(v);
+    return d.more;
   } finally {
     v.busy = false;
   }
+}
+
+/// Loads a page at the end; once more when a message came meanwhile that this page may have missed (`late`, see
+/// `appendLive`).
+async function loadEnd(v, args) {
+  let more;
+  do {
+    v.late = false;
+    more = await load(v, args, "end");
+  } while (v.late && !(args.since && more));
+  return more;
+}
+
+/// The line that the chat has no messages: there only while it has none.
+function emptyLine(v) {
+  const line = v.feed.querySelector(":scope > p.empty");
+  if (v.order.length) line?.remove();
+  else if (!line) v.feed.append(el("p", { class: "empty" }, t("no_messages")));
+}
+
+/// Shows a message already loaded anew, as `m`.
+function replace(v, k, m) {
+  const n = node(v, m);
+  v.items.get(k).node.replaceWith(n);
+  v.items.set(k, { m, node: n });
 }
 
 /// A deletion Viber recorded (an event of `events`): the message keeps its content and gets the mark.
@@ -163,10 +201,7 @@ export function markDeleted(d) {
   if (!v || String(d.chat_id) !== String(v.chat.id)) return;
   const item = v.items.get("t" + d.token);
   if (!item) return;
-  const m = { ...item.m, deleted_in_viber: d.time, deleted_for: d.deleted_for };
-  const n = node(m);
-  item.node.replaceWith(n);
-  v.items.set("t" + d.token, { m, node: n });
+  replace(v, "t" + d.token, { ...item.m, deleted_in_viber: d.time, deleted_for: d.deleted_for });
 }
 
 /// Loads what came after the newest message of the open chat (a backup copy changed).
@@ -174,9 +209,11 @@ export async function refreshNewer() {
   const v = view;
   if (!v || !v.atEnd || v.busy) return;
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
-  const args = last ? { since: at(last, 0) } : { last: PAGE };
   const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
-  await load({ chat: String(v.chat.id), page: PAGE, reactions: true, ...args }, "end");
+  const more = await load(v, last ? { since: at(last, 0) } : {}, "end");
+  // more than a page came: the rest is loaded on the way down
+  if (last) v.atEnd = !more;
+  else v.atStart = !more;
   if (near) v.feed.scrollTop = v.feed.scrollHeight;
 }
 
@@ -185,23 +222,32 @@ export function appendLive(m) {
   const v = view;
   if (!v || String(m.chat_id) !== String(v.chat.id)) return false;
   if (m.type === "reaction") {
-    addReaction(m);
+    addReaction(v, m);
     return true;
   }
   const k = key(m);
   if (v.items.has(k)) {
-    const old = v.items.get(k);
-    const n = node(m);
-    old.node.replaceWith(n);
-    v.items.set(k, { m, node: n });
+    replace(v, k, m);
+    return true;
+  }
+  // an edit is an event of its own: the message it names gets the new text; one not loaded comes with it later
+  if (m.edit_of) {
+    const old = v.items.get("t" + m.edit_of);
+    if (old) replace(v, "t" + m.edit_of, { ...old.m, text: m.text, edited: true });
+    return true;
+  }
+  // the messages before it are not loaded yet: it comes after them on the way down
+  if (!v.atEnd) {
+    v.late = true;
     return true;
   }
   const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
-  const n = node(m);
+  const n = node(v, m);
   v.items.set(k, { m, node: n });
   v.order.push(k);
   v.feed.append(n);
-  days();
+  emptyLine(v);
+  days(v);
   if (near) v.feed.scrollTop = v.feed.scrollHeight;
   else if (!v.feed.querySelector(".notice")) {
     v.feed.append(el("button", { class: "notice", onclick: (e) => {
@@ -214,34 +260,33 @@ export function appendLive(m) {
 
 /// Keeps a reaction (once: a page asked again brings it again) and shows it under its message when that is
 /// loaded, now or later.
-function addReaction(r) {
+function addReaction(v, r) {
   const target = reactionTarget(r);
   if (!target) return;
-  const known = view.reactions.get(target) || new Map();
+  const known = v.reactions.get(target) || new Map();
   if (known.has(key(r))) return;
   known.set(key(r), r);
-  view.reactions.set(target, known);
-  const item = view.items.get("t" + target);
-  if (item) showReactions(item.node, target);
+  v.reactions.set(target, known);
+  const item = v.items.get("t" + target);
+  if (item) showReactions(v, item.node, target);
 }
 
 /// The line of who reacted under the node of a message, made anew from the reactions known.
-function showReactions(n, token) {
+function showReactions(v, n, token) {
   n.querySelector(".reactions")?.remove();
-  const known = token && view.reactions.get(String(token));
+  const known = token && v.reactions.get(String(token));
   if (!known || !known.size) return;
   // who reacted opens their card, as the author of a message does
   const box = el("div", { class: "reactions" }, t("reaction_by"));
   for (const r of known.values()) {
     const who = r.outgoing ? t("me") : r.sender;
-    box.append(" ", el("button", { type: "button", class: "reactor", title: t("open_card"), onclick: () => openSender(view.chat, r) }, who));
+    box.append(" ", el("button", { type: "button", class: "reactor", title: t("open_card"), onclick: () => openSender(v.chat, r) }, who));
   }
   n.append(box);
 }
 
 /// The date lines between days.
-function days() {
-  const v = view;
+function days(v) {
   for (const d of v.feed.querySelectorAll(".day")) d.remove();
   let last = "";
   for (const k of v.order) {
@@ -339,15 +384,15 @@ function body(m) {
 }
 
 /// One message.
-function message(m) {
+function message(v, m) {
   if (m.type === "service" || m.type === "pin") {
     const what = m.type === "pin" ? t("pin") : m.text || t("service");
     return el("div", { class: "msg service", "data-key": key(m) }, (m.outgoing ? t("me") : m.sender) + ": " + what);
   }
-  const group = view && view.chat.kind !== "direct";
+  const group = v.chat.kind !== "direct";
   const meta = [m.time ? m.time.slice(11, 16) : "", m.edited ? t("edited") : "", m.forwarded ? t("forwarded") : ""];
   return el("div", { class: "msg" + (m.outgoing ? " out" : ""), "data-key": key(m) },
-    group && !m.outgoing ? el("button", { type: "button", class: "who", onclick: () => openSender(view.chat, m) }, m.sender) : null,
+    group && !m.outgoing ? el("button", { type: "button", class: "who", onclick: () => openSender(v.chat, m) }, m.sender) : null,
     m.reply_text ? el("div", { class: "quote" }, m.reply_text) : null,
     body(m),
     m.deleted_in_viber ? el("div", { class: "deleted" },
