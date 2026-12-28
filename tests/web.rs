@@ -146,8 +146,11 @@ fn the_api_gives_the_records_of_the_commands() {
     let (status, _, body) = w.ask("POST", "/api/call/chats", &[("Cookie", &cookie)], "{}");
     assert_eq!(status, 200, "{body}");
     let got = json(&body)["records"].clone();
-    let out =
-        Command::new(BIN).args(["--plain", w.db.to_str().unwrap(), "--format", "json", "chats"]).output().unwrap();
+    // the pages show every phone, as the command with --phones
+    let out = Command::new(BIN)
+        .args(["--plain", w.db.to_str().unwrap(), "--phones", "--format", "json", "chats"])
+        .output()
+        .unwrap();
     let want: Vec<serde_json::Value> =
         String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
     assert_eq!(got, serde_json::Value::Array(want));

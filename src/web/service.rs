@@ -34,7 +34,8 @@ fn copy(dir: PathBuf) -> SourceSpec {
         key: None,
         downloads: None,
         refresh: false,
-        phones: false,
+        // the pages show every phone (as `serve`)
+        phones: true,
     }
 }
 

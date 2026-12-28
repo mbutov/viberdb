@@ -5,6 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* The web interface shows every phone, also of people outside the address book (as `--phones`); its date
+  fields speak the language of the page (a calendar, DD.MM.YYYY in Russian) (#257).
 * `viberdb web --listen ADDRESS:PORT` opens the history to other devices of the network with a password
   (`VIBERDB_WEB_PASSWORD` or `--password-file`): a login page, a growing wait after a wrong password, a
   warning that the connection is not encrypted.
