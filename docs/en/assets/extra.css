@@ -7,3 +7,9 @@
   color: transparent;
   overflow: hidden;
 }
+
+/* the picture of the web interface: a frame, so the page in it does not run into this one */
+.md-typeset img[src$="web.png"] {
+  border: 1px solid var(--md-default-fg-color--lightest);
+  border-radius: 6px;
+}

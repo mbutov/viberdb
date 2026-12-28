@@ -16,6 +16,21 @@ and Windows: chats, messages, contacts and received files, as text, TSV or JSON 
 scripts and AI agents. It decrypts the encrypted `viber.db` itself, without Viber or its libraries;
 it cannot send messages and never writes into the Viber profile.
 
+## The history in the browser
+
+![The web interface of viberdb: the chats on the left, a family group on the right (made-up data)](docs/en/assets/web.png)
+
+`viberdb web` shows the history in the browser: the chats, the messages with their replies, reactions, calls
+and files, a search over every chat, the card of a person, the export of a chat, and with a backup copy the
+messages deleted in Viber. The server runs on this computer and only reads.
+
+- Windows: download [viberdb-windows-x86_64.exe](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe)
+  and double-click it.
+- Any system: `viberdb install` once (below), then the "viberdb" shortcut in the menu of programs, or
+  `viberdb web` in a terminal.
+
+## Download
+
 The latest release:
 
 - [Linux x86_64](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-linux-x86_64)

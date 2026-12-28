@@ -16,6 +16,20 @@ Viber is only read as bytes: never opened with SQLite, locked or modified.
 
 viberdb cannot send messages and never writes into the Viber profile.
 
+## The history in the browser
+
+![The web interface of viberdb: the chats on the left, a family group on the right (made-up data)](assets/web.png)
+
+`viberdb web` shows the history in the browser: the chats, the messages with their replies, reactions, calls
+and files, a search over every chat, the card of a person, the export of a chat, and with a backup copy the
+messages deleted in Viber. The server runs on this computer and only reads. More in
+[Web interface](#web-interface).
+
+- Windows: download [viberdb-windows-x86_64.exe](https://github.com/mbutov/viberdb/releases/latest/download/viberdb-windows-x86_64.exe)
+  and double-click it.
+- Any system: [install](#installation) viberdb, then open the "viberdb" shortcut in the menu of programs, or
+  run `viberdb web` in a terminal.
+
 ## Installation
 
 viberdb is one binary from the [releases](https://github.com/mbutov/viberdb/releases). It works
