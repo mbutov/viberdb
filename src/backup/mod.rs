@@ -3,9 +3,10 @@
 //!
 //! A run: lock DIR, sync the cache of every account (a key that does not fit changes nothing), plan what
 //! to write (a history whose profile changed, files not yet in the copy), check the free space, write the
-//! files and the new histories under new names, then commit by replacing the manifest in one rename and
-//! remove the histories of the previous generation (research R1, R8). An interrupted run leaves the
-//! previous copy whole; what it wrote is extra and goes with the next run or `--repair`.
+//! files and bring the histories up to the profile - in place, in one transaction of SQLite (`in_place.rs`,
+//! research R12), or under new names -, then commit by replacing the manifest in one rename and remove the
+//! histories of the previous generation (research R1, R8). An interrupted run leaves a whole copy; what it
+//! wrote is extra, or recorded, by the next run or `--repair`.
 //!
 //! This file has the run itself (DIR, its lock, the caches, the commit); `plan.rs` decides what a run writes
 //! for an account, `generation.rs` writes it, `report.rs` reads the copy for `--backup`, `info` and
@@ -17,6 +18,7 @@ pub mod filter;
 pub mod forget;
 mod generation;
 pub mod history;
+mod in_place;
 pub mod manifest;
 mod only_sources;
 mod plan;
@@ -195,6 +197,9 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     };
     let caches = sync_caches(profile, o, &accs, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
+    for entry in &mut m.accounts {
+        in_place::settle(&dir, entry);
+    }
     let scope = Scope {
         dir: &dir,
         profile,
@@ -288,6 +293,9 @@ fn commit(dir: &Path, m: &mut Manifest, plans: &[Plan<'_>]) -> Result<()> {
     m.machine = platform::hostname();
     m.platform = platform::name();
     manifest::save(dir, m)?;
+    for entry in &m.accounts {
+        in_place::unmark(dir, entry);
+    }
     for p in plans {
         remove_old_generations(dir, &p.entry);
     }

@@ -801,3 +801,75 @@ fn a_chat_skipped_later_keeps_its_messages_unmarked() {
         assert_eq!(records(&two.history, 20, true).len(), 2, "{name}: the message and its reaction");
     });
 }
+
+/// The rows of the history at `path`.
+fn rows(path: &Path) -> Vec<String> {
+    crate::sample::dump(path)
+}
+
+/// `history` brought up to `profile` in place; None when it asks for a new file.
+fn in_place(split: bool, history: &Path, profile: &Hist, now_ms: i64, skip: &[i64]) -> Option<Built> {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = dir.path().join("cache.db");
+    make(&cache, split, profile);
+    let mut con = Connection::open_in_memory().unwrap();
+    let bytes = std::fs::read(&cache).unwrap();
+    con.deserialize_read_exact(rusqlite::MAIN_DB, bytes.as_slice(), bytes.len(), false).unwrap();
+    let skip = skip.iter().copied().collect();
+    update(&con, history, ("375000000001", now_ms), (&Forget::Nothing, &skip), || Ok(())).unwrap()
+}
+
+/// #288: a history updated in place is the one a new file would be, whatever changed.
+#[test]
+fn an_update_in_place_gives_the_history_a_new_file_would_have() {
+    both(|split, name| {
+        let mut later = first();
+        later.messages.retain(|m| m.5 != 103);
+        later.messages[1] = (2, 1, 1, 10, 1, 102, DELETED_FOR_EVERYONE, "");
+        later.messages.push((10, 8, 0, 10, 2, 110, 1, "new"));
+        later.members.retain(|m| m != &(20, 3));
+        // two contacts exchange a value Viber keeps unique, one changes the case of a letter
+        (later.contacts[1].2, later.contacts[2].2) = (later.contacts[2].2, later.contacts[1].2);
+        later.contacts[3].1 = "carol";
+        let fresh = Hist {
+            contacts: vec![(1, "Me", "+375000000001", "mid-me"), (2, "Dan", "+375000000009", "mid-dan")],
+            chats: vec![(10, "", 0, 0, 255)],
+            members: vec![(10, 1), (10, 2)],
+            messages: vec![(1, 2, 0, 10, 2, 900, 1, "other"), (3, 3, 0, 10, 2, 901, DELETED_FOR_EVERYONE, "")],
+            reactions: vec![],
+        };
+        let start = run(split, None, &first());
+        let mut file = start.history.clone();
+        let mut kept = Vec::new();
+        for (i, (profile, skip)) in
+            [(later, vec![]), (first(), vec![20]), (fresh.clone(), vec![]), (first(), vec![]), (fresh, vec![])]
+                .into_iter()
+                .enumerate()
+        {
+            let dir = tempfile::tempdir().unwrap();
+            let current = dir.path().join("current.db");
+            std::fs::copy(&file, &current).unwrap();
+            let next = dir.path().join("next.db");
+            make(&next, split, &profile);
+            let set = skip.iter().copied().collect();
+            let built = build_forgetting(&next, Some(&file), "375000000001", NOW, (&Forget::Nothing, &set)).unwrap();
+            drop_skipped(&next, &set).unwrap();
+            let updated = in_place(split, &current, &profile, NOW, &skip).expect("in place");
+            assert_eq!(rows(&current), rows(&next), "{name} {i}");
+            assert_eq!((updated.new_messages, updated.deleted), (built.new_messages, built.deleted), "{name} {i}");
+            file = next;
+            kept.push(dir);
+        }
+    });
+}
+
+#[test]
+fn other_tables_ask_for_a_new_file() {
+    both(|split, name| {
+        let one = run(split, None, &first());
+        Connection::open(&one.history).unwrap().execute_batch("create index of_mine on Contact(Name)").unwrap();
+        let before = std::fs::read(&one.history).unwrap();
+        assert!(in_place(split, &one.history, &first(), NOW, &[]).is_none(), "{name}");
+        assert_eq!(std::fs::read(&one.history).unwrap(), before, "{name}: nothing is written");
+    });
+}

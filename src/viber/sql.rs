@@ -262,15 +262,34 @@ pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID =
 ///
 /// `without`: a condition on `ChatID` that leaves out chats (spec 021: those the filter of a copy skips),
 /// for the messages, chats and members; empty for every chat.
+///
+/// Left out as well (#288): the counters of comments under a post of a channel (`UNCOUNTED`), and the contacts
+/// nothing in the history names (`SHOWN_CONTACTS`), which Viber adds and removes on its own.
 pub fn content(layout: Layout, reactions_of: Option<i64>, without: &str) -> Vec<String> {
     let w = |alias: &str| if without.is_empty() { String::new() } else { format!(" where {alias}ChatID {without}") };
     // the 14 columns hashed before the duration came (spec 009): a copy is not built anew for it
     let hashed = "e.EventID, e.TimeStamp, e.Direction, e.etype, e.ChatID, e.ContactID, e.Token, e.mtype, e.Body, \
-                  e.Info, e.PayloadPath, e.ThumbnailPath, e.flag, e.cflag";
+                  {info}, e.PayloadPath, e.ThumbnailPath, e.flag, e.cflag";
+    let hashed = hashed.replace("{info}", UNCOUNTED);
     vec![
         format!("select {hashed} from {} e{} order by e.etype, e.EventID", messages(layout, reactions_of), w("e.")),
         format!("select * from ({}){} order by 1", chat_rows(layout), w("")),
         format!("select * from ({MEMBERS}){} order by 1, 2", w("")),
-        format!("select * from ({CONTACTS}) order by 1"),
+        format!("select * from ({CONTACTS}) where {} order by 1", shown_contacts(layout)),
     ]
+}
+
+/// The Info of a message `e` without the counters of the comments under a post.
+const UNCOUNTED: &str = "case when e.Info like '%\"comments_count\"%' and json_valid(e.Info) \
+    then json_remove(e.Info, '$.desktop_info.comments_count', '$.desktop_info.last_comment_num', \
+                     '$.desktop_info.last_comment_token') else e.Info end";
+
+/// The condition on `ContactID` of the contacts the history shows somewhere: in the address book or with a
+/// phone, the author of a message or a reaction, a member of a chat.
+pub fn shown_contacts(layout: Layout) -> String {
+    let reactions = if layout.reactions_table { " union select ContactID from Reactions" } else { "" };
+    format!(
+        "ContactID in (select ContactID from Contact where coalesce(Name, '') <> '' or coalesce(Number, '') <> '' \
+         union select ContactID from Events union select ContactID from ChatRelation{reactions})"
+    )
 }

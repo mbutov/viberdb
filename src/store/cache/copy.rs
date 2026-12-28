@@ -40,6 +40,31 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     persist(part.into_temp_path(), out)
 }
 
+/// The bytes of an open file from its start, read by positions (the descriptor is shared).
+struct Pages<'a> {
+    file: &'a File,
+    at: u64,
+}
+
+impl io::Read for Pages<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = crate::store::io::read_some(self.file, buf, self.at);
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+/// A copy of the cache in memory, open for writing; nothing is written to a disk. Under the lock of the
+/// account, as `copy_to`.
+pub fn in_memory(cache: &Cache) -> Result<rusqlite::Connection> {
+    let _lock = lock_account(cache)?;
+    let file = super::kept(&cache.db).at(&cache.db)?;
+    let size = usize::try_from(file.metadata().at(&cache.db)?.len()).unwrap_or(usize::MAX);
+    let mut con = rusqlite::Connection::open_in_memory()?;
+    con.deserialize_read_exact(rusqlite::MAIN_DB, Pages { file: &file, at: 0 }, size, false)?;
+    Ok(con)
+}
+
 /// The fingerprint of the cache of an account, taken under its lock (no sync changes it meanwhile).
 pub fn fingerprint(cache: &Cache) -> Result<String> {
     let _lock = lock_account(cache)?;

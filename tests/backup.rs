@@ -285,8 +285,14 @@ fn a_run_without_changes_writes_nothing() {
     v.writes(NEW_MESSAGE);
     let rows = v.backup(&[]);
     assert_eq!((rows[0]["messages"].as_i64(), rows[0]["new_messages"].as_i64()), (Some(5), Some(1)));
-    assert!(v.history().ends_with("history-2.db"));
-    assert!(!v.backup_dir().join(PHONE).join("history-1.db").exists(), "the previous generation is gone");
+    assert!(v.history().ends_with("history-1.db"), "the history is updated in place (#288)");
+    let left: Vec<String> = fs::read_dir(v.backup_dir().join(PHONE))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.contains("history"))
+        .collect();
+    assert_eq!(left, ["history-1.db"], "no mark, no journal");
+    assert_eq!(check(&v, false), (0, vec![]));
     assert_eq!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"])).last().unwrap(), "новое");
 }
 
@@ -690,9 +696,120 @@ fn an_interrupted_run_leaves_the_previous_copy() {
     // the next run overwrites them and commits
     v.writes(NEW_MESSAGE);
     v.backup(&[]);
-    assert!(v.history().ends_with("history-2.db"));
+    assert!(v.history().ends_with("history-1.db"), "updated in place; what the killed run left is gone");
     assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 4);
     assert_eq!(check(&v, false), (0, vec![]));
+}
+
+/// The state a kill in the middle of an update in place leaves: the mark, half the pages written, and the
+/// journal of SQLite that takes them back.
+fn killed_in_place(v: &Viber) {
+    let history = v.history();
+    let journal = history.with_file_name("history-1.db-journal");
+    let con = rusqlite::Connection::open(&history).unwrap();
+    // a cache of one page: the pages go to the file before the commit
+    con.execute_batch(
+        "pragma cache_size = 1; begin; update Events set Body = 'half written';
+         with recursive n(i) as (select 100 union all select i + 1 from n where i < 3000)
+         insert into Contact(ContactID, Name) select i, 'half written' from n;",
+    )
+    .unwrap();
+    let (half, undo) = (fs::read(&history).unwrap(), fs::read(&journal).unwrap());
+    con.execute_batch("rollback").unwrap();
+    drop(con);
+    assert!(String::from_utf8_lossy(&half).contains("half written"));
+    fs::write(&history, half).unwrap();
+    fs::write(&journal, undo).unwrap();
+    fs::write(history.with_file_name(".history-update"), "history-1.db").unwrap();
+}
+
+#[test]
+fn a_kill_in_the_middle_of_an_update_in_place_keeps_the_history() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    let whole = fs::read(v.history()).unwrap();
+    // a reader takes the half written pages back
+    killed_in_place(&v);
+    assert_eq!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"])), ["Привет", "hi", "ПРИВЕТ всем"]);
+    assert_eq!(fs::read(v.history()).unwrap(), whole);
+    // --check says what happened, --repair records it
+    killed_in_place(&v);
+    let (rc, err) = check(&v, false);
+    assert_eq!((rc, err.len()), (1, 1), "{err:?}");
+    assert!(err[0].contains("an update was interrupted"), "{err:?}");
+    assert_eq!(check(&v, true).0, 0);
+    assert_eq!(check(&v, false), (0, vec![]));
+    // the next run goes on, also when Viber wrote nothing since
+    killed_in_place(&v);
+    v.backup(&[]);
+    assert_eq!(check(&v, false), (0, vec![]));
+    killed_in_place(&v);
+    v.writes(NEW_MESSAGE);
+    v.backup(&[]);
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 4);
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn a_kill_between_the_history_and_the_manifest_is_recorded_by_the_next_run() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    let manifest = fs::read(v.backup_dir().join("viberdb-backup.json")).unwrap();
+    v.writes(NEW_MESSAGE);
+    v.backup(&[]);
+    // the history is the new one, the manifest still the previous
+    fs::write(v.backup_dir().join("viberdb-backup.json"), manifest).unwrap();
+    fs::write(v.history().with_file_name(".history-update"), "history-1.db").unwrap();
+    assert_eq!(v.on_copy(&["--format", "json", "messages", "Alice"]).len(), 4);
+    assert_eq!(check(&v, false).0, 1);
+    let r = &v.backup(&[])[0];
+    assert_eq!((r["messages"].as_i64(), r["new_messages"].as_i64()), (Some(5), Some(0)), "{r}");
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn a_new_history_is_written_when_the_one_of_the_copy_cannot_be_updated() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    // a reader in the middle of a query: the update does not wait for it for ever
+    let reader = rusqlite::Connection::open(v.history()).unwrap();
+    reader.execute_batch("begin; select count(*) from Events").unwrap();
+    v.writes(NEW_MESSAGE);
+    v.backup(&[]);
+    assert!(v.history().ends_with("history-2.db"));
+    drop(reader);
+    // other bytes than the manifest says: they do not get a new md5
+    let con = rusqlite::Connection::open(v.history()).unwrap();
+    con.execute_batch("update Settings set Value = 'x'").unwrap();
+    drop(con);
+    v.writes("update Events set Body = 'edited' where Token = 1001");
+    v.backup(&[]);
+    assert!(v.history().ends_with("history-3.db"));
+    assert_eq!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"]))[1], "edited");
+}
+
+#[test]
+fn what_no_record_shows_writes_nothing() {
+    let mut v = Viber::with_history(&format!(
+        "{HISTORY}
+         update Events set Info = '{{\"desktop_info\":{{\"comments_count\":1,\"last_comment_num\":1}},\"a\":1}}'
+          where Token = 1003;"
+    ));
+    v.backup(&[]);
+    let mut bytes = |sql: &str| {
+        v.writes(sql);
+        v.backup(&[])[0]["bytes"].as_i64().unwrap()
+    };
+    // #288: a contact nothing names, and the counters of the comments under a post
+    assert_eq!(bytes("insert into Contact values (90, '', 'Someone', null, 'mid-90', null)"), 0);
+    assert_eq!(bytes("delete from Contact where ContactID = 90"), 0);
+    let info = "json_set(Info, '$.desktop_info.comments_count', 2, '$.desktop_info.last_comment_token', 5)";
+    assert_eq!(bytes(&format!("update Events set Info = {info} where Token = 1003")), 0);
+    // the rest of Info, a contact of the address book, a member
+    assert!(bytes("update Events set Info = json_set(Info, '$.a', 2) where Token = 1003") > 0);
+    assert!(bytes("insert into Contact values (91, 'Dan', '', null, 'mid-91', null)") > 0);
+    assert_eq!(bytes("insert into Contact values (92, '', 'Eve', null, 'mid-92', null)"), 0);
+    assert!(bytes("insert into ChatRelation values (20, 92, 1)") > 0);
 }
 
 #[test]

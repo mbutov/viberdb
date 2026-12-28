@@ -12,7 +12,7 @@ use serde_json::{Map, Value};
 use super::files::copy_file;
 use super::manifest::{self, AccountEntry, FileEntry, Kept};
 use super::plan::Plan;
-use super::{account_dir, filter, history, now_local, size_of};
+use super::{account_dir, filter, history, in_place, now_local, size_of};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::{self, show};
 use crate::history::Data;
@@ -82,14 +82,23 @@ pub(super) fn carry_out(
     Ok((done, false))
 }
 
-/// Builds the next generation of the history of the account under its final name (not yet in the
-/// manifest); updates the entry.
+/// Brings the history of the account up to the profile: the current one in place when that is possible
+/// (`in_place`), else the next generation under its final name (not yet in the manifest); updates the entry.
 fn write_history(
     dir: &Path,
     p: &mut Plan<'_>,
     (fingerprint, filter): (&str, &filter::ChatFilter),
     done: &mut Done,
 ) -> Result<()> {
+    let state = State { fingerprint, filter: filter.describe() };
+    if let Some(u) = in_place::update(dir, p, &state.filter) {
+        done.new_messages = u.built.new_messages;
+        done.bytes += u.bytes;
+        p.entry.history_size = u.size;
+        p.entry.history_md5 = u.md5;
+        record(p, state, u.built, u.content);
+        return Ok(());
+    }
     let adir = account_dir(dir, &p.acc.id)?;
     let generation = p.entry.generation + 1;
     let name = format!("history-{generation}.db");
@@ -127,8 +136,23 @@ fn write_history(
     e.generation = generation;
     e.history_size = size_of(&target);
     e.history_md5 = crate::base::hash::md5_file(&target).unwrap_or_default();
+    done.new_messages = built.new_messages;
+    done.bytes += e.history_size;
+    record(p, state, built, content);
+    Ok(())
+}
+
+/// What a history was built from: the pages of the profile and the chat filter.
+struct State<'a> {
+    fingerprint: &'a str,
+    filter: String,
+}
+
+/// The entry of the account after its history was brought up to the profile.
+fn record(p: &mut Plan<'_>, state: State<'_>, built: history::Built, content: String) {
+    let e = &mut p.entry;
     e.history_format = history::FORMAT;
-    e.fingerprint = fingerprint.to_string();
+    e.fingerprint = state.fingerprint.to_string();
     e.content = content;
     e.state = p.d.report.synced.clone();
     e.viber_version = built.viber_version;
@@ -137,10 +161,7 @@ fn write_history(
     e.key_scheme = p.d.key_scheme.to_string();
     e.messages = built.messages;
     e.deleted = built.deleted;
-    e.filter = filter.describe();
-    done.new_messages = built.new_messages;
-    done.bytes += e.history_size;
-    Ok(())
+    e.filter = state.filter;
 }
 
 /// The file entries of the messages the owner deleted that left the history: out of the manifest, their
@@ -256,6 +277,8 @@ pub(super) fn remove_old_generations(dir: &Path, entry: &AccountEntry) {
         let name = e.file_name().to_string_lossy().into_owned();
         let history = name.starts_with("history-") && name.ends_with(".db") && name != current;
         let leftover = name.starts_with(".history-") || name.starts_with(".viberdb-") || name.ends_with("-journal");
+        // the journal of the current history is what an interrupted update of it is rolled back by
+        let leftover = leftover && (current.is_empty() || name != format!("{current}-journal"));
         if history || leftover {
             let _ = fs::remove_file(e.path());
         }

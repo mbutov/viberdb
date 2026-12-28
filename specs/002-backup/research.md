@@ -44,7 +44,7 @@ decisions that the specification left to the plan are made here and marked "impl
   Viber database, and nobody opens it with Viber.
 - Alternatives considered: `VACUUM INTO` (rewrites the whole database without the reserve - slower, and the
   reserve does no harm); merging into the previous file in place (an interruption damages the previous
-  backup, violates FR-009).
+  backup, violates FR-009) - accepted later in another form, R12.
 
 ## R3. "The history did not change"
 
@@ -182,6 +182,37 @@ decisions that the specification left to the plan are made here and marked "impl
   from the backup manifest (paths inside the backup). `info` prints the manifest data and the history
   counters of the selected account. `decrypt`, `watch`, `events` with `--backup`, and `backup` with
   `--backup` or `--plain` - exit code 1. `--backup` and `--plain` together - exit code 1.
+
+## R12. The history updated in place (2026-12-29, #288)
+
+- Decision: when the current history can take the update, only the rows that changed are written into it. The
+  next history is built as in R2 - R6, but in memory: a copy of the cache (`cache::in_memory`), the previous
+  history attached and merged. Then, for each table, the rows of the current file that differ by rowid are
+  deleted and the missing ones inserted, in one transaction (rollback journal, `secure_delete`). The number of
+  the generation stays, the size and the MD5 in the manifest change.
+- A new generation is still written for: the first history, another schema, `history_format` or chat filter,
+  `--add`, messages the owner deleted that leave the copy (020), a history whose size or MD5 is not as the
+  manifest says (damaged pages would get a new MD5), other tables or indexes, a cache above 512 MiB, a reader
+  that holds the file for more than 5 s, any error of the update (it is rolled back).
+- The mark `<phone>/.history-update` (the name of the history file) is written and flushed before the first
+  write and removed after the manifest is saved. Killed inside the transaction: SQLite rolls the file back by
+  its journal at the next opening for writing; a reader of `--backup` cannot do that read-only, so with the
+  mark present it first opens the file for writing under the lock of `DIR`. Killed after the transaction: the
+  history is the new one, the manifest the previous one; the next run (or `--check --repair`) runs
+  `quick_check`, records the size, the MD5 and the counts, and clears the fingerprints, so the profile is
+  compared again. `--check` reports an interrupted update as a problem.
+- Rationale: on the work computer (175 000 messages, a history of 96 MB) an update wrote 96 MB, about 90 times
+  a day; in place it writes 128 - 256 KB of pages (and as much of the journal), and the rows of all tables are
+  those of a new generation (compared on copies of that backup). It takes about the same time and about 180 MB
+  of memory for 3 s instead of 80 MB.
+- What does not reach the file at all: `content` leaves out the counters of comments under a post
+  (`desktop_info` in Info) and the contacts that no message, reaction or member names and that have neither a
+  name in the address book nor a phone; Viber changes both on its own.
+- A program that copies `DIR` while an update runs may catch the history half written (before, it could catch a
+  manifest without its file); `--check` on the result tells.
+- Alternatives considered: building the next history in a file and copying the differences (writes the 96 MB
+  elsewhere); a base and a file of changes (every reader would have to join them); reflinks (btrfs, XFS and
+  APFS only).
 
 ## Implementation decisions (2026-12-23)
 
