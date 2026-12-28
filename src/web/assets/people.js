@@ -19,16 +19,41 @@ function dialog() {
   return d;
 }
 
-/// Shows `parts` in the dialog under `title`.
+/// The views the dialog came from (their nodes as they were and the scroll), for "Back"; empty when it opens.
+const back = [];
+/// Counts the views shown, so a card still loading does not replace a view shown after it.
+let shown = 0;
+
+/// Shows `parts` in the dialog under `title`, with "Back" when it came from another view.
 function show(title, ...parts) {
   const d = dialog();
+  if (!d.open) back.length = 0;
+  shown++;
   d.replaceChildren(
     el("div", { class: "people-head" },
+      back.length ? el("button", { type: "button", class: "back", onclick: goBack }, "\u2190 " + t("back")) : null,
       el("h2", { id: "people-title" }, title),
       el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))),
     ...parts);
   if (!d.open) d.showModal();
   return d;
+}
+
+/// Opens another view from this one (`open` shows it), keeping this one as it is for "Back".
+function forward(open) {
+  const d = dialog();
+  back.push({ nodes: [...d.childNodes], scroll: d.scrollTop });
+  open();
+}
+
+/// Shows the view the dialog came from as it was left: its toggles, its list, its scroll.
+function goBack() {
+  const v = back.pop();
+  if (!v) return;
+  const d = dialog();
+  shown++;
+  d.replaceChildren(...v.nodes);
+  d.scrollTop = v.scroll;
 }
 
 /// A row "label: value" of a card; nothing for an empty value.
@@ -109,6 +134,7 @@ function viewPhoto(src, caption) {
 /// Opens the card of contact `id`; `known` is what the caller already has of it (name, phone).
 export async function openPerson(id, known = {}) {
   const d = show(known.name || t("person"), el("p", { class: "empty" }, t("loading")));
+  const mine = shown;
   const who = String(id);
   const [contact, stats, calls, chats] = await Promise.all([
     first("contacts", { id: Number(id) }),
@@ -138,9 +164,11 @@ export async function openPerson(id, known = {}) {
         el("span", { class: "person-meta" }, t("kind_" + ch.kind) + (ch.role && ch.role !== "member" ? ", " + role(ch.role) : "")
           + ", " + ch.messages + " " + t("messages_n")))));
   }
-  if (!d.open) return;
+  const pics = await photos("contact", c.id, name);
+  // closed, or another view shown (Back, another card) while this one loaded
+  if (!d.open || shown !== mine) return;
   show(name,
-    el("div", { class: "card" }, await photos("contact", c.id, name), facts),
+    el("div", { class: "card" }, pics, facts),
     talk,
     chats.length ? el("h3", {}, t("chats_with", { n: chats.length })) : null,
     list);
@@ -224,7 +252,7 @@ function member(m) {
   const me = t("me");
   const name = m.me ? me.charAt(0).toUpperCase() + me.slice(1) : m.name || m.phone || t("person") + " " + m.contact_id;
   const meta = [m.phone || "", m.role && m.role !== "member" ? role(m.role) : "", m.messages + " " + t("messages_n"), m.last ? t("last_at", { time: m.last }) : ""];
-  return el("button", { type: "button", class: "person" + (m.is_member === false ? " former" : ""), onclick: () => openPerson(m.contact_id, { name: m.name, phone: m.phone }) },
+  return el("button", { type: "button", class: "person" + (m.is_member === false ? " former" : ""), onclick: () => forward(() => openPerson(m.contact_id, { name: m.name, phone: m.phone })) },
     face("contact", m.contact_id, name),
     el("span", { class: "person-body" },
       el("span", { class: "person-name" }, name),
@@ -234,7 +262,7 @@ function member(m) {
 /// A join, a leave or a removal: when, who, by whom.
 function change(e) {
   const by = e.by && e.by_contact_id !== e.contact_id ? " (" + t("by_whom", { name: e.by }) + ")" : "";
-  return el("button", { type: "button", class: "person change", onclick: () => e.contact_id !== null && openPerson(e.contact_id, { name: e.name }) },
+  return el("button", { type: "button", class: "person change", onclick: () => e.contact_id !== null && forward(() => openPerson(e.contact_id, { name: e.name })) },
     el("span", { class: "person-meta" }, e.time),
     el("span", { class: "person-body" },
       el("span", {}, t("action_" + e.action) + ": " + (e.name || "-") + by + (e.noticed ? " - " + t("noticed") : ""))));
