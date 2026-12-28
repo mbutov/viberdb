@@ -207,8 +207,10 @@ of the service. A plain copy is not followed (it does not change, `events` does 
 - [x] T058 [US11] `src/cmd/install.rs`, `src/setup/update.rs`: how to open the history after `install` and
   `upgrade` (the new binary's `install` puts the shortcut, its output is not shown: `upgrade` names it); the one
   line of the first command in a terminal, `<cache>/web-told` (FR-030). Checked in a pseudo-terminal (`script`)
-- [ ] T059 [P] [US11] `README.md`, `README.ru.md`, `docs/en/index.md`, `docs/ru/index.md`: the web interface near
-  the top with a picture of synthetic data (FR-031)
+- [x] T059 [P] [US11] `README.md`, `README.ru.md`, `docs/en/index.md`, `docs/ru/index.md`: the web interface near
+  the top with a picture of synthetic data (FR-031): `docs/<lang>/assets/web.png`, shot in headless Chrome from
+  `examples/demo-screenshot.rs` (a made-up family and a few chats, en and ru); `npm/viberdb/README.md` names
+  `npx viberdb web`
 - [ ] T060 [P] [US11] `skills/viberdb/SKILL.md`, `llms.txt`, `llms.ru.txt`, `src/mcp/`: the agent starts it; the
   MCP tool `web` (FR-032)
 
