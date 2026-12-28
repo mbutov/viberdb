@@ -9,8 +9,10 @@ use serde_json::{Map, Value};
 
 use super::files::{Copy, copy_file, plan_profile_source_files, plan_source_files};
 use super::filter::ChatFilter;
+use super::generation::keep_previous;
 use super::manifest::{self, AccountEntry, FileEntry, Manifest};
-use super::{Options, Source, account_dir, history, size_of, source_histories};
+use super::plan::source_histories;
+use super::{Options, Source, account_dir, history, size_of};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::show;
 use crate::store::profile::Account;
@@ -117,7 +119,7 @@ pub(super) fn write(
     let mut bytes = 0;
     if let Some(h) = &current {
         // a newer source took the history up (FR-025)
-        bytes += super::keep_previous(dir, &mut entry, h, built.schema)?;
+        bytes += keep_previous(dir, &mut entry, h, built.schema)?;
     }
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
     let target = adir.join(&name);

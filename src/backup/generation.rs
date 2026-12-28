@@ -1,0 +1,278 @@
+//! What a run of `backup DIR` writes for one account by its plan: the files copied in, the next generation of
+//! its history (built under a `.part` name, then renamed; the previous one kept aside when the schema
+//! changes, FR-025), the history of a profile in a schema viberdb does not know (FR-026), and after the
+//! commit the removal of earlier generations; the record of the account.
+
+use std::collections::HashSet;
+use std::fs::{self, File};
+use std::path::Path;
+
+use serde_json::{Map, Value};
+
+use super::files::copy_file;
+use super::manifest::{self, AccountEntry, FileEntry, Kept};
+use super::plan::Plan;
+use super::{account_dir, filter, history, now_local, size_of};
+use crate::base::error::{IoContext, Result};
+use crate::base::paths::{self, show};
+use crate::history::Data;
+
+/// The counts of a run for one account.
+#[derive(Default)]
+pub(super) struct Done {
+    new_messages: i64,
+    /// messages the added sources brought (spec 004)
+    added: i64,
+    files: i64,
+    missing: i64,
+    bytes: u64,
+    /// lines for stderr: messages whose time differs between the sources (004 FR-010)
+    notes: Vec<String>,
+}
+
+/// Copies the planned files; a source that went away meanwhile counts as missing.
+fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
+    let added = now_local();
+    for c in std::mem::take(&mut p.copies) {
+        let to = manifest::path_in(dir, &c.entry.path);
+        match copy_file(&c.from, &to) {
+            Ok((size, md5)) => {
+                done.files += 1;
+                done.bytes += size;
+                p.copied.insert(c.entry.path.clone());
+                p.entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
+            }
+            Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {
+                if c.entry.kind == "file" {
+                    done.missing += 1;
+                }
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
+/// Writes what the plan of an account says: its files and its new history, or, for a schema newer than
+/// viberdb knows, the history of the profile kept aside. True in the second case (the run fails).
+pub(super) fn carry_out(
+    dir: &Path,
+    p: &mut Plan<'_>,
+    notes: &mut Vec<String>,
+    filter: &filter::ChatFilter,
+) -> Result<(Done, bool)> {
+    let mut done = Done { missing: p.missing, ..Done::default() };
+    if p.unsupported {
+        if let Some(fp) = p.rebuild.clone() {
+            keep_unsupported(dir, p, &fp, &mut done)?;
+        }
+        notes.push(format!(
+            "viberdb: account {}: the database has schema {}, newer than this viberdb knows; the history of \
+             the profile is kept aside in the backup, the history of the copy is not changed; run `viberdb upgrade`",
+            p.acc.id,
+            p.schema.unwrap_or_default()
+        ));
+        return Ok((done, true));
+    }
+    write_files(dir, p, &mut done)?;
+    if let Some(fp) = p.rebuild.clone() {
+        write_history(dir, p, (&fp, filter), &mut done)?;
+    }
+    notes.append(&mut done.notes);
+    Ok((done, false))
+}
+
+/// Builds the next generation of the history of the account under its final name (not yet in the
+/// manifest); updates the entry.
+fn write_history(
+    dir: &Path,
+    p: &mut Plan<'_>,
+    (fingerprint, filter): (&str, &filter::ChatFilter),
+    done: &mut Done,
+) -> Result<()> {
+    let adir = account_dir(dir, &p.acc.id)?;
+    let generation = p.entry.generation + 1;
+    let name = format!("history-{generation}.db");
+    let part = adir.join(format!(".{name}.part"));
+    crate::store::cache::copy_to(&p.d.cache, &part)?;
+    // what this state of the profile shows, before the history is built on the copy
+    let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint_without(&p.skip)?;
+    let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, (&p.forget, &p.skip))?;
+    forget_files(p, &built.dropped);
+    if let Some(added) = add_sources(&part, p, now_ms, done, filter)? {
+        built.messages = added.total;
+        built.schema = added.schema;
+    }
+    if !filter.is_default() {
+        history::drop_skipped(&part, &p.skip)?;
+        prune_files(p, &part, done)?;
+        built.messages = history::holding(&part)?.messages;
+    }
+    if p.forget != history::Forget::Nothing || !p.skip.is_empty() {
+        // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003),
+        // nor one of a chat the filter skips (spec 021)
+        rusqlite::Connection::open(&part)?.execute_batch("VACUUM")?;
+    }
+    // with write access: Windows flushes only a file opened for writing
+    File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
+    if let Some(old) = &old {
+        done.bytes += keep_previous(dir, &mut p.entry, old, built.schema)?;
+    }
+    let target = adir.join(&name);
+    fs::rename(&part, &target).at(&target)?;
+    let e = &mut p.entry;
+    e.history = format!("{}/{name}", p.acc.id);
+    e.generation = generation;
+    e.history_size = size_of(&target);
+    e.history_md5 = crate::base::hash::md5_file(&target).unwrap_or_default();
+    e.history_format = history::FORMAT;
+    e.fingerprint = fingerprint.to_string();
+    e.content = content;
+    e.state = p.d.report.synced.clone();
+    e.viber_version = built.viber_version;
+    e.schema_version = built.schema;
+    e.profile_schema_version = p.schema;
+    e.key_scheme = p.d.key_scheme.to_string();
+    e.messages = built.messages;
+    e.deleted = built.deleted;
+    e.filter = filter.describe();
+    done.new_messages = built.new_messages;
+    done.bytes += e.history_size;
+    Ok(())
+}
+
+/// The file entries of the messages the owner deleted that left the history: out of the manifest, their
+/// files removed after the commit.
+fn forget_files(p: &mut Plan<'_>, dropped: &[i64]) {
+    if dropped.is_empty() {
+        return;
+    }
+    let dropped: HashSet<i64> = dropped.iter().copied().collect();
+    let (gone, kept): (Vec<FileEntry>, Vec<FileEntry>) = std::mem::take(&mut p.entry.files)
+        .into_iter()
+        .partition(|f| f.token.as_i64().is_some_and(|t| dropped.contains(&t)));
+    p.entry.files = kept;
+    p.gone_files.extend(gone.into_iter().map(|f| f.path));
+}
+
+/// The files this run copied for messages the new history at `part` does not have (an added source brought
+/// them for a chat the filter does not take, spec 021): out of the manifest, removed after the commit.
+fn prune_files(p: &mut Plan<'_>, part: &Path, done: &mut Done) -> Result<()> {
+    if p.copied.is_empty() {
+        return Ok(());
+    }
+    let tokens = history::tokens(part)?;
+    let (gone, kept): (Vec<FileEntry>, Vec<FileEntry>) =
+        std::mem::take(&mut p.entry.files).into_iter().partition(|f| {
+            p.copied.contains(&f.path)
+                && (f.kind == "file" || f.kind == "thumbnail")
+                && f.token.as_i64().is_some_and(|t| t != 0 && !tokens.contains(&t))
+        });
+    p.entry.files = kept;
+    done.files -= i64::try_from(gone.len()).unwrap_or(0);
+    p.gone_files.extend(gone.into_iter().map(|f| f.path));
+    Ok(())
+}
+
+/// A history that changes its schema (to `schema`) is kept as it was (FR-025): `old`, the previous history
+/// of `entry`, copied aside and written down; the bytes written.
+pub(super) fn keep_previous(dir: &Path, entry: &mut AccountEntry, old: &Path, schema: Option<i64>) -> Result<u64> {
+    let Some(from) = entry.schema_version.filter(|_| schema != entry.schema_version) else {
+        return Ok(0);
+    };
+    let rel = format!("{}/previous/history-{from}-{}.db", entry.id, chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let (size, md5) = copy_file(old, &manifest::path_in(dir, &rel))?;
+    entry.schema_changes.push(Kept {
+        time: now_local(),
+        from: Some(from),
+        to: schema,
+        path: rel,
+        size,
+        md5,
+        ..Kept::default()
+    });
+    Ok(size)
+}
+
+/// Merges the added sources (spec 004) into the history being built at `part`; what the last one left
+/// (the messages and the schema of the history), None without sources.
+fn add_sources(
+    part: &Path,
+    p: &mut Plan<'_>,
+    now_ms: i64,
+    done: &mut Done,
+    filter: &filter::ChatFilter,
+) -> Result<Option<history::Added>> {
+    let mut last = None;
+    for (src, fp, label) in &p.sources {
+        let added = history::add_source_filtered(part, src, &p.acc.id, now_ms, (&p.skip, filter, label))?;
+        done.added += added.messages;
+        for (token, seconds) in &added.apart {
+            done.notes.push(format!(
+                "viberdb: account {}: message {token} has a time {seconds} s away in {}; the time the copy had is kept",
+                p.acc.id,
+                show(src)
+            ));
+        }
+        if !p.entry.sources.contains(fp) {
+            p.entry.sources.push(fp.clone());
+        }
+        last = Some(added);
+    }
+    Ok(last)
+}
+
+/// The history of a profile in a schema viberdb does not know, kept aside as it is (FR-026).
+fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut Done) -> Result<()> {
+    let schema = p.schema.unwrap_or_default();
+    let adir = account_dir(dir, &p.acc.id)?.join("unsupported");
+    paths::create_private_dir(&adir).at(&adir)?;
+    let name = format!("history-{schema}-{}.db", chrono::Utc::now().format("%Y%m%d-%H%M%S"));
+    let target = adir.join(&name);
+    crate::store::cache::copy_to(&p.d.cache, &target)?;
+    let size = size_of(&target);
+    done.bytes += size;
+    p.entry.unsupported.push(Kept {
+        time: now_local(),
+        from: Some(schema),
+        path: format!("{}/unsupported/{name}", p.acc.id),
+        size,
+        md5: crate::base::hash::md5_file(&target).unwrap_or_default(),
+        fingerprint: fingerprint.to_string(),
+        ..Kept::default()
+    });
+    Ok(())
+}
+
+/// After the commit: histories of earlier generations and leftovers of interrupted runs in the directory
+/// of the account. A file another process has open (Windows) stays, as an extra file.
+pub(super) fn remove_old_generations(dir: &Path, entry: &AccountEntry) {
+    let adir = dir.join(&entry.id);
+    let current = entry.history.rsplit('/').next().unwrap_or_default().to_string();
+    let Ok(list) = fs::read_dir(&adir) else { return };
+    for e in list.flatten() {
+        let name = e.file_name().to_string_lossy().into_owned();
+        let history = name.starts_with("history-") && name.ends_with(".db") && name != current;
+        let leftover = name.starts_with(".history-") || name.starts_with(".viberdb-") || name.ends_with("-journal");
+        if history || leftover {
+            let _ = fs::remove_file(e.path());
+        }
+    }
+}
+
+pub(super) fn summary(dir: &Path, p: &Plan<'_>, done: &Done) -> Map<String, Value> {
+    let mut r = Map::new();
+    r.insert("account".into(), p.acc.id.clone().into());
+    r.insert("path".into(), show(&manifest::path_in(dir, &p.entry.history)).into());
+    r.insert("state".into(), p.d.report.synced.clone().into());
+    r.insert("messages".into(), p.entry.messages.into());
+    r.insert("new_messages".into(), done.new_messages.into());
+    r.insert("added_messages".into(), done.added.into());
+    r.insert("files".into(), done.files.into());
+    r.insert("missing_files".into(), done.missing.into());
+    r.insert("deleted".into(), p.entry.deleted.into());
+    r.insert("bytes".into(), done.bytes.into());
+    r
+}
