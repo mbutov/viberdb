@@ -134,7 +134,7 @@ fn entries(data: &Data, q: &Query<'_>) -> Result<Vec<Entry>> {
         // the other member of a direct chat; in a group (or without a chat) the caller of an incoming call
         let contact = match chat {
             Some(c) if !group => c.others.first().copied(),
-            _ => (!m.outgoing).then_some(m.contact_id).flatten(),
+            _ => (!m.outgoing).then_some(m.sender_id).flatten(),
         };
         out.push(Entry { m, contact, group, called_back: None });
         Ok(())

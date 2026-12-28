@@ -309,7 +309,9 @@ them), unless Viber keeps the same event.
 ### Message records
 
 JSON fields: `time` (local), `ts` (epoch ms), `chat_id`, `chat`, `outgoing`, `sender` (`me` for own
-messages), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
+messages), `sender_phone`, `sender_id` (the contact id of the author: `id` of `contacts`, `contact_id` of
+`members`; the owner's for own messages, null when the history names none), `type`, `text`, `token`,
+`reply_to`, `reply_text`, `file_name`,
 `file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (the text was changed; it is the
 new one), `forwarded` (the message was forwarded: Viber keeps a mark of it; null for a message whose
 content Viber erased, type `deleted`), and `local_path` with `--files`.

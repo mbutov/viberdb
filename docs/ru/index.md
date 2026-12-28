@@ -311,7 +311,9 @@ viberdb --format json search --deleted            # сообщения, удал
 ### Записи сообщений
 
 Поля JSON: `time` (местное время), `ts` (мс от эпохи), `chat_id`, `chat`, `outgoing`, `sender` (`me` -
-свои сообщения), `sender_phone`, `type`, `text`, `token`, `reply_to`, `reply_text`, `file_name`,
+свои сообщения), `sender_phone`, `sender_id` (id контакта автора: `id` у `contacts`, `contact_id` у
+`members`; у своих сообщений - id владельца, null, если история его не называет), `type`, `text`, `token`,
+`reply_to`, `reply_text`, `file_name`,
 `file_size`, `file_md5`, `payload_path`, `thumbnail_path`, `edited` (текст изменяли, показан новый),
 `forwarded` (сообщение переслано: Viber хранит такую отметку; null у сообщения, содержимое которого
 Viber стёр, тип `deleted`) и `local_path` с `--files`.

@@ -311,7 +311,7 @@ impl Data {
             deleted: None,
             local_path: None,
             call,
-            contact_id: contact_id.as_i64(),
+            sender_id: if outgoing { Some(self.self_id) } else { contact_id.as_i64() },
             link,
         }
     }

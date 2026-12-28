@@ -77,6 +77,7 @@ fn item_of(v: &Map<String, Value>) -> Item {
         outgoing: v.get("outgoing").and_then(Value::as_bool).unwrap_or(false),
         sender: s("sender"),
         sender_phone: v.get("sender_phone").and_then(Value::as_str).map(str::to_string),
+        sender_id: v.get("sender_id").and_then(Value::as_i64),
         kind: s("type"),
         text: val("text"),
         token: val("token"),
@@ -233,6 +234,7 @@ mod tests {
     #[test]
     fn records_come_back_from_json() {
         let mut it = item(7, 700, "photo", "look");
+        it.m.sender_id = Some(2);
         it.m.deleted = Some(Deletion { noticed: "2026-12-01 10:00:00".into(), scope: "me".into() });
         it.status = Some("file");
         it.file_path = Some("10/files/2026-08/x.jpg".into());

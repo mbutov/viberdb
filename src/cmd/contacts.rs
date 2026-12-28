@@ -83,7 +83,7 @@ fn with_messages(data: &Data) -> Result<HashSet<i64>> {
         .collect();
     data.messages(&Query::default(), |m| {
         if !m.outgoing
-            && let Some(id) = m.contact_id
+            && let Some(id) = m.sender_id
         {
             out.insert(id);
         }
