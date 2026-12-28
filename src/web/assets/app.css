@@ -55,7 +55,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .msg.service { align-self: center; background: none; border: 0; font-size: 13px; color: var(--muted); max-width: 90%; text-align: center; }
 .msg.hit { outline: 2px solid var(--accent); }
 .who { font-size: 12px; font-weight: 600; color: var(--accent); padding: 0; border: 0; background: none; text-align: left; }
-.who:hover, .chat-title:hover h2 { text-decoration: underline; }
+.who:hover, .chat-title:hover h2, .reactor:hover { text-decoration: underline; }
+.reactor { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
 .chat-title { display: flex; gap: 10px; align-items: center; flex: 1; min-width: 0; padding: 0; border: 0; background: none; text-align: left; }
 dialog.people { width: min(560px, 94vw); max-height: 86vh; padding: 0; border: 1px solid var(--line); border-radius: 10px;
   background: var(--panel); color: var(--text); overflow: auto; }

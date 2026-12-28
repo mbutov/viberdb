@@ -187,7 +187,9 @@ function addReaction(r) {
     box = el("div", { class: "reactions" }, t("reaction_by"));
     item.node.append(box);
   }
-  box.append(" " + (r.outgoing ? t("me") : r.sender));
+  // who reacted opens their card, as the author of a message does
+  const who = r.outgoing ? t("me") : r.sender;
+  box.append(" ", el("button", { type: "button", class: "reactor", title: t("open_card"), onclick: () => openSender(view.chat, r) }, who));
 }
 
 /// The date lines between days.

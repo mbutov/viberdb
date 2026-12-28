@@ -517,7 +517,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   big photo or a kept one shows it in full size, the arrows step through them), the names, the
   phone, the birthday, their messages, the calls, the chats with them. A click on the name of a group opens
   its members with their roles, also the former ones, and its joins and leaves, and the avatars of the group;
-  "Back" in the card of a member returns to the members.
+  "Back" in the card of a member returns to the members. A name under a message (who reacted) opens their
+  card too.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the
