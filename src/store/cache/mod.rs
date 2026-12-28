@@ -155,6 +155,38 @@ pub(super) fn remove_leftovers(cache: &Cache) {
     }
 }
 
+/// The descriptor of a cache file this process keeps open until it ends (issue #280). On Unix, closing any
+/// descriptor of a file drops every POSIX lock the process holds on it, also the SHARED locks of the SQLite
+/// connections other threads read with (the web server answers in threads), and another viberdb could then
+/// rewrite pages under a running read. So the raw reads and writes of a sync use this one descriptor, never
+/// closed; a cache built anew (another file under the same name) gets one of its own, the old one stays open.
+/// Windows has no such locks, and an open file there cannot be replaced: a descriptor of its own each time.
+pub(super) fn kept(path: &Path) -> io::Result<std::sync::Arc<File>> {
+    let open = || File::options().read(true).write(true).open(path).or_else(|_| File::open(path));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        type Kept = Vec<(PathBuf, u64, u64, std::sync::Arc<File>)>;
+        static KEPT: std::sync::Mutex<Kept> = std::sync::Mutex::new(Vec::new());
+        let now = fs::metadata(path)?;
+        let mut kept = KEPT.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some((.., f)) = kept.iter().find(|(p, dev, ino, _)| p == path && *dev == now.dev() && *ino == now.ino())
+        {
+            return Ok(std::sync::Arc::clone(f));
+        }
+        let f = open()?;
+        // the file opened, which may already be another one than the one looked at
+        let m = f.metadata()?;
+        let f = std::sync::Arc::new(f);
+        kept.push((path.to_path_buf(), m.dev(), m.ino(), std::sync::Arc::clone(&f)));
+        Ok(f)
+    }
+    #[cfg(not(unix))]
+    {
+        Ok(std::sync::Arc::new(open()?))
+    }
+}
+
 /// An exclusive lock on `<cache>/<phone>.lock`, held while the returned file is open.
 pub(super) fn lock_account(cache: &Cache) -> Result<File> {
     let f = File::options().create(true).truncate(false).write(true).open(&cache.lock).at(&cache.lock)?;

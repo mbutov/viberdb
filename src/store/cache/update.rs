@@ -1,7 +1,6 @@
 //! A sync page by page: the pages whose version (nonce or hash) differs from the live ones are written into
 //! the cache in place, under an exclusive SQLite lock.
 
-use std::fs::File;
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
@@ -9,7 +8,9 @@ use rusqlite::{Connection, OpenFlags};
 use super::pages::{check_key, patch_header, read_counter, read_page, write_at};
 use super::rebuild::rebuild;
 use super::report::{cache_pages, stale};
-use super::{Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, lock_account, now, remove_leftovers, versions};
+use super::{
+    Cache, FORMAT, Hooks, Lag, Meta, Source, Sync, SyncReport, kept, lock_account, now, remove_leftovers, versions,
+};
 use crate::base::error::{IoContext, Result};
 use crate::base::paths::{self, show};
 use crate::store::deletions;
@@ -71,9 +72,8 @@ pub(super) fn sync_with(cache: &Cache, src: &Source<'_>, refresh: bool, hooks: &
 
 /// The message rows on the old versions of the pages the plan replaces, cuts or frees (deletions.rs).
 fn rows_before(cache: &Cache, meta: &Meta, plan: &Plan) -> Result<Vec<deletions::Row>> {
-    let file = File::open(&cache.db).at(&cache.db)?;
+    let file = kept(&cache.db).at(&cache.db)?;
     let rowids = deletions::candidates(&file, meta.layout(), plan.old_pages, plan.pages, &plan.changes).at(&cache.db)?;
-    drop(file);
     deletions::before(&cache.db, &rowids)
 }
 
@@ -106,7 +106,7 @@ fn usable(cache: &Cache, meta: &Meta, src: &Source<'_>) -> bool {
         return false;
     }
     let mut head = [0u8; 28];
-    let read = File::open(&cache.db).and_then(|f| crate::store::io::read_at(&f, &mut head, 0));
+    let read = kept(&cache.db).and_then(|f| crate::store::io::read_at(&f, &mut head, 0));
     read.is_ok()
         && &head[..16] == SQLITE_MAGIC
         && Layout::from_header(&head).ok() == Some(meta.layout())
@@ -132,7 +132,7 @@ fn plan(cache: &Cache, meta: &Meta, snap: &Snapshot, key: &Key) -> Result<Option
     if layout != meta.layout() || snap.encrypted() != meta.encrypted {
         return Ok(None);
     }
-    let file = File::open(&cache.db).at(&cache.db)?;
+    let file = kept(&cache.db).at(&cache.db)?;
     let len = file.metadata().at(&cache.db)?.len();
     if len % layout.page_size as u64 != 0 {
         return Ok(None);
@@ -173,9 +173,8 @@ fn write_changes(
     written: &mut dyn FnMut(u32) -> Result<()>,
 ) -> Result<bool> {
     let ps = meta.page_size as u64;
-    // Opened before the SQLite connection and closed after it: closing a descriptor of a file drops all
-    // POSIX locks of the process on it, so the lock of the connection must not outlive this one.
-    let file = File::options().read(true).write(true).open(&cache.db).at(&cache.db)?;
+    // the descriptor the process keeps (`kept`): closing one would drop the POSIX locks of every connection
+    let file = kept(&cache.db).at(&cache.db)?;
     let con = Connection::open_with_flags(&cache.db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     con.busy_timeout(busy)?;
     // readers wait for the end of the sync; the connection itself writes nothing (no journal either)
@@ -202,7 +201,6 @@ fn write_changes(
     file.sync_all().at(&cache.db)?;
     con.execute_batch("COMMIT")?;
     drop(con);
-    drop(file);
     Ok(true)
 }
 

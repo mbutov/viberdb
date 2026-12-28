@@ -366,9 +366,11 @@ Layers in detail:
       (a sync page by page), `rebuild.rs` (a build from scratch), `pages.rs`
       (pages and the header), `copy.rs` (`decrypt -o`, the fingerprint).
     * `decrypt.rs` - the key search, `decrypt()` for the commands (sync, then
-      the command opens the copy; never sync while this process has the cache
-      or its journal open: closing a descriptor drops the POSIX locks of the
-      process), `Session` (the key found once, for `watch` and `events
+      the command opens the copy; closing a descriptor drops the POSIX locks
+      of the process, so the raw reads and writes of the cache go through
+      `cache::kept`, one descriptor per cache file kept open for the life of
+      the process: the web server syncs in one thread while others read),
+      `Session` (the key found once, for `watch` and `events
       --wait`), the checks of `decrypt -o`.
 * `history/` - reading a decrypted copy, whatever its schema: `mod.rs`
   (`Data::open`), `contacts.rs` (`Contact`, `Grep`: `--grep` and what it
