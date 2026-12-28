@@ -199,6 +199,18 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   a month calendar with the names of `Intl` (the week from Monday in Russian), a hidden field with
   YYYY-MM-DD; a wrong date stops the form. Checked in headless Chrome, ru and en
 
+## Phase 9e: User Story 11 - Find it and start it (P1; the owner's request of 2026-12-28)
+
+- [x] T057 [US11] `src/cli/mod.rs`, `src/base/platform.rs` (`own_console`): no command on Windows with a console
+  of its own runs the arguments of the shortcut; otherwise the error names `viberdb web` first
+  (`tests/golden/help/none.text`); FR-029
+- [ ] T058 [US11] `src/cmd/install.rs`, `src/setup/update.rs`: how to open the history after `install` and
+  `upgrade`; the one line after an upgrade (FR-030)
+- [ ] T059 [P] [US11] `README.md`, `README.ru.md`, `docs/en/index.md`, `docs/ru/index.md`: the web interface near
+  the top with a picture of synthetic data (FR-031)
+- [ ] T060 [P] [US11] `skills/viberdb/SKILL.md`, `llms.txt`, `llms.ru.txt`, `src/mcp/`: the agent starts it; the
+  MCP tool `web` (FR-032)
+
 ## Phase 9d: User Story 10 - Who is this person? (P2; the owner's request of 2026-12-28)
 
 - [x] T049 [US10] `src/web/mod.rs`, `src/web/service.rs`: the server reads with `phones` on (FR-028); the API

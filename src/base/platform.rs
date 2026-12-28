@@ -227,6 +227,22 @@ pub fn stdout_closed() -> bool {
     false
 }
 
+/// Windows: the console window is this process's alone, as when viberdb.exe is started by a double click (not
+/// from a terminal, not by a program that gave it none). Elsewhere false: a double click there gives a
+/// terminal or nothing to tell it by, and programs (agents) run viberdb without a terminal too.
+#[allow(unsafe_code, reason = "calls into the Windows console API")]
+pub fn own_console() -> bool {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Console::GetConsoleProcessList;
+        let mut ids = [0u32; 2];
+        // SAFETY: the buffer holds 2 ids and its length is passed
+        unsafe { GetConsoleProcessList(ids.as_mut_ptr(), 2) == 1 }
+    }
+    #[cfg(not(windows))]
+    false
+}
+
 /// Windows: lets go of a console window that only this process uses (a task at logon runs viberdb in a
 /// new console; `backup --follow --log` needs none). Elsewhere, or in a console of a terminal, nothing.
 #[allow(unsafe_code, reason = "calls into the Windows console API")]

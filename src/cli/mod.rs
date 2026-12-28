@@ -172,12 +172,31 @@ fn entry(sub: Option<Sub>, src: Source) -> ExitCode {
             let _ = setup::update::check(chrono::Utc::now().timestamp());
             ExitCode::SUCCESS
         }
-        None => {
-            let e = Cli::command().error(clap::error::ErrorKind::MissingSubcommand, "a command is required");
-            let _ = e.print();
-            ExitCode::from(1)
+        // a double click on viberdb.exe (a console of its own): what the shortcut of `install` does
+        None if platform::own_console() => {
+            let args = std::iter::once("viberdb").chain(setup::shortcut::ARGS);
+            match Cli::try_parse_from(args).map(|c| c.cmd) {
+                Ok(Some(Sub::Web(p))) => {
+                    let _ = update_check(None);
+                    serve_web(src, &p)
+                }
+                _ => unreachable!("the arguments of the shortcut are those of `web`"),
+            }
         }
+        None => no_command(),
     }
+}
+
+/// No command in a terminal (or a script): the error, and the way to the browser first.
+#[expect(clippy::print_stderr, reason = "the entry of the program prints the error")]
+fn no_command() -> ExitCode {
+    eprintln!(
+        "error: a command is required\n\n\
+         Usage: viberdb [OPTIONS] [COMMAND]\n\n\
+         To look through the history in the browser: viberdb web\n\
+         Every command: viberdb --help; the documentation: https://mbutov.github.io/viberdb/"
+    );
+    ExitCode::from(1)
 }
 
 /// `viberdb web`: the server until Ctrl+C; the link on stderr, the browser opened on it.

@@ -3,5 +3,6 @@ error: a command is required
 
 Usage: viberdb [OPTIONS] [COMMAND]
 
-For more information, try '--help'.
+To look through the history in the browser: viberdb web
+Every command: viberdb --help; the documentation: https://mbutov.github.io/viberdb/
 --- exit 1

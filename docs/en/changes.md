@@ -23,6 +23,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   applications menu of Linux desktops); `uninstall` takes it away. `viberdb web --idle MINUTES` stops a server
   nobody uses (the shortcut uses 10). On Windows the backup service with `--web` shows an icon in the tray:
   open the archive, stop the backup.
+* On Windows a double click on viberdb.exe opens the history in the browser, as the shortcut does; `viberdb`
+  with no command in a terminal names `viberdb web` (and still exits with 1).
 * The backup service can serve the web interface of its copy (spec 022): `install --service backup DIR --web
   [--web-port N]`, `[backup] web` and `web_port`, or `backup --follow --web`; port 8423 on this computer, a
   secret kept next to `config.toml` (a bookmark works after restarts); `viberdb web --link` prints the link,
