@@ -36,7 +36,9 @@ viberdb - один бинарник из [релизов](https://github.com/mbu
 установки: скачали, запустили, удалили.
 
 !!! example "Или напишите агенту с терминалом (Claude Code, Codex, Gemini CLI)"
-    "Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл."
+    ```text
+    Установи viberdb по инструкции https://mbutov.github.io/viberdb/ru/llms.txt и подключи его скилл.
+    ```
 
     Агент скачает бинарник для своей платформы, сделает его командой и подключит скилл.
 
