@@ -100,14 +100,32 @@
 ## R8. Export as a download
 
 - **Decision**: `POST /api/export` with the arguments of `export` (chats, period, options) runs the export
-  command into a fresh private temporary directory inside the viberdb cache, then streams it as a ZIP
-  archive (stored entries, no compression: the files are mostly media already compressed; CRC-32 written in
-  `base`, ZIP64 records when the archive or an entry exceeds 4 GB), then removes the directory, also when the
-  browser cancels (the connection closes). The archive name: the chat name (or "chats") and the period.
+  into a fresh private temporary directory inside the viberdb cache, but writes there only what it generates
+  (pages, JSON Lines, `export.json`, the marker). The files of messages and the avatars are not copied: the
+  file writer of the export (`export::files::Store`) lists them as (name in the export, where the file is),
+  and the ZIP writer reads both kinds, sorted by name. Stored entries, no compression: the files are mostly
+  media already compressed; CRC-32 written here, ZIP64 records when the archive or an entry exceeds 4 GB. The
+  directory is removed after the download, also when the browser cancels (the connection closes); while the
+  export is being prepared the server looks at the connection five times a second,
+  between messages and between pages, and stops when it is closed. The archive name: the chat name (or
+  "chats") and the period.
+- **A file read twice**: a stored entry has its CRC before the data, so each file is read once for the CRC and
+  once for the archive. The files are those of the history, not copies, so one may change in between: the
+  second reading is checked, and a difference ends the download as a broken one instead of giving an archive
+  with a wrong file. A file that cannot be opened fails the export before the first byte, as its copy would.
+- **Progress**: the page puts a random id into the form and asks `GET /api/export/<id>` until the export ends;
+  the form is still a plain post, so the browser downloads the answer itself. On an error the post with an id
+  is answered `204`: the browser stays where it is and the page shows the error. The states are kept in
+  memory, 32 at most (as many as connections, so a running export is never forgotten).
 - **Rationale**: FR-013 (the same contents as `export`, nothing left behind); no compression library
-  needed. The command itself is reused, so the pages and JSON Lines are those of `export`.
+  needed. The command itself is reused, so the pages and JSON Lines are those of `export`; the disk holds no
+  second copy of the files (#283).
 - **Alternatives**: deflate through `flate2` (in the lock file through `ureq`, but compression gains little
-  on media); exporting into a folder the owner names (the browser cannot choose folders on the server side).
+  on media); exporting into a folder the owner names (the browser cannot choose folders on the server side);
+  hard links instead of a list (not across file systems, and the cache often is on another one); making the
+  archive first and giving a link to it (the server would keep archives nobody takes); `fetch` and a blob in
+  the page (the whole archive in the memory of the browser); a hidden frame for the post (the
+  `frame-ancestors 'none'` of every answer).
 
 ## R9. The state of the backup
 

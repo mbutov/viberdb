@@ -11,6 +11,9 @@ use crate::backup;
 use crate::base::error::Result;
 use crate::base::paths::{abspath, expand_user};
 use crate::export;
+pub use crate::export::Step;
+use crate::export::{Event, Listener, Summary};
+use crate::history::Chat;
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -35,6 +38,54 @@ pub struct Params {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    let mut notes = Vec::new();
+    let sum = export_with(ctx, p, sink, |src, chats, opts| {
+        export::run(src, chats, opts, &mut |e| {
+            if let Event::Note(n) = e {
+                notes.push(n.to_string());
+            }
+            Ok(())
+        })
+    })?;
+    for n in &notes {
+        sink.note(n);
+    }
+    let text = format!(
+        "{}: {} chats, {} messages, files copied {}, already there {}, not in the export {}",
+        crate::base::paths::show(&sum.path),
+        sum.chats,
+        sum.messages,
+        sum.files.files,
+        sum.files.already,
+        sum.files.missing
+    );
+    sink.record(&Row { json: sum.json(), text })?;
+    Ok(Status::Ok)
+}
+
+/// The export for an archive (the web interface): what `run` generates goes into the directory of `p`, a new one;
+/// the files of messages and the avatars are not copied, but returned as (name in the export, where the file is).
+/// `step` hears how far it is; its error stops the export.
+pub fn plan(
+    ctx: &Ctx,
+    p: &Params,
+    sink: &mut dyn Sink,
+    step: &mut dyn FnMut(Step) -> Result<()>,
+) -> Result<(Summary, Vec<(String, PathBuf)>)> {
+    let tell: &mut Listener<'_> = &mut |e| match e {
+        Event::Note(_) => Ok(()),
+        Event::Step(s) => step(s),
+    };
+    export_with(ctx, p, sink, |src, chats, opts| export::plan(src, chats, opts, tell))
+}
+
+/// Opens the history and gives `export` its source, the chats and the options of `p`.
+fn export_with<T>(
+    ctx: &Ctx,
+    p: &Params,
+    sink: &mut dyn Sink,
+    export: impl FnOnce(&export::Source<'_>, &[Chat], &export::Options<'_>) -> Result<T>,
+) -> Result<T> {
     let o = ctx.open(sink)?;
     let chats = p.chats.iter().map(|c| o.data.resolve_chat(c)).collect::<Result<Vec<_>>>()?;
     let att = o.attachments();
@@ -72,20 +123,5 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         keep_own: cfg.keep_own_deletions,
         forget_in: &cfg.forget_own_deletions_in,
     };
-    let mut notes = Vec::new();
-    let sum = export::run(&src, &chats, &opts, &mut |n| notes.push(n.to_string()))?;
-    for n in &notes {
-        sink.note(n);
-    }
-    let text = format!(
-        "{}: {} chats, {} messages, files copied {}, already there {}, not in the export {}",
-        crate::base::paths::show(&sum.path),
-        sum.chats,
-        sum.messages,
-        sum.files.files,
-        sum.files.already,
-        sum.files.missing
-    );
-    sink.record(&Row { json: sum.json(), text })?;
-    Ok(Status::Ok)
+    export(&src, &chats, &opts)
 }

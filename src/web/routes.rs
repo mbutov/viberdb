@@ -30,16 +30,27 @@ pub fn route(server: &Server, req: &Request) -> Response {
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),
         "/file" if read => web_files::message(server, req),
-        _ if read && path.starts_with("/avatar/") => {
-            web_files::avatar(server, &path["/avatar/".len()..], req.query.get("n"))
-        }
-        _ if read && path.starts_with("/api/avatars/") => web_files::kept_list(server, &path["/api/avatars/".len()..]),
-        _ if req.method == "POST" && path.starts_with("/api/call/") => {
-            server.api.call(&path["/api/call/".len()..], &req.body)
-        }
         "/" | "/api/tools" => Response::text(405, "method not allowed"),
-        _ => Response::text(404, "not found"),
+        _ => route_with_id(server, req, read),
     }
+}
+
+/// The routes whose path ends with an id or a name.
+fn route_with_id(server: &Server, req: &Request, read: bool) -> Response {
+    let after = |prefix: &str| req.path.strip_prefix(prefix);
+    if let Some(tool) = after("/api/call/").filter(|_| req.method == "POST") {
+        return server.api.call(tool, &req.body);
+    }
+    let answer = if !read {
+        None
+    } else if let Some(rest) = after("/avatar/") {
+        Some(web_files::avatar(server, rest, req.query.get("n")))
+    } else if let Some(rest) = after("/api/avatars/") {
+        Some(web_files::kept_list(server, rest))
+    } else {
+        after("/api/export/").map(|id| server.exports.answer(id))
+    };
+    answer.unwrap_or_else(|| Response::text(404, "not found"))
 }
 
 /// A file the binary carries (FR-018, `setup::files`): the pages of `src/web/assets/` and the icons of the site;

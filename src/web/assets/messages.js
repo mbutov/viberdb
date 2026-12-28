@@ -4,6 +4,7 @@ import { call, el, face, mainPane, showError } from "/assets/app.js";
 import { t } from "/assets/i18n.js";
 import { setCurrent } from "/assets/chats.js";
 import { dateField } from "/assets/dates.js";
+import { followExport } from "/assets/export.js";
 import { openChatPeople, openSender } from "/assets/people.js";
 
 const PAGE = 100;
@@ -13,12 +14,13 @@ const MAX_PAGE = 1000;
 let view = null;
 
 /// The export of User Story 6 for the chats of `ids`: a plain form, so the browser downloads the archive as it comes
-/// and can cancel it; `setChats` of the form changes the chats.
+/// and can cancel it; `setChats` of the form changes the chats. The page shows how far it is by the id posted.
 export function exportOf(ids) {
   const chats = el("span", { class: "export-chats" });
   const submit = el("button", { type: "submit" }, t("download"));
-  const form = el("form", { class: "filters export", method: "post", action: "/api/export" },
-    chats,
+  const id = el("input", { type: "hidden", name: "id" });
+  const form = el("form", { class: "filters export", method: "post", action: "/api/export", onsubmit: () => { id.value = followExport(); } },
+    chats, id,
     el("label", {}, t("f_since"), " ", dateField("since")),
     el("label", {}, t("f_until"), " ", dateField("until")),
     el("label", {}, el("input", { type: "checkbox", name: "deleted" }), t("f_deleted")),

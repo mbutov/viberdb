@@ -19,6 +19,7 @@ button, input, select { font: inherit; color: inherit; }
 .version:hover { text-decoration: underline; }
 .update { display: flex; gap: 10px; align-items: center; padding: 6px 12px; background: var(--mark); border-bottom: 1px solid var(--line); font-size: 14px; }
 .update[hidden] { display: none; }
+.update .error { padding: 0; }
 .search { flex: 1; display: flex; gap: 6px; max-width: 640px; }
 /* the language at the right edge, the version right after the logo */
 #lang { margin-left: auto; }

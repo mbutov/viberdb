@@ -294,7 +294,7 @@ mod tests {
             query: super::super::http::form(query.as_bytes()).into_iter().collect(),
             headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             body: Vec::new(),
-            peer: None,
+            ..Request::default()
         }
     }
 

@@ -16,6 +16,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup DIR` and the backup service write only the changed part of the history into the copy, not the whole
   history: about 200 KB instead of 96 MB per update on a history of 175 000 messages. Changes of Viber that no
   command shows (counters of comments, contacts of strangers) do not write anything (#288).
+* The export of the web interface shows how far it is (the chat, the messages, the files, then the download),
+  and why it failed, on the page itself instead of an error page. The files of the messages go into the
+  archive from where they are, without a second copy on the disk; closing the tab stops an export that is
+  being prepared (#283).
 
 ## 0.12.1
 

@@ -21,6 +21,8 @@ pub struct Request {
     pub body: Vec<u8>,
     /// the address of the client
     pub peer: Option<std::net::IpAddr>,
+    /// the connection, for `gone`
+    pub client: Option<std::net::TcpStream>,
 }
 
 impl Request {
@@ -31,6 +33,20 @@ impl Request {
     /// The value of a cookie.
     pub fn cookie(&self, name: &str) -> Option<&str> {
         self.header("cookie")?.split(';').find_map(|c| c.trim().strip_prefix(name)?.strip_prefix('='))
+    }
+
+    /// Whether the client closed the connection while its answer is being prepared.
+    pub fn gone(&self) -> bool {
+        let Some(s) = &self.client else { return false };
+        if s.set_nonblocking(true).is_err() {
+            return true;
+        }
+        let read = s.peek(&mut [0]);
+        let _ = s.set_nonblocking(false);
+        match read {
+            Ok(n) => n == 0,
+            Err(e) => !matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted),
+        }
     }
 }
 
@@ -164,6 +180,11 @@ impl Response {
         Response::new(status, "text/plain; charset=utf-8", text)
     }
 
+    /// `204`: the browser stays on the page it shows.
+    pub fn nothing() -> Response {
+        Response { status: 204, headers: Vec::new(), body: Body::Bytes(Vec::new()) }
+    }
+
     pub fn json(status: u16, v: &serde_json::Value) -> Response {
         Response::new(status, "application/json", v.to_string())
     }
@@ -189,7 +210,11 @@ impl Response {
         }
         match self.body {
             Body::Bytes(b) => {
-                head.push_str(&format!("Content-Length: {}\r\n\r\n", b.len()));
+                // a 204 has no body, so no length either (RFC 9110 8.6)
+                if self.status != 204 {
+                    head.push_str(&format!("Content-Length: {}\r\n", b.len()));
+                }
+                head.push_str("\r\n");
                 out.write_all(head.as_bytes())?;
                 if !head_only {
                     out.write_all(&b)?;
@@ -230,6 +255,7 @@ impl<W: Write> Write for Chunks<'_, W> {
 fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
+        204 => "No Content",
         303 => "See Other",
         400 => "Bad Request",
         403 => "Forbidden",
@@ -260,6 +286,21 @@ mod tests {
         assert_eq!((r.query["x"].as_str(), r.query["y"].as_str()), ("a b", "1 2"));
         assert_eq!((r.header("host"), r.cookie("vdb"), r.cookie("v")), (Some("127.0.0.1:5"), Some("ff"), None));
         assert_eq!(r.body, b"{}");
+    }
+
+    #[test]
+    fn a_client_that_closed_the_connection_is_gone() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let req = Request { client: Some(listener.accept().unwrap().0), ..Request::default() };
+        assert!(!req.gone(), "it waits for its answer");
+        drop(client);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !req.gone() {
+            assert!(std::time::Instant::now() < end);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!Request::default().gone());
     }
 
     #[test]
@@ -304,6 +345,9 @@ mod tests {
             .unwrap();
         let s = String::from_utf8(out).unwrap();
         assert!(s.ends_with("Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n"), "{s}");
+        let mut out = Vec::new();
+        Response::nothing().write(&mut out, false).unwrap();
+        assert_eq!(out, b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
         let mut out = Vec::new();
         Response::text(404, "none").write(&mut out, true).unwrap();
         assert!(String::from_utf8(out).unwrap().ends_with("Content-Length: 4\r\n\r\n"));
