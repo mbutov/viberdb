@@ -7,7 +7,7 @@ use crate::base::config;
 use crate::base::error::Result;
 use crate::base::paths::show;
 use crate::out::Sink;
-use crate::setup::{self, agents, bundle, service};
+use crate::setup::{self, agents, bundle, service, user_path};
 
 #[derive(Args)]
 pub struct Params {
@@ -102,14 +102,29 @@ pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if !p.mcp.is_empty() || p.skill {
         sink.line("agents see it in a new session or after a restart")?;
     }
-    if !setup::in_path(&bin) {
-        sink.note(&format!(
-            "note: {} is not in PATH: add it to the shell settings or run {}",
-            show(&bin),
-            show(&got.path)
-        ));
-    }
+    path_hint(&bin, &got.path, sink)?;
     Ok(Status::Ok)
+}
+
+/// A directory not in PATH: on Windows the default one goes into the user PATH; otherwise a note says
+/// how to run the command.
+fn path_hint(bin: &std::path::Path, exe: &std::path::Path, sink: &mut dyn Sink) -> Result<()> {
+    if setup::in_path(bin) {
+        return Ok(());
+    }
+    if cfg!(windows) && user_path::is_default(bin) {
+        let new_terminals = "terminals opened from now on find `viberdb` (this one does not)";
+        match user_path::add(bin) {
+            Ok(true) => return sink.line(&format!("added {} to the user PATH: {new_terminals}", show(bin))),
+            Ok(false) => {
+                sink.note(&format!("note: {} is in the user PATH: {new_terminals}", show(bin)));
+                return Ok(());
+            }
+            Err(e) => sink.note(&format!("note: {e}")),
+        }
+    }
+    sink.note(&format!("note: {} is not in PATH: add it to the shell settings or run {}", show(bin), show(exe)));
+    Ok(())
 }
 
 pub fn upgrade(p: &UpgradeParams, sink: &mut dyn Sink) -> Result<Status> {
@@ -163,7 +178,8 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
     for path in &removed {
         sink.line(&format!("removed {}", show(path)))?;
     }
-    if removed.is_empty() {
+    let out_of_path = leave_user_path(&bin, sink)?;
+    if removed.is_empty() && !out_of_path {
         sink.line("nothing to remove")?;
     }
     let exe = setup::current_exe()?;
@@ -171,6 +187,21 @@ pub fn uninstall(p: &UninstallParams, sink: &mut dyn Sink) -> Result<Status> {
         sink.note(&format!("this binary stays: {}", show(&exe)));
     }
     Ok(Status::Ok)
+}
+
+/// Takes the default directory out of the user PATH, where install put it (Windows); true when it was there.
+fn leave_user_path(bin: &std::path::Path, sink: &mut dyn Sink) -> Result<bool> {
+    if !(cfg!(windows) && user_path::is_default(bin)) {
+        return Ok(false);
+    }
+    match user_path::remove(bin) {
+        Ok(true) => sink.line(&format!("removed {} from the user PATH", show(bin))).map(|()| true),
+        Ok(false) => Ok(false),
+        Err(e) => {
+            sink.note(&format!("note: {e}"));
+            Ok(false)
+        }
+    }
 }
 
 /// The settings of the backup service: the directory (it must exist) and the pace.

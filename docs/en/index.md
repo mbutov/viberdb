@@ -84,6 +84,10 @@ downloaded `viberdb-windows-x86_64.exe` opens it too, without installing; `viber
 terminal names `viberdb web`. `install` and `upgrade` end with how to open the history; the first command in a
 terminal says it once.
 
+On Windows `install` adds `%LOCALAPPDATA%\Programs\viberdb` to the PATH of the user (not the system PATH),
+unless it is there already: terminals opened after it find `viberdb`, the one it ran in does not.
+`uninstall` takes that entry out again. A directory of `--dir` is not added: the note names it.
+
 After using it without installation, remove the cache too: `./viberdb uninstall && rm viberdb`.
 
 With Node.js 18 or newer, npm brings the binary itself (the package [`viberdb`](https://www.npmjs.com/package/viberdb)
