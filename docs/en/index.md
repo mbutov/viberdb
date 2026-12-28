@@ -494,6 +494,7 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The pages load nothing from the internet; links in messages open only on a click.
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
+- The pages show every phone, also of people outside your address book (as `--phones`).
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the

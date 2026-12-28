@@ -175,6 +175,8 @@ pub fn serve(
     default_source: bool,
     ready: impl FnOnce(&str, Started),
 ) -> Result<()> {
+    // the pages show every phone, also of people outside the address book (the owner's choice, 2026-12-28)
+    let source = SourceSpec { phones: true, ..source };
     let restarted = std::env::var(SECRET_VAR).is_ok();
     let service = (default_source && params.port.is_none()).then(service::running_link).flatten();
     if !restarted && let Some(link) = service.or_else(|| instance::running(&source, params.port)) {
