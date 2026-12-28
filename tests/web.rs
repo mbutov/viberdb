@@ -580,3 +580,17 @@ fn every_text_of_the_pages_is_there_once_in_both_languages() {
         }
     }
 }
+
+/// Over the limit of connections a request gets 503 busy, not a reset (#283); the slots come back when the
+/// connections end.
+#[test]
+fn a_request_over_the_limit_of_connections_gets_busy() {
+    let w = Web::start();
+    let idle: Vec<TcpStream> = (0..32).map(|_| TcpStream::connect(&w.host).unwrap()).collect();
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    let (status, _, body) = w.ask("GET", "/api/tools", &[], "");
+    assert_eq!((status, body.as_str()), (503, "busy: too many connections"));
+    drop(idle);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(w.ask("GET", "/api/tools", &[], "").0, 403, "a slot again (no session here)");
+}

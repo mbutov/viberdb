@@ -342,7 +342,13 @@ impl Drop for Done<'_> {
 
 fn answer_busy(mut stream: TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    guard::secure(Response::text(503, "busy: too many connections")).write(&mut stream, false)
+    // the request is read first (what came in a moment): closing a socket with unread data resets the
+    // connection, and the browser would show the reset instead of the answer
+    stream.set_read_timeout(Some(Duration::from_millis(100)))?;
+    let mut request = [0u8; 16 * 1024];
+    let _ = std::io::Read::read(&mut stream, &mut request);
+    guard::secure(Response::text(503, "busy: too many connections")).write(&mut stream, false)?;
+    stream.shutdown(std::net::Shutdown::Write)
 }
 
 /// One request and its answer.
