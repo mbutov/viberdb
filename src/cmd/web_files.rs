@@ -23,7 +23,8 @@ pub fn message_file(
     let o = ctx.open(sink)?;
     let Some(att) = o.attachments() else { return Ok(None) };
     let ids = [chat];
-    let q = Query { chat_ids: Some(&ids), since: Some(ts), until: Some(ts), ..Query::default() };
+    // `until` is exclusive: the millisecond of the message itself
+    let q = Query { chat_ids: Some(&ids), since: Some(ts), until: Some(ts + 1), ..Query::default() };
     let mut found = None;
     o.data.messages(&q, |m| {
         if found.is_none() && m.token.to_string().trim_matches('"') == token && m.ts_ms() == ts {

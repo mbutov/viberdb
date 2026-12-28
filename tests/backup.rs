@@ -457,9 +457,28 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     }
     let (status, _, body) = web_get(host, "/api/avatars/contact/3", &cookie);
     assert_eq!((status, body.as_str()), (200, r#"{"avatars":[]}"#));
+    files_of_messages_are_served(host, &cookie);
     assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
     let _ = child.kill();
     let _ = child.wait();
+}
+
+/// The files of messages the copy kept, named by chat, time and token.
+fn files_of_messages_are_served(host: &str, cookie: &str) {
+    for (query, want) in [
+        ("ts=1765000300000&token=2000", Some("the report")),
+        ("ts=1765000360000&token=2001", Some("a photo")),
+        ("ts=1765000360000&token=2001&thumb=1", Some("small")),
+        ("ts=1765000420000&token=2002", None),
+        ("ts=1765000300001&token=2000", None),
+        ("ts=1765000300000&token=2001", None),
+    ] {
+        let (status, _, body) = web_get(host, &format!("/file?chat=10&{query}"), cookie);
+        match want {
+            Some(text) => assert!(status == 200 && body.contains(text), "{query}: {status}: {body}"),
+            None => assert_eq!(status, 404, "{query}: {body}"),
+        }
+    }
 }
 
 fn manifest_files(v: &Viber) -> Vec<(String, String, String)> {
