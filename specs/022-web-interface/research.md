@@ -61,7 +61,8 @@
   - Every response: `Content-Security-Policy: default-src 'self'; img-src 'self' blob: data:;
     style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
     `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Cache-Control: no-store` (the
-    history is not cached by the browser), no `Access-Control-*` headers. Not `no-referrer`: with it a browser
+    history is not cached by the browser; only the avatars, and the answer that there is none, are kept for 10
+    minutes: `private, max-age=600` with `Vary: Cookie`, not in the network mode), no `Access-Control-*` headers. Not `no-referrer`: with it a browser
     sends `Origin: null` with a plain form post (the export), and the `Origin` check refuses it.
 - **Rationale**: FR-003, FR-004, User Story 3. The `Host` check stops DNS rebinding; `Origin` and
   `SameSite=Strict` stop other sites from making the browser call the server; the CSP stops scripts that a

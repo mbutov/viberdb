@@ -262,8 +262,10 @@ pub fn refused() -> Response {
     Response::text(403, "access refused: open the link viberdb printed")
 }
 
-/// The headers every response carries.
+/// The headers every response carries; `no-store` unless the route chose how long the browser may keep the answer
+/// (the avatars, `files::avatar`).
 pub fn secure(r: Response) -> Response {
+    let r = if r.headers.iter().any(|(k, _)| k == "Cache-Control") { r } else { r.with("Cache-Control", "no-store") };
     r.with(
         "Content-Security-Policy",
         "default-src 'self'; img-src 'self' blob: data:; media-src 'self'; style-src 'self'; script-src 'self'; \
@@ -274,7 +276,6 @@ pub fn secure(r: Response) -> Response {
     // refuses it; same-origin keeps the origin for this server and sends nothing to other sites
     .with("Referrer-Policy", "same-origin")
     .with("X-Frame-Options", "DENY")
-    .with("Cache-Control", "no-store")
 }
 
 #[cfg(test)]
@@ -459,5 +460,10 @@ mod tests {
         }
         assert!(!names.iter().any(|n| n.starts_with("Access-Control")));
         assert!(r.headers.iter().any(|(k, v)| k == "Referrer-Policy" && v == "same-origin"));
+        let cache = |r: Response| -> Vec<String> {
+            secure(r).headers.into_iter().filter(|(k, _)| k == "Cache-Control").map(|(_, v)| v).collect()
+        };
+        assert_eq!(cache(Response::text(200, "x")), ["no-store"]);
+        assert_eq!(cache(Response::text(200, "x").with("Cache-Control", "private")), ["private"], "one header");
     }
 }

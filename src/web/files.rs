@@ -104,8 +104,22 @@ fn kept(server: &Server, what: &str, id: i64) -> Result<Vec<(String, std::path::
     }
 }
 
-/// `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>`; with `?n=N`, the N-th avatar the backup copy kept.
+/// How long the browser may keep an avatar, and the answer that there is none: the pages show the same faces
+/// again and again, and a new avatar may appear a few minutes late.
+const AVATAR_CACHE: &str = "private, max-age=600";
+
+/// `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>`; with `?n=N`, the N-th avatar the backup copy kept. The
+/// browser keeps the answer for a while, but not another device of the network mode, nor an error.
 pub fn avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
+    let r = find_avatar(server, rest, n);
+    if server.is_network() || !matches!(r.status, 200 | 404) {
+        return r;
+    }
+    // the cookie differs from secret to secret: another history served on the same port later has other faces
+    r.with("Cache-Control", AVATAR_CACHE).with("Vary", "Cookie")
+}
+
+fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
     let Some((what, id)) = avatar_of(rest) else { return Response::text(404, "not found") };
     let found = match n {
         Some(n) => {

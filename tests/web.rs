@@ -468,12 +468,19 @@ fn the_network_mode_needs_a_password() {
     let cookie =
         head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
     assert_eq!(w.ask("GET", "/api/tools", &[("Cookie", &cookie)], "").0, 200);
+    other_devices_get_in(&w, &cookie);
+}
+
+/// With the session of the network mode: what a device keeps, and the names it may ask by.
+fn other_devices_get_in(w: &Web, cookie: &str) {
+    let (_, head, _) = w.ask("GET", "/avatar/contact/2", &[("Cookie", cookie)], "");
+    assert!(head.contains("Cache-Control: no-store"), "another device keeps no avatars: {head}");
     // another address or a name of this computer on the port (a phone of the network), not a name of another
     // site (DNS rebinding)
-    let port = host.rsplit(':').next().unwrap();
+    let port = w.host.rsplit(':').next().unwrap();
     for (name, want) in [("192.168.1.5", 200), ("[fe80::1]", 200), ("localhost", 200), ("rebind.example", 403)] {
         let other = format!("{name}:{port}");
-        assert_eq!(w.ask("GET", "/api/tools", &[("Host", &other), ("Cookie", &cookie)], "").0, want, "{name}");
+        assert_eq!(w.ask("GET", "/api/tools", &[("Host", &other), ("Cookie", cookie)], "").0, want, "{name}");
     }
 }
 
