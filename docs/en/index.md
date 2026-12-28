@@ -539,6 +539,10 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   backup copy, what the next update of the copy brings. The first screen shows the copy: when it was
   updated, its messages, the messages deleted in Viber it keeps, its files, and whether the service runs.
 
+![The card of a person in the web interface (made-up data)](assets/web-card.png)
+
+![The export of several chats: the ticked chats, the period, the archive (made-up data)](assets/web-several.png)
+
 ## Backup copy
 
 `viberdb backup DIR` keeps one backup copy of the history in `DIR` and brings it up to the profile on
