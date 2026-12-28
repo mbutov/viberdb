@@ -534,8 +534,10 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - `--listen ADDRESS:PORT` (for example `0.0.0.0:8080`) opens the history to other devices of the network, a
   phone or another computer at home: it needs a password, from `VIBERDB_WEB_PASSWORD` or the first line of
   `--password-file FILE` (never an argument: other users of the computer see arguments). A browser of another
-  device gets a login page; after a wrong password the next try waits 1, 2, 4 ... 30 seconds. The connection is
-  not encrypted: from outside the home use a VPN or an ssh tunnel, not an open port.
+  device gets a login page; after a wrong password no password is checked for 1, 2, 4 ... 30 seconds. Open
+  the server by the IP address of the computer or by its name (`pc` or `pc.local`): other names are refused,
+  so that a page of another site cannot reach the server through its own name. The connection is not
+  encrypted: from outside the home use a VPN or an ssh tunnel, not an open port.
 - `--idle MINUTES` stops the server after so many minutes without requests (an open page keeps asking), as
   the shortcut of `install` does with 10.
 - `viberdb web` for a source that is already open in another `viberdb web` opens that one instead of

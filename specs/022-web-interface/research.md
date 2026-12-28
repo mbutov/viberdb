@@ -130,8 +130,11 @@
 - **Decision**: `--listen ADDRESS:PORT` with a non-loopback address requires a password from
   `VIBERDB_WEB_PASSWORD` or `--password-file FILE` (not an argument value). The server then shows a login
   page instead of using the link key; the password is compared as sha256 of a per-run random salt and the
-  text, in constant time; after a wrong password the next try of that client address waits 1, 2, 4 ... up to
-  30 seconds. stderr warns that the history is reachable from the network unencrypted and suggests a VPN or
+  text, in constant time; after the n-th wrong password in a row, from any address, no password is checked
+  for 1, 2, 4 ... up to 30 seconds (the request is answered at once, not slept in, so tries in parallel
+  neither get through nor hold the 32 connections, and nothing is kept per address). The Host is an IP
+  literal or a name of this computer (`localhost`, the hostname, its first part, that with `.local`) on the
+  port: another name pointing here (DNS rebinding) would make a foreign page same-origin with the server. stderr warns that the history is reachable from the network unencrypted and suggests a VPN or
   an ssh tunnel. A prompt for the password is not offered in the first version.
 - **Rationale**: FR-016, User Story 7; the password never shows in the process list.
 

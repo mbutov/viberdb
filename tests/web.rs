@@ -421,7 +421,7 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 /// Spec 022 User Story 7: the network mode refuses to start without a password; with one, a request without the
-/// session gets the login page and nothing else, a wrong password waits, the right one gives the session.
+/// session gets the login page and nothing else, a wrong password stops the checks for a while, the right one gives the session.
 #[test]
 fn the_network_mode_needs_a_password() {
     let dir = tempfile::tempdir().unwrap();
@@ -455,9 +455,12 @@ fn the_network_mode_needs_a_password() {
     assert_eq!(w.ask("GET", "/api/tools", &[], "").0, 403);
     assert_eq!(w.ask("GET", "/assets/app.css", &[], "").0, 200, "its styles");
     assert_eq!(w.ask("GET", "/assets/app.js", &[], "").0, 403, "nothing more");
-    let start = std::time::Instant::now();
     let (status, _, body) = w.ask("POST", "/login", &[], "password=wrong");
-    assert!(status == 403 && body.contains("Wrong password") && start.elapsed().as_millis() >= 900, "{body}");
+    assert!(status == 403 && body.contains("Wrong password, the next try in 1 s"), "{body}");
+    // during the wait no password is checked, the right one neither
+    let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
+    assert!(status == 403 && !head.contains("Set-Cookie"), "{head}");
+    std::thread::sleep(std::time::Duration::from_millis(1100));
     let (status, head, body) = w.ask("POST", "/login", &[("Origin", "http://evil.example")], "password=s3cret");
     assert!(status == 403 && !head.contains("Set-Cookie") && !body.contains("password"), "another site: {head}");
     let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
@@ -465,9 +468,13 @@ fn the_network_mode_needs_a_password() {
     let cookie =
         head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
     assert_eq!(w.ask("GET", "/api/tools", &[("Cookie", &cookie)], "").0, 200);
-    // another host name on the port (a phone of the network) with the session
-    let other = format!("pc.local:{}", host.rsplit(':').next().unwrap());
-    assert_eq!(w.ask("GET", "/api/tools", &[("Host", &other), ("Cookie", &cookie)], "").0, 200);
+    // another address or a name of this computer on the port (a phone of the network), not a name of another
+    // site (DNS rebinding)
+    let port = host.rsplit(':').next().unwrap();
+    for (name, want) in [("192.168.1.5", 200), ("[fe80::1]", 200), ("localhost", 200), ("rebind.example", 403)] {
+        let other = format!("{name}:{port}");
+        assert_eq!(w.ask("GET", "/api/tools", &[("Host", &other), ("Cookie", &cookie)], "").0, want, "{name}");
+    }
 }
 
 #[test]

@@ -13,7 +13,7 @@ What the server itself keeps:
 | secret | 32 random bytes (hex); per run, or read from `<config>/web-secret` for the service |
 | cookie | sha256 of the secret, hex: the session value every request must carry |
 | password | only with a non-loopback `--listen`: a random salt and sha256(salt, password) |
-| failures | client address -> wrong passwords in a row and the time of the last (the wait of R11) |
+| throttle | wrong passwords in a row, from any address, and the time until the next one is checked (R11) |
 | calls | the connections in flight, at most 32; each a thread |
 
 States: starting (source opened and checked, port bound) -> serving -> stopped (Ctrl+C, a signal, the end of

@@ -103,8 +103,8 @@ pub struct Server {
     /// when the last request came or ended (seconds since the start of the server), for `--idle`
     last: AtomicU64,
     started: std::time::Instant,
-    /// wrong passwords in a row per client address, and when the last came (research R11)
-    failures: std::sync::Mutex<std::collections::HashMap<std::net::IpAddr, u32>>,
+    /// the wait after wrong passwords of the network mode (research R11)
+    throttle: std::sync::Mutex<guard::Throttle>,
 }
 
 /// The variable that holds the password of the network mode.
@@ -152,7 +152,7 @@ impl Server {
             restart: AtomicBool::new(false),
             last: AtomicU64::new(0),
             started: std::time::Instant::now(),
-            failures: std::sync::Mutex::default(),
+            throttle: std::sync::Mutex::default(),
         }
     }
 
