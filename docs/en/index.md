@@ -497,7 +497,7 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The pages show every phone, also of people outside your address book (as `--phones`).
 - A click on the name of a direct chat, or on an author in a group, opens the card of the person: the photo
   and the avatars the backup copy kept of them (every new one is added, the old ones stay; a click on the
-  big photo shows it in full size), the names, the
+  big photo or a kept one shows it in full size, the arrows step through them), the names, the
   phone, the birthday, their messages, the calls, the chats with them. A click on the name of a group opens
   its members with their roles, also the former ones, and its joins and leaves, and the avatars of the group;
   "Back" in the card of a member returns to the members.

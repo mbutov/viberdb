@@ -218,6 +218,9 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   leave): the members come back as they were left (the nodes kept, the toggles and the scroll); a card still
   loading does not come over them; its class is `people-back`, since `.back` is hidden on a wide screen. Checked
   in headless Chrome, ru and en (the button measured visible)
+- [x] T055 [US10] `src/web/assets/people.js`: a click on a kept avatar shows it in its full size too (it no
+  longer goes to the big place); the viewer steps through the avatar now and the kept ones, newest first, by its
+  arrow buttons and the arrow keys, with "N / M". Checked in headless Chrome, ru and en
 
 ## Phase 10: Polish and cross-cutting
 

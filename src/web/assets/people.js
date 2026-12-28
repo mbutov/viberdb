@@ -79,14 +79,17 @@ async function first(tool, args) {
   }
 }
 
-/// The big photo of a card (a person or a group) with the avatars the backup copy kept under it; a click on one
-/// puts it in the big place, a click on the big one shows it in its full size.
+/// The big photo of a card (a person or a group) with the avatars the backup copy kept under it, newest first;
+/// a click on the big one or on a kept one shows it in its full size, with the others a step away.
 async function photos(what, id, name) {
   const big = face(what, id, name);
   big.classList.add("big");
-  let caption = t("avatar_now");
+  // what the viewer steps through: the avatar now (while it shows), then the kept ones
+  const all = [{ src: big.src, caption: t("avatar_now") }];
+  const at = (src) => all.findIndex((x) => x.src === src);
+  big.addEventListener("error", () => all.splice(0, 1), { once: true });
   const open = el("button", { type: "button", class: "big-photo", title: t("full_size"),
-    onclick: () => { if (open.querySelector("img")) viewPhoto(big.src, caption); } }, big);
+    onclick: () => { if (open.querySelector("img")) viewPhoto(all, at(big.src)); } }, big);
   const box = el("div", { class: "photos" }, open);
   try {
     const r = await fetch("/api/avatars/" + what + "/" + encodeURIComponent(id));
@@ -94,10 +97,11 @@ async function photos(what, id, name) {
     if (kept.length) {
       const strip = el("div", { class: "kept" });
       for (const a of kept.slice().reverse()) {
-        const src = "/avatar/" + what + "/" + encodeURIComponent(id) + "?n=" + a.n;
+        const src = new URL("/avatar/" + what + "/" + encodeURIComponent(id) + "?n=" + a.n, location.href).href;
         const label = t("avatar_of", { date: a.added });
-        strip.append(el("button", { type: "button", class: "kept-one", title: a.added,
-          onclick: () => { big.src = src; caption = label; } },
+        all.push({ src, caption: label });
+        strip.append(el("button", { type: "button", class: "kept-one", title: t("full_size") + ": " + a.added,
+          onclick: () => viewPhoto(all, at(src)) },
           el("img", { src, alt: label, loading: "lazy" }),
           el("span", {}, String(a.added || "").slice(0, 10))));
       }
@@ -109,22 +113,39 @@ async function photos(what, id, name) {
   return box;
 }
 
-/// Shows an avatar in its own size (no more than the window), its size in pixels and a link to the file; Esc, a
-/// click on it or the backdrop closes it. Its own dialog, over the card.
-function viewPhoto(src, caption) {
+/// Shows avatar `i` of `list` ({src, caption}) in its own size (no more than the window), its size in pixels and
+/// a link to the file; the arrows (buttons or keys) step to the newer and the older ones; Esc, a click on it or
+/// the backdrop closes it. Its own dialog, over the card.
+function viewPhoto(list, i) {
+  if (i < 0 || i >= list.length) return;
   let d = document.getElementById("photo");
   if (!d) {
     d = el("dialog", { id: "photo", class: "photo" });
     d.addEventListener("click", (e) => {
       if (e.target === d || e.target.tagName === "IMG") d.close();
     });
+    // on the document: a step replaces the focused button, and the focus leaves the dialog with it
+    document.addEventListener("keydown", (e) => {
+      if (!d.open) return;
+      if (e.key === "ArrowLeft") d.step?.(-1);
+      else if (e.key === "ArrowRight") d.step?.(1);
+      else return;
+      e.preventDefault();
+    });
     document.body.append(d);
   }
+  const { src, caption } = list[i];
+  d.step = (by) => viewPhoto(list, i + by);
   const size = el("span", { class: "photo-size" });
   const img = el("img", { src, alt: caption });
   img.addEventListener("load", () => { size.textContent = t("photo_size", { w: img.naturalWidth, h: img.naturalHeight }); });
+  const arrow = (by, text, label) => el("button", { type: "button", class: "photo-step", title: label, "aria-label": label,
+    disabled: i + by < 0 || i + by >= list.length, onclick: () => d.step(by) }, text);
   d.replaceChildren(img,
     el("div", { class: "photo-foot" },
+      list.length > 1 ? arrow(-1, "\u2190", t("photo_newer")) : null,
+      list.length > 1 ? el("span", { class: "photo-size" }, (i + 1) + " / " + list.length) : null,
+      list.length > 1 ? arrow(1, "\u2192", t("photo_older")) : null,
       el("span", {}, caption), size,
       el("a", { href: src, target: "_blank", rel: "noopener" }, t("open_file")),
       el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))));
