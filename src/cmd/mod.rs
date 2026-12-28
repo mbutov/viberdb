@@ -14,7 +14,7 @@ mod decrypt;
 mod diff;
 mod docs;
 mod events;
-mod export;
+pub mod export;
 mod follow;
 mod forget;
 mod info;

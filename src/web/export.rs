@@ -1,14 +1,18 @@
-//! `POST /api/export` (spec 022 User Story 6, research R8): the `export` command into a private temporary
-//! directory of the cache, streamed to the browser as a ZIP archive, the directory removed after the download or
-//! when the browser goes away.
+//! `POST /api/export` (spec 022 User Story 6, research R8): what the `export` command generates, made in a private
+//! temporary directory of the cache, and the files of the messages, read where they are, streamed to the browser
+//! as a ZIP archive; the directory is removed after the download or when the browser goes away.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
 
 use super::Server;
-use super::about::command;
 use super::files::disposition;
 use super::http::{self, Request, Response};
+use super::progress::Job;
 use super::zip;
+use crate::base::error::Error;
 use crate::base::paths;
-use crate::cmd::Status;
+use crate::cmd::export;
 use crate::mcp::sink::Page;
 
 /// A file name of letters, digits, `-` and `_`.
@@ -40,60 +44,84 @@ pub fn sweep() {
     }
 }
 
-/// The export of the chats of the form (`chat`, repeatable; `since`, `until`; `deleted`).
+/// The archive to send: the directory of what the export generated, its files and those of the history, the name.
+struct Archive {
+    tmp: tempfile::TempDir,
+    files: Vec<(String, PathBuf)>,
+    name: String,
+}
+
+/// How often a running export looks whether the browser is still there.
+const LOOK: Duration = Duration::from_millis(200);
+
+/// The export of the chats of the form (`chat`, repeatable; `since`, `until`; `deleted`); with `id`, the page asks
+/// by it how far the export is and shows its error.
 pub fn export(server: &Server, req: &Request) -> Response {
     let form = http::form(&req.body);
-    let value = |k: &str| form.iter().find(|(n, v)| n == k && !v.trim().is_empty()).map(|(_, v)| v.trim().to_string());
-    let chats: Vec<&str> = form.iter().filter(|(n, v)| n == "chat" && !v.is_empty()).map(|(_, v)| v.as_str()).collect();
-    if chats.is_empty() {
-        return Response::text(400, "no chat to export");
-    }
-    let cache = paths::cache_dir();
-    if paths::create_private_dir(&cache).is_err() {
-        return Response::text(500, "the cache directory cannot be made");
-    }
-    let tmp = match tempfile::Builder::new().prefix("web-export-").tempdir_in(&cache) {
-        Ok(t) => t,
-        Err(e) => return Response::text(500, &format!("no temporary directory: {e}")),
+    let id = form.iter().find(|(n, v)| n == "id" && !v.is_empty()).map(|(_, v)| v.as_str());
+    let Some(job) = server.exports.start(id) else { return Response::text(400, "the id must be 32 hex digits") };
+    let Archive { tmp, files, name } = match prepare(server, req, &form, &job) {
+        Ok(a) => a,
+        Err((status, e)) => return job.failed(status, &e),
     };
-    let dir = tmp.path().join("export");
-    let dir_text = dir.to_string_lossy().to_string();
-    let (since, until) = (value("since"), value("until"));
-    let mut args = vec!["export", "-o", dir_text.as_str()];
-    for (flag, v) in [("--since", &since), ("--until", &until)] {
-        if let Some(v) = v {
-            args.extend([flag, v.as_str()]);
-        }
-    }
-    if value("deleted").is_some() {
-        args.push("--deleted");
-    }
-    args.push("--");
-    args.extend(chats.iter().copied());
-    let cmd = match command(&args) {
-        Ok(c) => c,
-        Err(e) => return Response::text(400, e.trim()),
-    };
-    let mut page = Page::new(0, 1000, std::sync::Arc::default());
-    match cmd.run(&server.ctx(), &mut page) {
-        Ok(Status::Ok) => {}
-        Ok(Status::Failed) => return Response::text(500, &page.notes.join("; ")),
-        Err(e) => return Response::text(500, &e.to_string()),
-    }
-    let chat = if chats.len() == 1 { chat_name(&dir).unwrap_or_else(|| "chats".into()) } else { "chats".into() };
-    let period = [since, until].into_iter().flatten().collect::<Vec<_>>().join("_");
-    let name = format!(
-        "{}{}.zip",
-        file_name(&chat),
-        if period.is_empty() { String::new() } else { format!("-{}", file_name(&period)) }
-    );
+    let of = files.len();
+    job.download(0, of);
     Response::stream("application/zip", move |w| {
-        let r = zip::write_dir(&dir, w);
-        // the export leaves with the download, also a cancelled one
+        let r = zip::write(files, w, &mut |n| job.download(n, of));
+        // what the export generated leaves with the download, also a cancelled one
         drop(tmp);
+        job.end(&r);
         r
     })
     .with("Content-Disposition", &disposition(false, &name))
+}
+
+/// Makes what `export` generates in a temporary directory and finds the files of the messages; an error with its
+/// status.
+fn prepare(server: &Server, req: &Request, form: &[(String, String)], job: &Job) -> Result<Archive, (u16, String)> {
+    let value = |k: &str| form.iter().find(|(n, v)| n == k && !v.trim().is_empty()).map(|(_, v)| v.trim().to_string());
+    let chats: Vec<String> =
+        form.iter().filter(|(n, v)| n == "chat" && !v.is_empty()).map(|(_, v)| v.clone()).collect();
+    if chats.is_empty() {
+        return Err((400, "no chat to export".into()));
+    }
+    let one = chats.len() == 1;
+    let cache = paths::cache_dir();
+    paths::create_private_dir(&cache).map_err(|e| (500, format!("the cache directory cannot be made: {e}")))?;
+    let tmp = tempfile::Builder::new()
+        .prefix("web-export-")
+        .tempdir_in(&cache)
+        .map_err(|e| (500, format!("no temporary directory: {e}")))?;
+    let dir = tmp.path().join("export");
+    let (since, until) = (value("since"), value("until"));
+    let period = [&since, &until].into_iter().flatten().cloned().collect::<Vec<_>>().join("_");
+    let params = export::Params {
+        chats,
+        output: dir.to_string_lossy().into_owned(),
+        since,
+        until,
+        deleted: value("deleted").is_some(),
+        force: false,
+    };
+    let mut looked = Instant::now();
+    let mut step = |s| {
+        job.messages(s);
+        if looked.elapsed() >= LOOK {
+            looked = Instant::now();
+            if req.gone() {
+                job.stopped();
+                return Err(Error::Stopped);
+            }
+        }
+        Ok(())
+    };
+    let mut page = Page::new(0, 1000, std::sync::Arc::default());
+    let failed = |e: &dyn std::fmt::Display| (500, e.to_string());
+    let (_, mut files) = export::plan(&server.ctx(), &params, &mut page, &mut step).map_err(|e| failed(&e))?;
+    files.extend(zip::files(&dir).map_err(|e| failed(&e))?);
+    let chat = one.then(|| chat_name(&dir)).flatten().unwrap_or_else(|| "chats".into());
+    let period = if period.is_empty() { String::new() } else { format!("-{}", file_name(&period)) };
+    Ok(Archive { tmp, files, name: format!("{}{period}.zip", file_name(&chat)) })
 }
 
 #[cfg(test)]

@@ -40,6 +40,11 @@ const TEXTS = {
     pick_chats: "Export several chats", pick_cancel: "Cancel", pick_next: "Next", picked_n: "Chosen: {n}",
     export_chats: "Export of chats ({n})", pick_hint: "Tick the chats in the list of chats.",
     export_hint: "Pages that open in a browser without viberdb, the files and JSON Lines, as viberdb export writes them.",
+    export_open: "Preparing the export: opening the history...", export_messages_read: "Preparing the export: chat {chat} of {chats}, reading the messages...",
+    export_messages: "Preparing the export: chat {chat} of {chats}, messages {done} of {of}, files {files}...",
+    export_pages: "Preparing the export: chat {chat} of {chats}, writing the pages of {of} messages, files {files}...",
+    export_download: "The archive is being downloaded: files {done} of {of}...", export_done: "The archive is downloaded.",
+    export_stopped: "The export was stopped.", export_failed: "The export failed:", export_lost: "the server does not answer",
     updating: "Updating...", restarting: "Updated to {new}; starting it...", update_failed: "The update failed:",
   },
   ru: {
@@ -81,6 +86,11 @@ const TEXTS = {
     pick_chats: "Выгрузить несколько чатов", pick_cancel: "Отмена", pick_next: "Далее", picked_n: "Выбрано: {n}",
     export_chats: "Выгрузка чатов ({n})", pick_hint: "Отметьте чаты в списке чатов.",
     export_hint: "Страницы, которые открываются в браузере без viberdb, файлы и JSON Lines - как пишет viberdb export.",
+    export_open: "Выгрузка готовится: открывается история...", export_messages_read: "Выгрузка готовится: чат {chat} из {chats}, читаются сообщения...",
+    export_messages: "Выгрузка готовится: чат {chat} из {chats}, сообщений {done} из {of}, файлов {files}...",
+    export_pages: "Выгрузка готовится: чат {chat} из {chats}, пишутся страницы, сообщений {of}, файлов {files}...",
+    export_download: "Архив скачивается: файлов {done} из {of}...", export_done: "Архив скачан.",
+    export_stopped: "Выгрузка остановлена.", export_failed: "Выгрузить не удалось:", export_lost: "сервер не отвечает",
     updating: "Обновление...", restarting: "Обновлено до {new}; запускается...", update_failed: "Обновить не удалось:",
   },
 };

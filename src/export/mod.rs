@@ -16,7 +16,7 @@ use serde_json::{Map, Value, json};
 use crate::base::error::Result;
 use crate::history::{Attachments, Chat, Data, Message, Period, Query};
 use dir::{Listed, Marker};
-use files::Counts;
+use files::{Counts, Store};
 use pages::{ChatView, Item, Months, Reactions, month_of};
 
 /// Where the history comes from.
@@ -74,17 +74,73 @@ impl Summary {
     }
 }
 
-/// Exports `chats`; `note` gets progress and warnings (stderr).
-pub fn run(src: &Source<'_>, chats: &[Chat], o: &Options<'_>, note: &mut dyn FnMut(&str)) -> Result<Summary> {
+/// How far a run is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Step {
+    /// the chat being exported, from 1, and how many there are
+    pub chat: usize,
+    pub chats: usize,
+    /// messages of this chat done and all of them (0 while they are read)
+    pub done: usize,
+    pub of: usize,
+    /// the messages are done, the pages of this chat are being written
+    pub pages: bool,
+    /// files of the run so far
+    pub files: usize,
+}
+
+/// What a run tells while it goes.
+pub enum Event<'a> {
+    /// progress and warnings in words (stderr)
+    Note(&'a str),
+    Step(Step),
+}
+
+/// Who listens to a run; an error stops it.
+pub type Listener<'a> = dyn FnMut(Event<'_>) -> Result<()> + 'a;
+
+/// Exports `chats` into the directory of `o`.
+pub fn run(src: &Source<'_>, chats: &[Chat], o: &Options<'_>, tell: &mut Listener<'_>) -> Result<Summary> {
+    Ok(run_with(src, chats, o, (false, tell))?.0)
+}
+
+/// Exports `chats` into the directory of `o`, a new one, but the files of messages and the avatars are only
+/// listed (the name in the export and where the file is), not copied.
+pub fn plan(
+    src: &Source<'_>,
+    chats: &[Chat],
+    o: &Options<'_>,
+    tell: &mut Listener<'_>,
+) -> Result<(Summary, Vec<(String, PathBuf)>)> {
+    run_with(src, chats, o, (true, tell))
+}
+
+/// What the chats of a run share.
+struct Run<'a, 'b> {
+    dir: &'a Path,
+    store: Store<'a>,
+    sum: Summary,
+    step: Step,
+    tell: &'a mut Listener<'b>,
+}
+
+fn run_with(
+    src: &Source<'_>,
+    chats: &[Chat],
+    o: &Options<'_>,
+    (plan, tell): (bool, &mut Listener<'_>),
+) -> Result<(Summary, Vec<(String, PathBuf)>)> {
     let (dir, mut marker) = dir::prepare(o.dir, src.profile, o.force, src.account)?;
     dir::remove_parts(&dir);
-    let mut sum = Summary { path: dir.clone(), chats: chats.len(), ..Default::default() };
+    let sum = Summary { path: dir.clone(), chats: chats.len(), ..Default::default() };
+    let step = Step { chats: chats.len(), ..Default::default() };
+    let mut run = Run { dir: &dir, store: Store::new(&dir, plan), sum, step, tell };
     let period = source_period(src, chats)?;
     for chat in chats {
-        let (listed, found) = export_chat(src, (chat, &period), o, &dir, &mut sum)?;
-        note(&format!("{}: {} messages", chat.name, listed.messages));
+        let (listed, found) = export_chat(src, (chat, &period), o, &mut run)?;
+        (run.tell)(Event::Note(&format!("{}: {} messages", chat.name, listed.messages)))?;
         if found == 0 {
-            note(&format!("viberdb: no messages of {} in the period", chat.name));
+            (run.tell)(Event::Note(&format!("viberdb: no messages of {} in the period", chat.name)))?;
         }
         match marker.chats.iter_mut().find(|c| c.id == listed.id) {
             Some(c) => *c = listed,
@@ -92,7 +148,7 @@ pub fn run(src: &Source<'_>, chats: &[Chat], o: &Options<'_>, note: &mut dyn FnM
         }
     }
     finish(&dir, &mut marker, o.now)?;
-    Ok(sum)
+    Ok((run.sum, run.store.listed()))
 }
 
 /// The shared files, written last: the style, the table of contents, the marker.
@@ -145,16 +201,11 @@ fn export_chat(
     src: &Source<'_>,
     (chat, period): (&Chat, &Period),
     o: &Options<'_>,
-    dir: &Path,
-    sum: &mut Summary,
+    run: &mut Run<'_, '_>,
 ) -> Result<(Listed, usize)> {
     let rel = chat.id.to_string();
-    let chat_dir = dir.join(&rel);
-    let mut counts = Counts::default();
-    let mut items = Vec::new();
-    for m in read_messages(src, chat, o)? {
-        items.push(item(src, m, &chat_dir, &rel, &mut counts)?);
-    }
+    let chat_dir = run.dir.join(&rel);
+    let (items, counts) = read_items(src, chat, o, &rel, run)?;
     let found = items.iter().filter(|it| it.m.kind != "reaction").count();
     let forget_own = !o.keep_own || o.forget_in.iter().any(|c| *c == rel || *c == chat.name);
     let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now, forget_own };
@@ -166,18 +217,18 @@ fn export_chat(
     }
     dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
     let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
-    let avatar = chat_avatar(src, chat, (&chat_dir, &rel))?;
+    let avatar = chat_avatar(src, chat, &rel, &mut run.store)?;
     let view = ChatView { name: &chat.name, kind: chat.kind, avatar: &avatar };
-    let months = write_months(&view, &shown, &items, &chat_dir)?;
+    let months = write_months(&view, &shown, &items, &chat_dir, &mut || (run.tell)(Event::Step(run.step)))?;
     for f in &gone {
-        let _ = std::fs::remove_file(dir.join(f));
+        run.store.remove(f);
     }
     // a month whose every message left (spec 020) keeps no page with their text
     remove_empty_months(&chat_dir, &months);
     let mut members = Vec::new();
     for id in &chat.others {
         let face = match src.avatars.get(&format!("contact-{id}")) {
-            Some(file) => files::copy_avatar(file, &format!("contact-{id}"), (&chat_dir, &rel))?,
+            Some(file) => files::copy_avatar(file, &format!("contact-{id}"), &rel, &mut run.store)?,
             None => String::new(),
         };
         members.push((src.data.contact_name(&Value::from(*id)), face));
@@ -192,7 +243,7 @@ fn export_chat(
         "since": o.since, "until": o.until, "exported": o.now, "viberdb": env!("CARGO_PKG_VERSION"),
         "messages": shown.len(), "files": {"copied_now": counts.files, "already": counts.already, "missing": counts.missing}});
     dir::write(&chat_dir.join("export.json"), (serde_json::to_string_pretty(&info)? + "\n").as_bytes())?;
-    add(sum, &counts, shown.len(), (&first, &last));
+    add(&mut run.sum, &counts, shown.len(), (&first, &last));
     Ok((
         Listed {
             id: chat.id,
@@ -205,6 +256,31 @@ fn export_chat(
         },
         found,
     ))
+}
+
+/// The messages of a chat with their files taken into the export, and what happened to the files.
+fn read_items(
+    src: &Source<'_>,
+    chat: &Chat,
+    o: &Options<'_>,
+    rel: &str,
+    run: &mut Run<'_, '_>,
+) -> Result<(Vec<Item>, Counts)> {
+    let mut counts = Counts::default();
+    run.step = Step { chat: run.step.chat + 1, done: 0, of: 0, pages: false, ..run.step };
+    (run.tell)(Event::Step(run.step))?;
+    let messages = read_messages(src, chat, o)?;
+    run.step.of = messages.len();
+    let mut items = Vec::with_capacity(messages.len());
+    for m in messages {
+        items.push(item(src, m, rel, (&mut run.store, &mut counts))?);
+        run.step.done += 1;
+        run.step.files = run.sum.files.files + counts.files;
+        (run.tell)(Event::Step(run.step))?;
+    }
+    run.step.pages = true;
+    (run.tell)(Event::Step(run.step))?;
+    Ok((items, counts))
 }
 
 fn add(sum: &mut Summary, c: &Counts, messages: usize, (first, last): (&str, &str)) {
@@ -222,13 +298,13 @@ fn add(sum: &mut Summary, c: &Counts, messages: usize, (first, last): (&str, &st
 }
 
 /// The picture of a chat: its own, for a direct chat the avatar of the other person; "" without one.
-fn chat_avatar(src: &Source<'_>, chat: &Chat, to: (&Path, &str)) -> Result<String> {
+fn chat_avatar(src: &Source<'_>, chat: &Chat, rel: &str, store: &mut Store<'_>) -> Result<String> {
     let key = match (chat.kind, chat.others.as_slice()) {
         ("direct", [other]) => format!("contact-{other}"),
         _ => format!("chat-{}", chat.id),
     };
     match src.avatars.get(&key) {
-        Some(file) => files::copy_avatar(file, &key, to),
+        Some(file) => files::copy_avatar(file, &key, rel, store),
         None => Ok(String::new()),
     }
 }
@@ -250,8 +326,8 @@ fn details(
     ]
 }
 
-/// A message with its attachment copied (or marked).
-fn item(src: &Source<'_>, m: Message, chat_dir: &Path, rel: &str, counts: &mut Counts) -> Result<Item> {
+/// A message with its attachment taken into the export (or marked).
+fn item(src: &Source<'_>, m: Message, rel: &str, (store, counts): (&mut Store<'_>, &mut Counts)) -> Result<Item> {
     if !m.has_file() || m.kind == "reaction" {
         return Ok(Item { m, status: None, file_path: None });
     }
@@ -260,7 +336,7 @@ fn item(src: &Source<'_>, m: Message, chat_dir: &Path, rel: &str, counts: &mut C
         return Ok(Item { m, status: Some("no_profile"), file_path: None });
     };
     let (path, found) = att.resolve(&m);
-    let c = files::copy(&m, (&path, found), (chat_dir, rel), counts)?;
+    let c = files::copy(&m, (&path, found), rel, (store, counts))?;
     Ok(Item { m, status: Some(c.status), file_path: c.file_path })
 }
 
@@ -277,7 +353,6 @@ fn record(it: &Item) -> Map<String, Value> {
     r
 }
 
-/// The pages of the months; returns the months with their message counts.
 /// What `forget` removed from one chat of an export: its id, how many messages and files.
 pub struct Forgotten {
     pub chat: i64,
@@ -325,7 +400,7 @@ pub fn forget(
         dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
         let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
         let view = ChatView { name: &c.name, kind: &c.kind, avatar: &c.avatar };
-        let months = write_months(&view, &shown, &items, &chat_dir)?;
+        let months = write_months(&view, &shown, &items, &chat_dir, &mut || Ok(()))?;
         for f in &files {
             let _ = std::fs::remove_file(dir.join(f));
         }
@@ -363,7 +438,15 @@ fn remove_empty_months(chat_dir: &Path, months: &[(String, usize)]) {
     }
 }
 
-fn write_months(view: &ChatView<'_>, shown: &[&Item], all: &[Item], chat_dir: &Path) -> Result<Vec<(String, usize)>> {
+/// The pages of the months; returns the months with their message counts. `each` hears of every page before it is
+/// written, its error stops them.
+fn write_months(
+    view: &ChatView<'_>,
+    shown: &[&Item],
+    all: &[Item],
+    chat_dir: &Path,
+    each: &mut dyn FnMut() -> Result<()>,
+) -> Result<Vec<(String, usize)>> {
     let mut by_month: BTreeMap<String, Vec<&Item>> = BTreeMap::new();
     for it in shown {
         by_month.entry(month_of(&it.m.time).to_string()).or_default().push(it);
@@ -377,6 +460,7 @@ fn write_months(view: &ChatView<'_>, shown: &[&Item], all: &[Item], chat_dir: &P
     }
     let names: Vec<String> = by_month.keys().cloned().collect();
     for (i, (month, items)) in by_month.iter().enumerate() {
+        each()?;
         let nav = (i.checked_sub(1).map(|p| names[p].as_str()), names.get(i + 1).map(String::as_str));
         let html = pages::month_page(view, month, nav, items, (&reactions, &where_is));
         dir::write(&chat_dir.join(format!("{month}.html")), html.as_bytes())?;

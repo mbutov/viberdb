@@ -1,91 +1,16 @@
 //! `viberdb web` (spec 022): the binary on the synthetic history, spoken to over raw TCP - the safety rules
 //! of contracts/http.md for every route, and the API equal to the commands.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader};
 use std::net::TcpStream;
-use std::process::{Child, Command, Stdio};
+use std::process::{Command, Stdio};
 
 #[path = "support/history.rs"]
 mod history;
+#[path = "support/web.rs"]
+mod web;
 
-const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
-
-/// A running server and what it printed.
-struct Web {
-    child: Child,
-    host: String,
-    key: String,
-    _dir: tempfile::TempDir,
-    db: std::path::PathBuf,
-}
-
-impl Web {
-    fn start() -> Web {
-        let dir = tempfile::tempdir().unwrap();
-        let db = dir.path().join("plain.db");
-        history::write(&db, history::Schema::S83);
-        let mut child = home(Command::new(BIN), dir.path())
-            .args(["--plain", db.to_str().unwrap(), "web", "--no-open"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut line = String::new();
-        BufReader::new(child.stderr.take().unwrap()).read_line(&mut line).unwrap();
-        let link = line.split_whitespace().find(|w| w.starts_with("http://")).unwrap_or_else(|| panic!("{line}"));
-        let rest = link.trim_start_matches("http://");
-        let (host, key) = rest.split_once("/?key=").unwrap();
-        Web { child, host: host.to_string(), key: key.to_string(), _dir: dir, db }
-    }
-
-    /// A request as raw text; the answer as (status, head, body).
-    fn raw(&self, request: &str) -> (u16, String, String) {
-        let mut s = TcpStream::connect(&self.host).unwrap();
-        s.write_all(request.as_bytes()).unwrap();
-        let mut out = Vec::new();
-        s.read_to_end(&mut out).unwrap();
-        let text = String::from_utf8_lossy(&out).to_string();
-        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
-        let status = head.split(' ').nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
-        (status, head.to_string(), body.to_string())
-    }
-
-    /// A request with the given headers (Host is added unless given).
-    fn ask(&self, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (u16, String, String) {
-        let mut r = format!("{method} {path} HTTP/1.1\r\n");
-        if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
-            r.push_str(&format!("Host: {}\r\n", self.host));
-        }
-        for (k, v) in headers {
-            r.push_str(&format!("{k}: {v}\r\n"));
-        }
-        r.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
-        self.raw(&r)
-    }
-
-    /// The session cookie the key gives.
-    fn cookie(&self) -> String {
-        let (status, head, _) = self.ask("GET", &format!("/?key={}", self.key), &[], "");
-        assert_eq!(status, 303, "{head}");
-        let set = head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap();
-        set.split(';').next().unwrap().to_string()
-    }
-}
-
-/// The command with its home (and so its cache) in `dir`: the record of a running server stays out of the
-/// cache of the user running the tests.
-fn home(mut c: Command, dir: &std::path::Path) -> Command {
-    c.env("HOME", dir).env("LOCALAPPDATA", dir).env("VIBERDB_NO_UPDATE_CHECK", "1");
-    c
-}
-
-impl Drop for Web {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
+use web::{BIN, Web, home};
 
 fn json(body: &str) -> serde_json::Value {
     serde_json::from_str(body).unwrap_or_else(|e| panic!("{e}: {body}"))
@@ -103,6 +28,9 @@ fn nothing_without_the_session_or_from_elsewhere() {
         ("GET", "/api/tools", vec![]),
         ("GET", "/assets/app.js", vec![]),
         ("POST", "/api/call/chats", vec![]),
+        ("POST", "/api/export", vec![]),
+        ("POST", "/api/export", vec![("Cookie", &cookie), ("Origin", "http://evil.example")]),
+        ("GET", "/api/export/0123456789abcdef0123456789abcdef", vec![]),
         ("GET", "/?key=00", vec![]),
         ("GET", "/api/tools", vec![("Cookie", "vdb=00")]),
         ("GET", "/api/tools", vec![("Host", &bad_host), ("Cookie", &cookie)]),
@@ -199,6 +127,7 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("index.html", include_str!("../src/web/assets/index.html")),
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("export.js", include_str!("../src/web/assets/export.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),
         ("search.js", include_str!("../src/web/assets/search.js")),
         ("people.js", include_str!("../src/web/assets/people.js")),
@@ -279,7 +208,7 @@ fn a_search_gives_what_the_command_gives() {
 #[test]
 fn the_same_source_again_opens_the_running_server() {
     let w = Web::start();
-    let out = home(Command::new(BIN), w._dir.path())
+    let out = home(Command::new(BIN), w.dir.path())
         .args(["--plain", w.db.to_str().unwrap(), "web", "--no-open"])
         .output()
         .unwrap();
@@ -287,7 +216,7 @@ fn the_same_source_again_opens_the_running_server() {
     assert_eq!(out.status.code(), Some(0), "{err}");
     assert!(err.contains("already open at") && err.contains(&format!("http://{}/?key={}", w.host, w.key)), "{err}");
     // another source is not the running one
-    let out = home(Command::new(BIN), w._dir.path())
+    let out = home(Command::new(BIN), w.dir.path())
         .args(["--plain", "/nonexistent.db", "web", "--no-open"])
         .output()
         .unwrap();
@@ -319,107 +248,6 @@ fn an_interruption_stops_it_with_success() {
     assert!(TcpStream::connect(&w.host).is_err(), "the port is free");
 }
 
-/// The bytes of a chunked body.
-fn unchunk(raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    loop {
-        let end = at + raw[at..].windows(2).position(|w| w == b"\r\n").unwrap();
-        let n = usize::from_str_radix(std::str::from_utf8(&raw[at..end]).unwrap(), 16).unwrap();
-        if n == 0 {
-            return out;
-        }
-        out.extend_from_slice(&raw[end + 2..end + 2 + n]);
-        at = end + 2 + n + 2;
-    }
-}
-
-/// The head of the answer to a form `body` posted to `/api/export`, and the entries of its archive.
-fn export_of(w: &Web, cookie: &str, body: &str) -> (String, Vec<String>) {
-    let req = format!(
-        "POST /api/export HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
-        w.host,
-        body.len()
-    );
-    let mut s = TcpStream::connect(&w.host).unwrap();
-    s.write_all(req.as_bytes()).unwrap();
-    let mut raw = Vec::new();
-    s.read_to_end(&mut raw).unwrap();
-    let split = raw.windows(4).position(|x| x == b"\r\n\r\n").unwrap();
-    let head = String::from_utf8_lossy(&raw[..split]).to_string();
-    let zip = unchunk(&raw[split + 4..]);
-    // the entries in the central directory
-    let names = zip
-        .windows(4)
-        .enumerate()
-        .filter(|(_, x)| *x == [0x50, 0x4b, 0x01, 0x02])
-        .map(|(i, _)| {
-            let n = usize::from(u16::from_le_bytes([zip[i + 28], zip[i + 29]]));
-            String::from_utf8_lossy(&zip[i + 46..i + 46 + n]).to_string()
-        })
-        .collect();
-    (head, names)
-}
-
-/// The files `viberdb export` writes with `args`, sorted.
-fn export_files(w: &Web, args: &[&str]) -> Vec<String> {
-    let dir = tempfile::tempdir().unwrap();
-    let out = dir.path().join("x");
-    let status = Command::new(BIN)
-        .args(["--plain", w.db.to_str().unwrap(), "export", "-o", out.to_str().unwrap()])
-        .args(args)
-        .output()
-        .unwrap()
-        .status;
-    assert!(status.success());
-    let mut want: Vec<String> =
-        walk(&out).into_iter().map(|p| p.strip_prefix(&out).unwrap().to_string_lossy().replace('\\', "/")).collect();
-    want.sort();
-    want
-}
-
-/// Spec 022 User Story 6: the archive of a chat has what `export` writes, and nothing stays behind.
-#[test]
-fn an_export_is_a_zip_of_what_export_writes() {
-    let w = Web::start();
-    let cookie = w.cookie();
-    let (head, names) = export_of(&w, &cookie, "chat=10&since=2025-12-01");
-    assert!(head.starts_with("HTTP/1.1 200") && head.contains("Content-Type: application/zip"), "{head}");
-    assert!(head.contains("filename=\"Alice-2025-12-01.zip\""), "{head}");
-    assert_eq!(names, export_files(&w, &["--since", "2025-12-01", "--", "10"]));
-    assert!(
-        !walk(w._dir.path()).iter().any(|p| p.to_string_lossy().contains("web-export-")),
-        "the temporary export is gone"
-    );
-    let (status, _, _) = w.ask("POST", "/api/export", &[("Cookie", &cookie)], "since=2025");
-    assert_eq!(status, 400, "no chat");
-}
-
-/// Several chats in one archive, as the choice in the list of chats sends them (empty dates included).
-#[test]
-fn an_export_of_several_chats() {
-    let w = Web::start();
-    let cookie = w.cookie();
-    let (head, names) = export_of(&w, &cookie, "chat=10&chat=20&since=&until=");
-    assert!(head.starts_with("HTTP/1.1 200") && head.contains("filename=\"chats.zip\""), "{head}");
-    let want = export_files(&w, &["--", "10", "20"]);
-    assert!(want.iter().any(|n| n.starts_with("10/")) && want.iter().any(|n| n.starts_with("20/")), "{want:?}");
-    assert_eq!(names, want);
-}
-
-fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut out = Vec::new();
-    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
-        let p = e.path();
-        if p.is_dir() {
-            out.extend(walk(&p));
-        } else {
-            out.push(p);
-        }
-    }
-    out
-}
-
 /// Spec 022 User Story 7: the network mode refuses to start without a password; with one, a request without the
 /// session gets the login page and nothing else, a wrong password stops the checks for a while, the right one gives the session.
 #[test]
@@ -449,7 +277,7 @@ fn the_network_mode_needs_a_password() {
     err.read_line(&mut line).unwrap();
     assert!(warning.contains("WARNING") && warning.contains("not encrypted"), "{warning}");
     let host = line.split("http://").nth(1).unwrap().split('/').next().unwrap().to_string();
-    let w = Web { child, host: host.clone(), key: String::new(), _dir: dir, db };
+    let w = Web { child, host: host.clone(), key: String::new(), dir, db };
     let (status, _, body) = w.ask("GET", "/", &[], "");
     assert!(status == 200 && body.contains("name=\"password\""), "the login page: {body}");
     assert_eq!(w.ask("GET", "/api/tools", &[], "").0, 403);
@@ -575,6 +403,7 @@ fn every_text_of_the_pages_is_there_once_in_both_languages() {
     for (name, text) in [
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("export.js", include_str!("../src/web/assets/export.js")),
         ("dates.js", include_str!("../src/web/assets/dates.js")),
         ("live.js", include_str!("../src/web/assets/live.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),

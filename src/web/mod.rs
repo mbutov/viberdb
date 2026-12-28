@@ -11,6 +11,7 @@ mod guard;
 mod http;
 mod instance;
 mod kept;
+mod progress;
 mod routes;
 mod service;
 mod tray;
@@ -106,6 +107,8 @@ pub struct Server {
     started: std::time::Instant,
     /// the wait after wrong passwords of the network mode (research R11)
     throttle: std::sync::Mutex<guard::Throttle>,
+    /// how far the exports are, for the pages that asked for them
+    exports: progress::Exports,
 }
 
 /// The variable that holds the password of the network mode.
@@ -154,6 +157,7 @@ impl Server {
             last: AtomicU64::new(0),
             started: std::time::Instant::now(),
             throttle: std::sync::Mutex::default(),
+            exports: progress::Exports::default(),
         }
     }
 
@@ -389,6 +393,7 @@ fn handle(server: &Server, mut stream: TcpStream) -> std::io::Result<()> {
     let response = match http::read(Deadline::new(&stream, READ_TIMEOUT)) {
         Ok(mut req) => {
             req.peer = stream.peer_addr().ok().map(|a| a.ip());
+            req.client = stream.try_clone().ok();
             let head = req.method == "HEAD";
             return guard::secure(routes::route(server, &req)).write(&mut stream, head);
         }

@@ -46,7 +46,7 @@ pub fn about(server: &Server) -> Response {
 }
 
 /// A command of viberdb from its arguments (the same clap definitions as the command line).
-pub(super) fn command(args: &[&str]) -> Result<Command, String> {
+fn command(args: &[&str]) -> Result<Command, String> {
     let app = Command::augment_subcommands(clap::Command::new("viberdb"));
     let argv = std::iter::once("viberdb").chain(args.iter().copied());
     let m = app.try_get_matches_from(argv).map_err(|e| e.to_string())?;

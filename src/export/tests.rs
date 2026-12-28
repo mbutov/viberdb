@@ -5,6 +5,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 
 use super::*;
+use crate::base::error::Error;
 use crate::history::fixtures::make_db;
 
 /// A profile-like layout: the history with a text, a file found on disk, a file not downloaded, and a
@@ -50,7 +51,7 @@ fn run_once(data: &Data, att: &Attachments, profile: Option<&Path>, o: &Options<
     let chats = vec![data.resolve_chat("10").unwrap()];
     let none = HashMap::new();
     let src = Source { data, attachments: Some(att), profile, account: "+375000000001", avatars: &none };
-    run(&src, &chats, o, &mut |_| {})
+    run(&src, &chats, o, &mut |_| Ok(()))
 }
 
 #[test]
@@ -166,15 +167,21 @@ fn a_period_another_account_and_an_empty_period() {
     let o = Options { since: Some(t0 + 30_000), until: Some(t0 + 90_000), ..options(&out, false) };
     let none = HashMap::new();
     let src = Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001", avatars: &none };
-    let s = run(&src, &chats, &o, &mut |_| {}).unwrap();
+    let s = run(&src, &chats, &o, &mut |_| Ok(())).unwrap();
     assert_eq!((s.messages, s.files.files), (1, 1));
     let mut notes = Vec::new();
     let later = Options { since: Some(t0 + 10_000_000), ..options(&out, false) };
-    let s = run(&src, &chats, &later, &mut |n| notes.push(n.to_string())).unwrap();
+    let s = run(&src, &chats, &later, &mut |e| {
+        if let Event::Note(n) = e {
+            notes.push(n.to_string());
+        }
+        Ok(())
+    })
+    .unwrap();
     assert_eq!(s.messages, 1, "the export keeps what it had");
     assert!(notes.iter().any(|n| n.contains("no messages")), "{notes:?}");
     let other = Source { account: "+375000000009", ..src };
-    let err = run(&other, &chats, &options(&out, false), &mut |_| {}).unwrap_err().to_string();
+    let err = run(&other, &chats, &options(&out, false), &mut |_| Ok(())).unwrap_err().to_string();
     assert!(err.contains("another account"), "{err}");
 }
 
@@ -189,7 +196,7 @@ fn avatars_are_copied_and_shown() {
     let src =
         Source { data: &data, attachments: Some(&att), profile: None, account: "+375000000001", avatars: &avatars };
     let out = d.path().join("export");
-    run(&src, &[data.resolve_chat("10").unwrap()], &options(&out, false), &mut |_| {}).unwrap();
+    run(&src, &[data.resolve_chat("10").unwrap()], &options(&out, false), &mut |_| Ok(())).unwrap();
     assert_eq!(fs::read_to_string(out.join("10/avatars/contact-2.jpg")).unwrap(), "jpeg");
     let index = fs::read_to_string(out.join("index.html")).unwrap();
     assert!(index.contains("<img class=\"ava\" src=\"10/avatars/contact-2.jpg\""), "{index}");
@@ -258,6 +265,48 @@ fn forget_rewrites_the_chat_of_an_export_without_the_messages() {
     assert_eq!(holding("alert(1)"), 0, "no file of the export holds it");
     let text = fs::read_to_string(out.join("10/messages.jsonl")).unwrap();
     assert_eq!(text.lines().count(), 3, "the photo, the file and the reaction stay: {text}");
+}
+
+/// The archive of the web interface: what `run` writes, but the files of messages and the avatars listed where
+/// they are; the steps tell how far it is, and an error of the listener stops it.
+#[test]
+fn a_plan_is_the_export_with_the_files_left_in_place() {
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let face = d.path().join("face.jpg");
+    fs::write(&face, "face").unwrap();
+    let avatars = HashMap::from([("contact-2".to_string(), face.clone())]);
+    let src = Source { data: &data, attachments: Some(&att), profile: None, account: "+1", avatars: &avatars };
+    let chats = [data.resolve_chat("10").unwrap()];
+    let (whole, planned) = (d.path().join("whole"), d.path().join("planned"));
+    let a = run(&src, &chats, &options(&whole, false), &mut |_| Ok(())).unwrap();
+    let mut steps = Vec::new();
+    let (b, files) = plan(&src, &chats, &options(&planned, false), &mut |e| {
+        if let Event::Step(s) = e {
+            steps.push(s);
+        }
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!((a.messages, a.files), (b.messages, b.files));
+    assert_eq!(files.len(), 2, "the photo and the avatar: {files:?}");
+    assert!(files.iter().any(|(n, at)| n == "10/avatars/contact-2.jpg" && *at == face), "{files:?}");
+    let named = |root: &Path| -> Vec<(String, Vec<u8>)> {
+        let name = |p: &Path| p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+        walk(root).iter().map(|p| (name(p), fs::read(p).unwrap())).collect()
+    };
+    let mut got = named(&planned);
+    assert!(got.iter().all(|(n, _)| !files.iter().any(|(f, _)| f == n)), "no copy of the files");
+    got.extend(files.iter().map(|(n, at)| (n.clone(), fs::read(at).unwrap())));
+    let mut want = named(&whole);
+    got.sort();
+    want.sort();
+    assert_eq!(got, want);
+    let step = |done, of, pages, files| Step { chat: 1, chats: 1, done, of, pages, files };
+    assert_eq!(steps.first(), Some(&step(0, 0, false, 0)));
+    assert_eq!(steps.last(), Some(&step(4, 4, true, 1)));
+    let stopped = plan(&src, &chats, &options(&d.path().join("no"), false), &mut |_| Err(Error::Stopped));
+    assert!(matches!(stopped, Err(Error::Stopped)));
 }
 
 /// Every file under `dir`.

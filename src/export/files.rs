@@ -1,8 +1,10 @@
 //! Copies of attachments in the export (spec 003 FR-005, FR-006, research R5): stable names made of the time
-//! and the key of the message, a file already copied is not written again.
+//! and the key of the message, a file already copied is not written again. For the archive of the web interface
+//! the files are only listed (`Store`): it reads them where they are.
 
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::dir::PART;
 use crate::base::error::{IoContext, Result};
@@ -51,46 +53,94 @@ pub struct Copied {
     pub file_path: Option<String>,
 }
 
-/// Copies the file of `m` found at `source` (in state `found`) into `chat_dir`; `rel` is the chat directory
+/// Where the files of an export go; their names are relative to the export directory, with `/`.
+pub struct Store<'a> {
+    dir: &'a Path,
+    /// the files listed instead of copied: where each is, and its size
+    plan: Option<BTreeMap<String, (PathBuf, u64)>>,
+}
+
+impl<'a> Store<'a> {
+    /// Copies the files into the export directory `dir`; with `plan` only lists them (`dir` is then a new export:
+    /// none of them is there yet).
+    pub fn new(dir: &'a Path, plan: bool) -> Store<'a> {
+        Store { dir, plan: plan.then(BTreeMap::new) }
+    }
+
+    /// Takes the file `source` as `name` unless one of the same size is there; its size and whether it was taken.
+    fn put(&mut self, source: &Path, name: &str) -> Result<(u64, bool)> {
+        let size = fs::metadata(source).at(source)?.len();
+        let target = self.dir.join(name);
+        let there = match &self.plan {
+            Some(p) => p.get(name).is_some_and(|(_, s)| *s == size),
+            None => fs::metadata(&target).is_ok_and(|t| t.len() == size),
+        };
+        if there {
+            return Ok((size, false));
+        }
+        match &mut self.plan {
+            Some(p) => {
+                // a file that cannot be read fails the export here, as its copy would, not in the middle of the archive
+                fs::File::open(source).at(source)?;
+                p.insert(name.to_string(), (source.to_path_buf(), size));
+            }
+            None => copy_whole(source, &target)?,
+        }
+        Ok((size, true))
+    }
+
+    /// Takes the file `name` out of the export.
+    pub fn remove(&mut self, name: &str) {
+        match &mut self.plan {
+            Some(p) => {
+                p.remove(name);
+            }
+            None => {
+                let _ = fs::remove_file(self.dir.join(name));
+            }
+        }
+    }
+
+    /// The files listed: the name in the export and where the file is; none when they were copied.
+    pub fn listed(self) -> Vec<(String, PathBuf)> {
+        self.plan.into_iter().flatten().map(|(name, (source, _))| (name, source)).collect()
+    }
+}
+
+/// Takes the file of `m` found at `source` (in state `found`) into the export; `rel` is the chat directory
 /// relative to the export directory.
 pub fn copy(
     m: &Message,
     (source, found): (&str, Found),
-    (chat_dir, rel): (&Path, &str),
-    n: &mut Counts,
+    rel: &str,
+    (store, n): (&mut Store<'_>, &mut Counts),
 ) -> Result<Copied> {
     if found == Found::Missing || source.is_empty() {
         n.missing += 1;
         return Ok(Copied { status: found.as_str(), file_path: None });
     }
-    let name = copy_name(m, source, found == Found::Thumbnail);
-    let target = chat_dir.join(&name);
-    let size = fs::metadata(source).at(Path::new(source))?.len();
-    if fs::metadata(&target).is_ok_and(|t| t.len() == size) {
-        n.already += 1;
-    } else {
-        copy_whole(Path::new(source), &target)?;
-        n.files += 1;
-        n.bytes += size;
+    let name = format!("{rel}/{}", copy_name(m, source, found == Found::Thumbnail));
+    match store.put(Path::new(source), &name)? {
+        (_, false) => n.already += 1,
+        (size, true) => {
+            n.files += 1;
+            n.bytes += size;
+        }
     }
-    Ok(Copied { status: found.as_str(), file_path: Some(format!("{rel}/{name}")) })
+    Ok(Copied { status: found.as_str(), file_path: Some(name) })
 }
 
-/// Copies the avatar `source` of `key` (`contact-<id>`, `chat-<id>`) into `chat_dir/avatars/` unless the same
+/// Takes the avatar `source` of `key` (`contact-<id>`, `chat-<id>`) into `<rel>/avatars/` unless the same
 /// size is there; returns the copy relative to the export directory.
-pub fn copy_avatar(source: &Path, key: &str, (chat_dir, rel): (&Path, &str)) -> Result<String> {
+pub fn copy_avatar(source: &Path, key: &str, rel: &str, store: &mut Store<'_>) -> Result<String> {
     let ext = match extension(&source.to_string_lossy()) {
         "" => ".jpg".to_string(),
         e if ACTIVE.iter().any(|a| a.eq_ignore_ascii_case(e)) => format!("{e}.txt"),
         e => e.to_string(),
     };
-    let name = format!("avatars/{key}{ext}");
-    let target = chat_dir.join(&name);
-    let size = fs::metadata(source).at(source)?.len();
-    if !fs::metadata(&target).is_ok_and(|t| t.len() == size) {
-        copy_whole(source, &target)?;
-    }
-    Ok(format!("{rel}/{name}"))
+    let name = format!("{rel}/avatars/{key}{ext}");
+    store.put(source, &name)?;
+    Ok(name)
 }
 
 /// Copies a file through `<target>.part`, private, renamed at the end (FR-011, FR-013).
@@ -139,15 +189,32 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let src = d.path().join("a.jpg");
         fs::write(&src, "jpeg").unwrap();
-        let chat = d.path().join("out").join("10");
+        let out = d.path().join("out");
+        let mut store = Store::new(&out, false);
         let mut n = Counts::default();
         let s = src.to_string_lossy().to_string();
-        let c = copy(&msg("a.jpg"), (&s, Found::File), (&chat, "10"), &mut n).unwrap();
+        let c = copy(&msg("a.jpg"), (&s, Found::File), "10", (&mut store, &mut n)).unwrap();
         assert_eq!(c.file_path.as_deref(), Some("10/files/2026-08/20260815-090507_12345.jpg"));
-        copy(&msg("a.jpg"), (&s, Found::File), (&chat, "10"), &mut n).unwrap();
+        copy(&msg("a.jpg"), (&s, Found::File), "10", (&mut store, &mut n)).unwrap();
         assert_eq!(n, Counts { files: 1, already: 1, missing: 0, bytes: 4 });
-        let gone = copy(&msg("b.jpg"), ("", Found::Missing), (&chat, "10"), &mut n).unwrap();
+        let gone = copy(&msg("b.jpg"), ("", Found::Missing), "10", (&mut store, &mut n)).unwrap();
         assert_eq!((gone.status, gone.file_path), ("missing", None));
         assert_eq!(n.missing, 1);
+    }
+
+    #[test]
+    fn a_plan_lists_the_files_and_copies_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let src = d.path().join("a.jpg");
+        fs::write(&src, "jpeg").unwrap();
+        let out = d.path().join("out");
+        let mut store = Store::new(&out, true);
+        assert_eq!(store.put(&src, "10/a.jpg").unwrap(), (4, true));
+        assert_eq!(store.put(&src, "10/a.jpg").unwrap(), (4, false), "the same size again");
+        assert_eq!(store.put(&src, "10/b.jpg").unwrap(), (4, true));
+        store.remove("10/b.jpg");
+        assert!(store.put(&d.path().join("none"), "10/c.jpg").is_err());
+        assert_eq!(store.listed(), [("10/a.jpg".to_string(), src)]);
+        assert!(!out.exists());
     }
 }

@@ -1,4 +1,4 @@
-//! A ZIP archive of a directory, written as it goes (spec 022 research R8): stored entries (the files of an export
+//! A ZIP archive of files, each read where it is, written as it goes (spec 022 research R8): stored entries (the files of an export
 //! are mostly media, already compressed), CRC-32 computed here, ZIP64 records when an entry, an offset or the count
 //! passes the limits of the classic format.
 
@@ -32,8 +32,8 @@ fn crc32(crc: u32, data: &[u8]) -> u32 {
     !c
 }
 
-/// The files under `dir` with their names in the archive (`/`-separated, relative), sorted.
-fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
+/// The files under `dir` with their names in the archive (`/`-separated, relative).
+pub fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(d) = stack.pop() {
@@ -48,7 +48,6 @@ fn files(dir: &Path) -> io::Result<Vec<(String, PathBuf)>> {
             }
         }
     }
-    out.sort();
     Ok(out)
 }
 
@@ -116,13 +115,21 @@ fn name_len(name: &str) -> io::Result<u16> {
     u16::try_from(name.len()).map_err(|_| io::Error::other("a file name over 64 KB"))
 }
 
-/// Writes the archive of the files under `dir` to `out`.
-pub fn write_dir(dir: &Path, out: &mut dyn Write) -> io::Result<()> {
+/// The error of a file of the archive, with its name.
+fn of_file(name: &str, e: &io::Error) -> io::Error {
+    // never the kind: one of a network drive would look like the end of the connection
+    io::Error::other(format!("{name}: {e}"))
+}
+
+/// Writes the archive of `files` (the name in it and where the file is) to `out`, sorted by name; `each` hears how
+/// many files are written.
+pub fn write(mut files: Vec<(String, PathBuf)>, out: &mut dyn Write, each: &mut dyn FnMut(usize)) -> io::Result<()> {
+    files.sort();
     let mut w = Counted { w: out, n: 0 };
     let mut entries = Vec::new();
     let mut buf = vec![0u8; 64 * 1024];
-    for (name, path) in files(dir)? {
-        let (crc, size) = crc_of(&path)?;
+    for (name, path) in files {
+        let (crc, size) = crc_of(&path).map_err(|e| of_file(&name, &e))?;
         let offset = w.n;
         let big = size >= MAX32;
         // the local header: UTF-8 names (bit 11), stored, the time of 1980-01-01
@@ -143,18 +150,24 @@ pub fn write_dir(dir: &Path, out: &mut dyn Write) -> io::Result<()> {
             le64(&mut w, size)?;
             le64(&mut w, size)?;
         }
-        let mut f = File::open(&path)?;
-        let mut left = size;
+        let mut f = File::open(&path).map_err(|e| of_file(&name, &e))?;
+        let (mut left, mut written) = (size, 0u32);
         while left > 0 {
-            let n = f.read(&mut buf)?;
+            let n = f.read(&mut buf).map_err(|e| of_file(&name, &e))?;
             if n == 0 {
                 return Err(io::Error::other(format!("{name} got shorter while it was written")));
             }
             let n = n.min(usize::try_from(left).unwrap_or(usize::MAX));
+            written = crc32(written, &buf[..n]);
             w.write_all(&buf[..n])?;
             left -= n as u64;
         }
+        // the files are those of the history, not copies: one may change between its two readings
+        if written != crc {
+            return Err(io::Error::other(format!("{name} changed while it was written")));
+        }
         entries.push(Entry { name, crc, size, offset });
+        each(entries.len());
     }
     central(&mut w, &entries)
 }
@@ -273,19 +286,31 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_reads_back_whole() {
+    fn a_directory_and_a_file_from_elsewhere_read_back_whole() {
         let d = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(d.path().join("chat/files")).unwrap();
         std::fs::write(d.path().join("index.html"), "<html>").unwrap();
-        std::fs::write(d.path().join("chat/files/фото.jpg"), vec![7u8; 100_000]).unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let photo = elsewhere.path().join("photo.jpg");
+        std::fs::write(&photo, vec![7u8; 100_000]).unwrap();
         std::fs::write(d.path().join("chat/empty.txt"), "").unwrap();
-        let mut zip = Vec::new();
-        write_dir(d.path(), &mut zip).unwrap();
+        let mut list = files(d.path()).unwrap();
+        list.push(("chat/files/фото.jpg".into(), photo));
+        let (mut zip, mut counts) = (Vec::new(), Vec::new());
+        write(list, &mut zip, &mut |n| counts.push(n)).unwrap();
+        assert_eq!(counts, [1, 2, 3]);
         let got = read(&zip);
         let names: Vec<&str> = got.iter().map(|(n, _)| n.as_str()).collect();
         assert_eq!(names, ["chat/empty.txt", "chat/files/фото.jpg", "index.html"]);
         assert_eq!(got[1].1.len(), 100_000);
         assert_eq!(got[2].1, b"<html>");
+    }
+
+    #[test]
+    fn a_file_that_went_away_is_named() {
+        let list = vec![("chat/a.jpg".to_string(), PathBuf::from("/nonexistent/a.jpg"))];
+        let e = write(list, &mut Vec::new(), &mut |_| {}).unwrap_err();
+        assert!(e.to_string().starts_with("chat/a.jpg: "), "{e}");
     }
 
     #[test]

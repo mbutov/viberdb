@@ -276,9 +276,12 @@ Layers in detail:
   (`/file`, `/avatar` through `cmd::web_files`), the network mode in `guard.rs`
   and `routes.rs` (`--listen` with a password: an IP address or a name of
   this computer on the port, the login page `assets/login.html`, the growing
-  wait after wrong passwords from any address), `export.rs` and `zip.rs` (`POST /api/export`: the `export` command into a
-  temporary directory of the cache, streamed as a stored ZIP with ZIP64 when
-  needed, removed after the download), `about.rs` (version, site,
+  wait after wrong passwords from any address), `export.rs`, `zip.rs` and `progress.rs` (`POST
+  /api/export`: `cmd::export::plan` writes what the export generates into a
+  temporary directory of the cache and lists the files of messages where they
+  are; both streamed as a stored ZIP with ZIP64 when needed, the directory
+  removed after the download; `GET /api/export/<id>`: how far it is, for the
+  page), `about.rs` (version, site,
   the newer release, `POST /api/upgrade`), `instance.rs` (one server per
   source: its record in `<cache>/web/`, checked by `/proof`, a one-time link
   from it by `/code`), `kept.rs` and `service.rs` (the
@@ -395,7 +398,8 @@ Layers in detail:
   AUTOINCREMENT; what came after it; event records), `time.rs`.
 * `export/` - the chat export (spec `specs/003-chat-export`): `dir.rs` (where
   it may be written, the marker `viberdb-export.json`, private files written
-  through `*.part`), `files.rs` (copy names of time and token, copies),
+  through `*.part`), `files.rs` (copy names of time and token; `Store`:
+  the files copied, or only listed for the archive of the web interface),
   `html.rs` (escaping, the page frame with its Content-Security-Policy,
   the style), `pages.rs` (table of contents, chat page, month pages).
 * `backup/` - the backup copy (spec `specs/002-backup`, research.md there),
