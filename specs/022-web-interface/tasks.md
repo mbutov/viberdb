@@ -216,7 +216,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   the avatars of the group with the kept ones. Checked in headless Chrome, ru and en
 - [x] T054 [US10] `src/web/assets/people.js`: "Back" in the card opened from the members (or from a join or
   leave): the members come back as they were left (the nodes kept, the toggles and the scroll); a card still
-  loading does not come over them. Checked in headless Chrome, ru and en
+  loading does not come over them; its class is `people-back`, since `.back` is hidden on a wide screen. Checked
+  in headless Chrome, ru and en (the button measured visible)
 
 ## Phase 10: Polish and cross-cutting
 

@@ -31,7 +31,7 @@ function show(title, ...parts) {
   shown++;
   d.replaceChildren(
     el("div", { class: "people-head" },
-      back.length ? el("button", { type: "button", class: "back", onclick: goBack }, "\u2190 " + t("back")) : null,
+      back.length ? el("button", { type: "button", class: "people-back", onclick: goBack }, "\u2190 " + t("back")) : null,
       el("h2", { id: "people-title" }, title),
       el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))),
     ...parts);
