@@ -4,7 +4,7 @@ Every route but `GET /` with `?key=` and the login of the network mode needs the
 `Host` the server accepts and, when present, an `Origin` equal to `http://<host>` (research R5). A refused
 request: `403`, `text/plain`, "access refused: open the link viberdb printed", no data.
 
-Every response carries the headers of research R5 (CSP, `nosniff`, `no-referrer`, `no-store`, no CORS).
+Every response carries the headers of research R5 (CSP, `nosniff`, `same-origin` referrer, `no-store`, no CORS).
 
 | Method and path | Answer |
 | --- | --- |

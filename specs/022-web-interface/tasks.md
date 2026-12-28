@@ -26,7 +26,7 @@ is a PR with its docs (en, ru), `llms.txt`, `llms.ru.txt`, the skill, `changes.m
   `400`; unit tests for each limit and malformed input
 - [x] T005 `src/web/guard.rs`: the secret and cookie of data-model.md (`Server run.secret`, `Server run.cookie`);
   the checks of research R5 (cookie or key in constant time, `Host` against `Server run.hosts`, `Origin`,
-  `Sec-Fetch-Site`); the headers of every response (CSP, `nosniff`, `no-referrer`, `no-store`, no CORS);
+  `Sec-Fetch-Site`); the headers of every response (CSP, `nosniff`, `same-origin` referrer, `no-store`, no CORS);
   unit tests for each refusal and each header
 - [x] T006 `src/web/mod.rs`: `serve(source, options)`: bind (`Server run.address`, loopback, `--port` or 0),
   print the link on stderr, the accept loop with at most 32 connection threads (`Server run.calls`), stop on
