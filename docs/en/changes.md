@@ -3,8 +3,26 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.12.1 (not released yet)
+## 0.12.1
 
+* The browser is opened with a link that works once (other users of the computer see the command line of the
+  browser), not with the secret of the server; `viberdb web` checks that a server is running by a keyed hash
+  of a nonce, so the secret never goes to another program holding the port (#282, #294).
+* `viberdb web --listen`: the server answers only an IP address or a name of this computer (`pc`, `pc.local`),
+  so that a page of another site cannot reach it through its own name; after a wrong password no password is
+  checked for 1, 2, 4 ... 30 seconds, from any address, and the waiting tries no longer hold the connections
+  of the server (#281, #293).
+* A query nobody waits for stops: a cancelled MCP call, the end of the MCP session and a web call over 2
+  minutes interrupt their SQLite query (a long `sql` kept a core busy before) (#283, #291).
+* Several tabs of the web interface no longer take all the connections of the browser: one tab asks the
+  server for new messages and tells the others (#297); a request over the limit of the server gets "busy",
+  not a broken connection (#296); the list of chats does not load its pictures again on every key of the
+  filter (#295).
+* The web interface opens a chat without messages by its link and says that it is empty; the empty posts of
+  communities read "empty community post" (#292).
+* Two viberdb processes on the same cache no longer lose its lock: closing a second descriptor of the file
+  dropped the lock of the process, so a sync of another process could change the cache under a running
+  command (#280, #287).
 * On Windows `install` adds `%LOCALAPPDATA%\Programs\viberdb` to the PATH of the user (`HKCU\Environment`,
   never the system PATH) when it is not there, and tells the other programs: terminals opened after it find
   `viberdb`. `uninstall` takes that entry out; `upgrade` does not add it twice. A directory of `--dir` is
