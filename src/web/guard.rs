@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
+use super::code::{self, Codes};
 use super::http::{Request, Response};
 use crate::base::error::{Result, fail};
 use crate::base::platform;
@@ -39,6 +40,8 @@ pub struct Guard {
     cookie: String,
     hosts: Vec<String>,
     port: u16,
+    /// the one-time codes of the links the browser is opened with
+    codes: Codes,
 }
 
 /// The password of the network mode, kept as a salted hash (research R11).
@@ -77,7 +80,7 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// Equal strings, compared in a time that does not depend on where they differ.
-fn same(a: &str, b: &str) -> bool {
+pub(super) fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -91,7 +94,16 @@ impl Guard {
         }
         hosts.dedup();
         let cookie = hex(&Sha256::digest(format!("viberdb web session {secret}").as_bytes()));
-        Guard { secret, password: None, names: Vec::new(), name: cookie_name(port), cookie, hosts, port }
+        Guard {
+            secret,
+            password: None,
+            names: Vec::new(),
+            name: cookie_name(port),
+            cookie,
+            hosts,
+            port,
+            codes: Codes::default(),
+        }
     }
 
     /// The guard of the network mode: the password gives a session; the address a phone uses is not known here,
@@ -127,13 +139,45 @@ impl Guard {
 
     /// The link that opens a session.
     pub fn link(&self) -> String {
-        // a server on every address (0.0.0.0) is opened here through the loopback address
-        let host = if self.hosts[0].starts_with("0.0.0.0:") || self.hosts[0].starts_with("[::]:") {
+        format!("http://{}/?key={}", self.local_host(), self.secret)
+    }
+
+    /// A link that opens one session, for the browser (its command line is seen by other users).
+    pub fn code_link(&self) -> Result<String> {
+        Ok(format!("http://{}/?code={}", self.local_host(), self.codes.make()?))
+    }
+
+    /// The host this computer reaches the server at: a server on every address (0.0.0.0) through the loopback
+    /// address.
+    fn local_host(&self) -> String {
+        if self.hosts[0].starts_with("0.0.0.0:") || self.hosts[0].starts_with("[::]:") {
             format!("127.0.0.1:{}", self.port)
         } else {
             self.hosts[0].clone()
-        };
-        format!("http://{host}/?key={}", self.secret)
+        }
+    }
+
+    /// `GET /proof?nonce=N`: the keyed hash of the nonce, so a viberdb process knows the server holds the secret
+    /// without sending it. `GET /code?nonce=N&mac=M`, M the keyed hash of `code:N`: the proof and a one-time code
+    /// (the nonce new, of the last seconds). None for other requests or another host.
+    pub fn local(&self, req: &Request) -> Option<Response> {
+        // a page of a browser sends Origin or Sec-Fetch-Site; viberdb neither
+        let browser = req.header("origin").is_some() || req.header("sec-fetch-site").is_some();
+        if req.method != "GET" || browser || !req.header("host").is_some_and(|h| self.host_ok(h)) {
+            return None;
+        }
+        let nonce = req.query.get("nonce")?;
+        let proof = code::mac(&self.secret, &format!("proof:{nonce}"));
+        match req.path.as_str() {
+            "/proof" => Some(Response::text(200, &proof)),
+            "/code" => {
+                let asked =
+                    req.query.get("mac").is_some_and(|m| same(m, &code::mac(&self.secret, &format!("code:{nonce}"))));
+                let code = (asked && self.codes.fresh(nonce)).then(|| self.codes.make().ok()).flatten();
+                Some(code.map_or_else(refused, |c| Response::text(200, &format!("{proof} {c}"))))
+            }
+            _ => None,
+        }
     }
 
     /// The checks of research R5, in order: the host, where the request comes from, the key or the session.
@@ -150,6 +194,9 @@ impl Guard {
             && !origin.eq_ignore_ascii_case(&format!("http://{host}"))
         {
             return Access::Refused("origin");
+        }
+        if let Some(code) = req.query.get("code") {
+            return if req.path == "/" && self.codes.take(code) { Access::Key } else { Access::Refused("key") };
         }
         if let Some(key) = req.query.get("key") {
             return if req.path == "/" && same(key, &self.secret) { Access::Key } else { Access::Refused("key") };
@@ -337,6 +384,43 @@ mod tests {
         assert_eq!(g.check(&foreign), Access::Refused("origin"));
         let p = g.password().unwrap();
         assert!(p.matches("pw") && !p.matches("pW") && !p.matches(""));
+    }
+
+    fn text(r: &Response) -> String {
+        match &r.body {
+            super::super::http::Body::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
+            super::super::http::Body::Stream(_) => String::new(),
+        }
+    }
+
+    /// The proof of a running server and its one-time codes (#282): the proof needs no secret from the asker,
+    /// a code needs a request signed with the secret, opens one session and the nonce cannot be used again.
+    #[test]
+    fn a_running_server_proves_the_secret_and_gives_one_time_codes() {
+        let g = guard();
+        let host = [("host", "127.0.0.1:4000")];
+        let proof = g.local(&req("/proof?nonce=n1", &host)).unwrap();
+        assert_eq!((proof.status, text(&proof)), (200, code::mac(&g.secret, "proof:n1")));
+        assert!(g.local(&req("/proof?nonce=n1", &[("host", "evil:4000")])).is_none());
+        assert!(g.local(&req("/proof?nonce=n1", &[("host", "127.0.0.1:4000"), ("origin", "http://x")])).is_none());
+        let nonce = code::nonce().unwrap();
+        let unsigned = g.local(&req(&format!("/code?nonce={nonce}&mac=00"), &host)).unwrap();
+        assert_eq!(unsigned.status, 403);
+        let mac = code::mac(&g.secret, &format!("code:{nonce}"));
+        let signed = req(&format!("/code?nonce={nonce}&mac={mac}"), &host);
+        let answer = g.local(&signed).unwrap();
+        let body = text(&answer);
+        let (proof, c) = body.split_once(' ').unwrap();
+        assert_eq!((answer.status, proof), (200, code::mac(&g.secret, &format!("proof:{nonce}")).as_str()));
+        assert_eq!(g.local(&signed).unwrap().status, 403, "the nonce once");
+        let open = req(&format!("/?code={c}"), &host);
+        assert_eq!(g.check(&open), Access::Key);
+        assert_eq!(g.check(&open), Access::Refused("key"), "the code once");
+        let link = g.code_link().unwrap();
+        let c = link.split("?code=").nth(1).unwrap();
+        assert!(link.starts_with("http://127.0.0.1:4000/?code="), "{link}");
+        assert_eq!(g.check(&req(&format!("/api/tools?code={c}"), &host)), Access::Refused("key"), "only /");
+        assert_eq!(g.check(&req(&format!("/?code={c}"), &host)), Access::Key, "still there");
     }
 
     #[test]

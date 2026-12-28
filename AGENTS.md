@@ -266,19 +266,22 @@ Layers in detail:
   `http.rs` (one HTTP/1.1 request per connection, with limits; responses
   with a length or chunked), `guard.rs` (the secret of the run, the session
   cookie derived from it, the checks of `Host`, `Origin`, `Sec-Fetch-Site`,
-  the headers of every response), `routes.rs` (every request passes the
+  the headers of every response; `/proof` and `/code` for other viberdb
+  processes), `code.rs` (HMAC-SHA256, the one-time codes the browser is
+  opened with, the nonces of `/code`), `routes.rs` (every request passes the
   guard; the pages of `src/web/assets/` and the icons of the site are carried files of `setup::files`, listed by build.rs), `api.rs`
   (`POST /api/call/<tool>`: `mcp::run_tool`, so the pages get the records
   of the commands and only what reads; `/api/state`: `info` of the source and of
   the copy of the config, and the wait for the copy to change), `files.rs`
   (`/file`, `/avatar` through `cmd::web_files`), the network mode in `guard.rs`
-  and `routes.rs` (`--listen` with a password: any host name on the port,
-  the login page `assets/login.html`, the growing wait after a wrong
-  password per client address), `export.rs` and `zip.rs` (`POST /api/export`: the `export` command into a
+  and `routes.rs` (`--listen` with a password: an IP address or a name of
+  this computer on the port, the login page `assets/login.html`, the growing
+  wait after wrong passwords from any address), `export.rs` and `zip.rs` (`POST /api/export`: the `export` command into a
   temporary directory of the cache, streamed as a stored ZIP with ZIP64 when
   needed, removed after the download), `about.rs` (version, site,
   the newer release, `POST /api/upgrade`), `instance.rs` (one server per
-  source: its record in `<cache>/web/`), `kept.rs` and `service.rs` (the
+  source: its record in `<cache>/web/`, checked by `/proof`, a one-time link
+  from it by `/code`), `kept.rs` and `service.rs` (the
   server the backup service runs: `cli` starts it in a thread of `backup
   --follow` with `[backup] web`, the secret kept next to config.toml and read
   again when it changed; an upgrade from the page asks the process to stop

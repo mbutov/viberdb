@@ -211,7 +211,7 @@ fn serve_web(src: Source, params: &web::Params) -> ExitCode {
     }
     let open = !params.no_open;
     let network = web::is_network(params);
-    let ready = |link: &str, started: web::Started| {
+    let ready = |link: &str, started: web::Started, once: Option<&str>| {
         match started {
             web::Started::New => {
                 if network {
@@ -224,8 +224,12 @@ fn serve_web(src: Source, params: &web::Params) -> ExitCode {
             }
             web::Started::Running => eprintln!("viberdb: the history is already open at {link} (another viberdb web)"),
         }
-        if open && let Err(e) = setup::browser::open(link) {
-            eprintln!("viberdb: the browser was not opened ({e}); open the link by hand");
+        // the browser gets a link that opens one session: its command line is seen by other users
+        match once.map(setup::browser::open) {
+            _ if !open => {}
+            Some(Ok(())) => {}
+            Some(Err(e)) => eprintln!("viberdb: the browser was not opened ({e}); open the link by hand"),
+            None => eprintln!("viberdb: the server gave no one-time link for the browser; open the link by hand"),
         }
     };
     if params.link || params.new_secret {

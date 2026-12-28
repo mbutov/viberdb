@@ -9,6 +9,9 @@ Every response carries the headers of research R5 (CSP, `nosniff`, `same-origin`
 | Method and path | Answer |
 | --- | --- |
 | `GET /?key=SECRET` | right key: `303 /` with `Set-Cookie: vdb=...`; wrong key: `403` |
+| `GET /?code=CODE` | a one-time code (the link the browser is opened with, 10 minutes): as the key, once |
+| `GET /proof?nonce=N` | HMAC-SHA256(secret, `proof:N`) in hex: a viberdb process checks that the server holds the secret without sending it; no cookie, refused with `Origin` or `Sec-Fetch-Site` |
+| `GET /code?nonce=N&mac=M` | M = HMAC-SHA256(secret, `code:N`), N = `<ms>-<random>` of the last 10 s, never seen before: `<proof> <code>`; else `403` |
 | `GET /` | the page (`text/html`) |
 | `GET /assets/<name>` | a carried file: `app.css`, `*.js` (fixed names; anything else `404`) |
 | `GET /api/tools` | `{"tools": [...]}`: the MCP tool list (names, descriptions, input schemas) |

@@ -513,7 +513,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 ```
 
 - The link printed on stderr carries a secret made for this run; the browser keeps a session for it.
-  Without it, from another site, or from another computer, the server gives nothing.
+  Without it, from another site, or from another computer, the server gives nothing. The browser itself
+  is opened with a link that works once (other users of the computer see the command line of the browser).
 - The server listens only on this computer, on a port the system gives (`--port` chooses one).
 - The pages load nothing from the internet; links in messages open only on a click.
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
