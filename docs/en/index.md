@@ -179,7 +179,7 @@ the chat name, the phone of the other person and the names and phones of group m
 | --- | --- |
 | `info` | profile, accounts, key scheme, cache and its sync, schema and Viber version, counts, time of the last event; start here when something fails |
 | `chats` | chats with ids, names, counts, last activity (`--grep`, `--kind group\|direct\|community`, `--member CONTACT`, `--all`, `--limit`; `--preview`: the beginning of the last message) |
-| `contacts` | contact ids, phones, names (`--grep`, `--chat`, `--with-messages`); `-o FILE` writes them as vCard or CSV ([address book](#address-book)) |
+| `contacts` | contact ids, phones, names (`--id`, `--grep`, `--chat`, `--with-messages`); `-o FILE` writes them as vCard or CSV ([address book](#address-book)) |
 | `members CHAT` | the members of a chat: role, messages, the last one (`--all`, `--role`, `--sort`); `--history` the joins and leaves ([members](#members)) |
 | `messages CHAT` | one chat in time order (`--since`, `--until`, `--last N`, `--reactions`, `--files`, `--deleted`) |
 | `search [TEXT]` | messages by text and filters, newest first ([search](#search)) |
@@ -495,6 +495,10 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - The header shows the version and links to this site; when a newer version is out, the "Update" button
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - The pages show every phone, also of people outside your address book (as `--phones`).
+- A click on the name of a direct chat, or on an author in a group, opens the card of the person: the photo
+  and the avatars the backup copy kept of them (every new one is added, the old ones stay), the names, the
+  phone, the birthday, their messages, the calls, the chats with them. A click on the name of a group opens
+  its members with their roles, also the former ones, and its joins and leaves.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the

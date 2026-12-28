@@ -3,6 +3,7 @@ list contacts
 Usage: viberdb contacts [OPTIONS]
 
 Options:
+      --id <ID>           only the contact with this id (the `id` of a record, `contact_id` of `members` and `calls`)
       --grep <TEXT>       the name, the name in Viber or the phone (in any form) contains TEXT
       --chat <CHAT>       only the members of this chat (id, name, part of the name or phone of a direct chat)
       --with-messages     only people the owner has messages with: they wrote, or a direct chat with them has messages

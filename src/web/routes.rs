@@ -25,7 +25,10 @@ pub fn route(server: &Server, req: &Request) -> Response {
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),
         "/file" if read => web_files::message(server, req),
-        _ if read && path.starts_with("/avatar/") => web_files::avatar(server, &path["/avatar/".len()..]),
+        _ if read && path.starts_with("/avatar/") => {
+            web_files::avatar(server, &path["/avatar/".len()..], req.query.get("n"))
+        }
+        _ if read && path.starts_with("/api/avatars/") => web_files::kept_list(server, &path["/api/avatars/".len()..]),
         _ if req.method == "POST" && path.starts_with("/api/call/") => {
             server.api.call(&path["/api/call/".len()..], &req.body)
         }

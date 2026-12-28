@@ -66,10 +66,7 @@ impl Api {
     /// and, for a profile, of the backup copy of the config; `changed`, the time (ms) the copy last changed. With
     /// `since`, waits up to a minute for the copy to change after T.
     pub fn state(&self, since: Option<i64>) -> Response {
-        let copy_dir = match &self.source.at {
-            At::Backup(dir) => Some(dir.clone()),
-            _ => config::load().0.backup_dir.map(crate::base::paths::abspath),
-        };
+        let copy_dir = copy_dir(&self.source);
         let manifest = copy_dir.as_ref().map(|d| d.join("viberdb-backup.json"));
         if let (Some(since), Some(m)) = (since, &manifest) {
             let end = Instant::now() + Duration::from_secs(60);
@@ -94,6 +91,20 @@ impl Api {
             _ => Value::Null,
         }
     }
+}
+
+/// The backup copy of a source: the source itself when it is one, else the copy of the config.
+fn copy_dir(source: &SourceSpec) -> Option<PathBuf> {
+    match &source.at {
+        At::Backup(dir) => Some(dir.clone()),
+        _ => config::load().0.backup_dir.map(crate::base::paths::abspath),
+    }
+}
+
+/// The backup copy of a source as a source (see `copy_dir`), and whether it is the source itself.
+pub(super) fn copy_source(source: &SourceSpec) -> Option<(SourceSpec, bool)> {
+    let own = matches!(source.at, At::Backup(_));
+    copy_dir(source).map(|dir| (if own { source.clone() } else { backup_source(source, &dir) }, own))
 }
 
 /// The copy in `dir` as a source, with the account of `source`.

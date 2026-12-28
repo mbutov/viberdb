@@ -73,7 +73,7 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
 - `chats [--grep T] [--kind group|direct|community] [--all] [--limit N]` - chat ids, names, counts, newest first;
   `--grep` matches the chat name, the phone of the other person, names and phones of group members;
   `--preview` adds `preview` (the first 80 characters of the last message) and `preview_type`.
-- `contacts [--grep T]` - contact ids, phones, names; `--grep` matches the name, the name in Viber and
+- `contacts [--id ID] [--grep T]` - contact ids, phones, names; `--id` takes one contact; `--grep` matches the name, the name in Viber and
   the phone. Names ignore case and "ё"/"е"; a phone matches in any form (`80291234567`,
   `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`. Rows also
   have `client_name`, `birthday`, `in_address_book`. `--chat CHAT` (members), `--with-messages`. `-o FILE`

@@ -5,6 +5,9 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
+* The web interface opens the card of a person (the photo and the avatars the backup copy kept, the names,
+  the phone, the birthday, the messages, the calls, the chats with them) and the members of a group with
+  their roles and its joins and leaves; `contacts --id ID` takes one contact.
 * The web interface shows every phone, also of people outside the address book (as `--phones`); its date
   fields speak the language of the page (a calendar, DD.MM.YYYY in Russian) (#257).
 * `viberdb web --listen ADDRESS:PORT` opens the history to other devices of the network with a password

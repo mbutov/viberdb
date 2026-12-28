@@ -398,6 +398,70 @@ fn with_files() -> Viber {
     v
 }
 
+/// A GET to the web interface at `host` with the session `cookie` (empty for none): the status and the body
+/// (a streamed body stays in chunks: the tests look for a text in it).
+fn web_get(host: &str, path: &str, cookie: &str) -> (u16, String, String) {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(host).unwrap();
+    let cookie = if cookie.is_empty() { String::new() } else { format!("Cookie: {cookie}\r\n") };
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{cookie}Connection: close\r\n\r\n").unwrap();
+    let mut raw = String::new();
+    s.read_to_string(&mut raw).unwrap();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head.split_whitespace().nth(1).and_then(|c| c.parse().ok()).unwrap_or(0);
+    (status, head.to_string(), body.to_string())
+}
+
+#[test]
+fn the_web_interface_shows_the_avatars_the_copy_kept() {
+    use std::io::BufRead;
+    let v = with_files();
+    v.backup(&[]);
+    fs::write(v.profile.join(PHONE).join("Avatars").join("av-alice"), "alice, newer").unwrap();
+    v.backup(&[]);
+    let dir = v.backup_dir();
+    let mut child = Command::new(BIN)
+        .args(["--backup", dir.to_str().unwrap(), "web", "--no-open"])
+        .env("XDG_CACHE_HOME", v.cache())
+        .env("VIBERDB_CONFIG", v.dir.path().join("config.toml"))
+        .env("HOME", v.dir.path())
+        .env("LOCALAPPDATA", v.dir.path())
+        .env("VIBERDB_NO_UPDATE_CHECK", "1")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stderr.take().unwrap()).read_line(&mut line).unwrap();
+    let link = line.split_whitespace().find(|w| w.starts_with("http://")).unwrap_or_else(|| panic!("{line}"));
+    let (host, key) = link.trim_start_matches("http://").split_once("/?key=").unwrap();
+    let (status, head, _) = web_get(host, &format!("/?key={key}"), "");
+    assert_eq!(status, 303, "{head}");
+    let cookie =
+        head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+    let (status, _, body) = web_get(host, "/api/avatars/contact/2", &cookie);
+    let list: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
+    let kept = list["avatars"].as_array().unwrap();
+    assert_eq!((status, kept.len()), (200, 2), "{body}");
+    assert_eq!((kept[0]["n"].as_i64(), kept[1]["n"].as_i64()), (Some(1), Some(2)));
+    assert!(kept.iter().all(|a| a["added"].as_str().is_some_and(|t| t.len() >= 10)), "{body}");
+    let (status, _, body) = web_get(host, "/avatar/contact/2?n=1", &cookie);
+    assert!(status == 200 && body.contains("\r\nalice\r\n"), "{status}: {body}");
+    let (status, _, body) = web_get(host, "/avatar/contact/2?n=2", &cookie);
+    assert!(status == 200 && body.contains("alice, newer"), "{status}: {body}");
+    let (status, _, body) = web_get(host, "/avatar/contact/2", &cookie);
+    assert!(status == 200 && body.contains("alice, newer"), "the newest without n: {status}: {body}");
+    for path in ["/avatar/contact/2?n=3", "/avatar/contact/2?n=0", "/avatar/contact/2?n=x", "/api/avatars/file/2"] {
+        assert_eq!(web_get(host, path, &cookie).0, 404, "{path}");
+    }
+    let (status, _, body) = web_get(host, "/api/avatars/contact/3", &cookie);
+    assert_eq!((status, body.as_str()), (200, r#"{"avatars":[]}"#));
+    assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn manifest_files(v: &Viber) -> Vec<(String, String, String)> {
     let m = v.manifest();
     m["accounts"][0]["files"]

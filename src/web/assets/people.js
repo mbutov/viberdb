@@ -1,0 +1,211 @@
+// The people of the history (spec 022 User Story 10): the card of a person - the photo and the avatars the
+// backup copy kept, the names, the phone, the birthday, the messages, the calls and the chats with them - and
+// the members of a group with their roles and its joins and leaves. Everything from the records of the
+// commands (`contacts`, `stats`, `calls`, `chats`, `members`) and `/api/avatars`.
+import { call, el, face, showError } from "/assets/app.js";
+import { t } from "/assets/i18n.js";
+
+/// The dialog both views use, made once.
+function dialog() {
+  let d = document.getElementById("people");
+  if (!d) {
+    d = el("dialog", { id: "people", class: "people", "aria-labelledby": "people-title" });
+    // a click on the backdrop closes it
+    d.addEventListener("click", (e) => {
+      if (e.target === d) d.close();
+    });
+    document.body.append(d);
+  }
+  return d;
+}
+
+/// Shows `parts` in the dialog under `title`.
+function show(title, ...parts) {
+  const d = dialog();
+  d.replaceChildren(
+    el("div", { class: "people-head" },
+      el("h2", { id: "people-title" }, title),
+      el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))),
+    ...parts);
+  if (!d.open) d.showModal();
+  return d;
+}
+
+/// A row "label: value" of a card; nothing for an empty value.
+function row(label, value) {
+  return value === "" || value === null || value === undefined ? null : el("div", { class: "kv" }, el("span", { class: "k" }, label), el("span", {}, String(value)));
+}
+
+/// Seconds as H:MM:SS or M:SS.
+function duration(s) {
+  const n = Math.round(Number(s) || 0);
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = String(n % 60).padStart(2, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + sec : m + ":" + sec;
+}
+
+/// The first record of a tool, or null when it fails or gives none.
+async function first(tool, args) {
+  try {
+    return (await call(tool, args)).records[0] || null;
+  } catch {
+    return null;
+  }
+}
+
+/// The big photo of a card with the avatars the backup copy kept under it; a click on one shows it.
+async function photos(id, name) {
+  const big = face("contact", id, name);
+  big.classList.add("big");
+  const box = el("div", { class: "photos" }, big);
+  try {
+    const r = await fetch("/api/avatars/contact/" + encodeURIComponent(id));
+    const kept = r.ok ? (await r.json()).avatars || [] : [];
+    if (kept.length) {
+      const strip = el("div", { class: "kept" });
+      for (const a of kept.slice().reverse()) {
+        const src = "/avatar/contact/" + encodeURIComponent(id) + "?n=" + a.n;
+        strip.append(el("button", { type: "button", class: "kept-one", title: a.added, onclick: () => { big.src = src; } },
+          el("img", { src, alt: t("avatar_of", { date: a.added }), loading: "lazy" }),
+          el("span", {}, String(a.added || "").slice(0, 10))));
+      }
+      box.append(el("div", { class: "kept-title" }, t("kept_avatars", { n: kept.length })), strip);
+    }
+  } catch {
+    // the photo alone
+  }
+  return box;
+}
+
+/// Opens the card of contact `id`; `known` is what the caller already has of it (name, phone).
+export async function openPerson(id, known = {}) {
+  const d = show(known.name || t("person"), el("p", { class: "empty" }, t("loading")));
+  const who = String(id);
+  const [contact, stats, calls, chats] = await Promise.all([
+    first("contacts", { id: Number(id) }),
+    first("stats", { from: who }),
+    first("calls", { with: who, summary: true }),
+    call("chats", { member: who, all: true, page: 1000 }).then((r) => r.records).catch(() => []),
+  ]);
+  const c = contact || { id, name: known.name || "", phone: known.phone || "", client_name: "", birthday: "", in_address_book: null };
+  const name = c.name || c.client_name || c.phone || t("person") + " " + id;
+  const facts = el("div", { class: "facts" },
+    row(t("in_viber"), c.client_name && c.client_name !== c.name ? c.client_name : ""),
+    row(t("phone"), c.phone || ""),
+    row(t("birthday"), c.birthday || ""),
+    c.in_address_book === null ? null : row(t("address_book"), c.in_address_book ? t("yes") : t("no")),
+    row(t("contact_id"), c.id));
+  const talk = el("div", { class: "facts" },
+    stats && stats.messages ? row(t("their_messages"), stats.messages + " (" + stats.first + " - " + stats.last + ")") : row(t("their_messages"), 0),
+    calls ? row(t("calls_n"), calls.calls + " (" + t("incoming") + " " + calls.incoming + ", " + t("outgoing") + " " + calls.outgoing
+      + ", " + t("missed") + " " + calls.missed + "; " + duration(calls.duration) + ")") : null,
+    calls ? row(t("last_call"), calls.last) : null);
+  const list = el("div", { class: "people-list" });
+  for (const ch of chats) {
+    list.append(el("button", { type: "button", class: "person", onclick: () => openChatOf(ch) },
+      face("chat", ch.id, ch.name),
+      el("span", { class: "person-body" },
+        el("span", { class: "person-name" }, ch.name || "-"),
+        el("span", { class: "person-meta" }, t("kind_" + ch.kind) + (ch.role && ch.role !== "member" ? ", " + role(ch.role) : "")
+          + ", " + ch.messages + " " + t("messages_n")))));
+  }
+  if (!d.open) return;
+  show(name,
+    el("div", { class: "card" }, await photos(c.id, name), facts),
+    talk,
+    chats.length ? el("h3", {}, t("chats_with", { n: chats.length })) : null,
+    list);
+}
+
+/// Opens a chat from a card or the members: the dialog goes, the chat opens.
+async function openChatOf(chat) {
+  dialog().close();
+  const { openChat } = await import("/assets/messages.js");
+  openChat(chat);
+}
+
+/// The name of a role in the language of the page.
+function role(r) {
+  const key = "role_" + r;
+  const name = t(key);
+  return name === key ? r : name;
+}
+
+/// Opens the card of the other person of a direct chat, or the members of a group.
+export async function openChatPeople(chat) {
+  if (chat.kind !== "direct") return openMembers(chat);
+  try {
+    const r = await call("members", { chat: String(chat.id) });
+    const other = r.records.find((m) => !m.me);
+    if (other) return openPerson(other.contact_id, { name: other.name, phone: other.phone });
+  } catch {
+    // the members then
+  }
+  return openMembers(chat);
+}
+
+/// Opens the card of the author of message `m` in `chat`: the contact of the chat with its phone or name.
+export async function openSender(chat, m) {
+  try {
+    const r = await call("contacts", { chat: String(chat.id), grep: m.sender_phone || m.sender });
+    const c = r.records.find((x) => (m.sender_phone && x.phone === m.sender_phone) || x.name === m.sender) || (r.records.length === 1 ? r.records[0] : null);
+    if (c) return openPerson(c.id, { name: c.name, phone: c.phone });
+  } catch {
+    // the members then
+  }
+  return openMembers(chat);
+}
+
+/// Opens the members of a chat: the present ones, with "also former" the others the history knows, or the
+/// joins and leaves.
+export async function openMembers(chat) {
+  const all = el("input", { type: "checkbox" });
+  const history = el("input", { type: "checkbox" });
+  const list = el("div", { class: "people-list" });
+  const tools = el("div", { class: "people-tools" },
+    el("label", {}, all, t("also_former")),
+    el("label", {}, history, t("joins_leaves")));
+  show((chat.name || "-") + ": " + t("members"), tools, list);
+  const load = async () => {
+    all.disabled = history.checked;
+    list.replaceChildren(el("p", { class: "empty" }, t("loading")));
+    try {
+      const args = { chat: String(chat.id), page: 1000 };
+      if (history.checked) args.history = true;
+      else if (all.checked) args.all = true;
+      const r = await call("members", args);
+      list.replaceChildren();
+      if (!r.records.length) list.append(el("p", { class: "empty" }, t(history.checked ? "no_changes" : "no_members")));
+      for (const m of r.records) list.append(history.checked ? change(m) : member(m));
+      if (r.next) list.append(el("p", { class: "empty" }, t("more_members")));
+    } catch (e) {
+      list.replaceChildren();
+      showError(list, "error", e);
+    }
+  };
+  all.addEventListener("change", load);
+  history.addEventListener("change", load);
+  load();
+}
+
+/// A member: the face, the name, the phone, the role, the messages and the last one; a click opens the card.
+function member(m) {
+  const me = t("me");
+  const name = m.me ? me.charAt(0).toUpperCase() + me.slice(1) : m.name || m.phone || t("person") + " " + m.contact_id;
+  const meta = [m.phone || "", m.role && m.role !== "member" ? role(m.role) : "", m.messages + " " + t("messages_n"), m.last ? t("last_at", { time: m.last }) : ""];
+  return el("button", { type: "button", class: "person" + (m.is_member === false ? " former" : ""), onclick: () => openPerson(m.contact_id, { name: m.name, phone: m.phone }) },
+    face("contact", m.contact_id, name),
+    el("span", { class: "person-body" },
+      el("span", { class: "person-name" }, name),
+      el("span", { class: "person-meta" }, meta.filter(Boolean).join(", "))));
+}
+
+/// A join, a leave or a removal: when, who, by whom.
+function change(e) {
+  const by = e.by && e.by_contact_id !== e.contact_id ? " (" + t("by_whom", { name: e.by }) + ")" : "";
+  return el("button", { type: "button", class: "person change", onclick: () => e.contact_id !== null && openPerson(e.contact_id, { name: e.name }) },
+    el("span", { class: "person-meta" }, e.time),
+    el("span", { class: "person-body" },
+      el("span", {}, t("action_" + e.action) + ": " + (e.name || "-") + by + (e.noticed ? " - " + t("noticed") : ""))));
+}

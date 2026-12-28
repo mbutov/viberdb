@@ -199,6 +199,19 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   a month calendar with the names of `Intl` (the week from Monday in Russian), a hidden field with
   YYYY-MM-DD; a wrong date stops the form. Checked in headless Chrome, ru and en
 
+## Phase 9d: User Story 10 - Who is this person? (P2; the owner's request of 2026-12-28)
+
+- [x] T049 [US10] `src/web/mod.rs`, `src/web/service.rs`: the server reads with `phones` on (FR-028); the API
+  test compares with the command run with `--phones` (#258)
+- [x] T050 [US10] `src/cmd/contacts.rs`: `--id ID` (one contact; a golden case `contacts-id`)
+- [x] T051 [US10] `src/cmd/web_files.rs` `kept_avatars`, `src/web/files.rs`: `GET /api/avatars/<what>/<id>` and
+  `/avatar/<what>/<id>?n=N` from the backup copy (`api::copy_source`: the source, else the copy of the config);
+  `tests/backup.rs` checks them on a copy where Alice changed the avatar
+- [x] T052 [US10] `src/web/assets/people.js`: the card and the members in a dialog; the name of the chat and the
+  author in a group open them (`messages.js`). Checked in headless Chrome, ru and en, on a synthetic copy with
+  three avatars of one contact: the card, the kept avatars, the members, also former, joins and leaves, the card
+  from a member and from an author
+
 ## Phase 10: Polish and cross-cutting
 
 - [ ] T036 [P] `docs/en/web.md`, `docs/ru/web.md` (a page "Web interface": start, safety, the network mode,
