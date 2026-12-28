@@ -9,7 +9,9 @@ use crate::setup::files;
 /// The answer to a request.
 pub fn route(server: &Server, req: &Request) -> Response {
     match server.check(req) {
-        Access::Refused(_) => return login(server, req).unwrap_or_else(refused),
+        // a request from another site or for another host never reaches the login
+        Access::Refused("session" | "key") => return login(server, req).unwrap_or_else(refused),
+        Access::Refused(_) => return refused(),
         Access::Key => return server.session(),
         Access::Allowed => {}
     }

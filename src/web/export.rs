@@ -39,6 +39,19 @@ fn chat_name(dir: &std::path::Path) -> Option<String> {
     })
 }
 
+/// Removes the temporary exports a stopped server left behind (killed during a download): those older than a
+/// day, so the export of another server running now stays.
+pub fn sweep() {
+    let Ok(dir) = std::fs::read_dir(paths::cache_dir()) else { return };
+    let day = std::time::Duration::from_secs(24 * 3600);
+    for e in dir.flatten() {
+        let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > day);
+        if old && e.file_name().to_string_lossy().starts_with("web-export-") {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
+    }
+}
+
 /// The export of the chats of the form (`chat`, repeatable; `since`, `until`; `deleted`).
 pub fn export(server: &Server, req: &Request) -> Response {
     let form = fields(&req.body);

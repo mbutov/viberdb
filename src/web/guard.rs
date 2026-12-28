@@ -131,7 +131,9 @@ impl Guard {
         let Some(host) = req.header("host").filter(|h| self.host_ok(h)) else {
             return Access::Refused("host");
         };
-        if req.header("sec-fetch-site") == Some("cross-site") {
+        // same-site is another port of the same host (a page on localhost:3000 for this localhost:4000): its
+        // pictures carry the cookie and no Origin
+        if req.header("sec-fetch-site").is_some_and(|s| s != "same-origin" && s != "none") {
             return Access::Refused("cross-site");
         }
         if let Some(origin) = req.header("origin")
@@ -236,6 +238,7 @@ mod tests {
             ("/api/tools", vec![("host", "127.0.0.1:4001"), ("cookie", &cookie)], "host"),
             ("/api/tools", vec![("host", h), ("cookie", &cookie), ("origin", "http://evil.example")], "origin"),
             ("/api/tools", vec![("host", h), ("cookie", &cookie), ("origin", "null")], "origin"),
+            ("/api/tools", vec![("host", h), ("cookie", &cookie), ("sec-fetch-site", "same-site")], "cross-site"),
             ("/api/tools", vec![("host", h), ("cookie", &cookie), ("sec-fetch-site", "cross-site")], "cross-site"),
         ];
         for (path, headers, why) in &cases {

@@ -458,6 +458,8 @@ fn the_network_mode_needs_a_password() {
     let start = std::time::Instant::now();
     let (status, _, body) = w.ask("POST", "/login", &[], "password=wrong");
     assert!(status == 403 && body.contains("Wrong password") && start.elapsed().as_millis() >= 900, "{body}");
+    let (status, head, body) = w.ask("POST", "/login", &[("Origin", "http://evil.example")], "password=s3cret");
+    assert!(status == 403 && !head.contains("Set-Cookie") && !body.contains("password"), "another site: {head}");
     let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
     assert_eq!(status, 303, "{head}");
     let cookie =
