@@ -169,7 +169,9 @@ pub fn secure(r: Response) -> Response {
          frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     )
     .with("X-Content-Type-Options", "nosniff")
-    .with("Referrer-Policy", "no-referrer")
+    // not no-referrer: with it a browser sends `Origin: null` with a plain form (the export), and the origin check
+    // refuses it; same-origin keeps the origin for this server and sends nothing to other sites
+    .with("Referrer-Policy", "same-origin")
     .with("X-Frame-Options", "DENY")
     .with("Cache-Control", "no-store")
 }
@@ -290,5 +292,6 @@ mod tests {
             assert!(names.contains(&h), "{h}");
         }
         assert!(!names.iter().any(|n| n.starts_with("Access-Control")));
+        assert!(r.headers.iter().any(|(k, v)| k == "Referrer-Policy" && v == "same-origin"));
     }
 }
