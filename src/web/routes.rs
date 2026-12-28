@@ -69,7 +69,7 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
     let password = g.password()?;
     let read = matches!(req.method.as_str(), "GET" | "HEAD");
     match req.path.as_str() {
-        "/" if read => Some(login_page(false)),
+        "/" if read => Some(login_page(None)),
         "/assets/app.css" | "/assets/favicon.svg" | "/assets/logo.svg" if read => {
             Some(asset(&req.path["/assets/".len()..]))
         }
@@ -79,33 +79,36 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
                 .find(|(k, _)| k == "password")
                 .map(|(_, v)| v)
                 .unwrap_or_default();
-            let peer = req.peer.unwrap_or(std::net::IpAddr::from([0, 0, 0, 0]));
+            let now = std::time::Instant::now();
+            let mut throttle = server.throttle.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            // during the wait after a wrong password no password is checked, the right one neither
+            let wait = throttle.wait(now);
+            if wait > 0 {
+                return Some(login_page(Some(wait)));
+            }
             if password.matches(&given) {
-                server.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&peer);
+                throttle.passed();
                 return Some(g.session());
             }
-            drop(g);
-            let n = {
-                let mut f = server.failures.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                let n = f.entry(peer).or_insert(0);
-                *n += 1;
-                *n
-            };
-            // a wrong password: the next try of this address waits 1, 2, 4 ... 30 seconds (research R11)
-            std::thread::sleep(std::time::Duration::from_secs((1u64 << (n - 1).min(5)).min(30)));
-            Some(login_page(true))
+            throttle.failed(now);
+            Some(login_page(Some(throttle.wait(now))))
         }
         _ => None,
     }
 }
 
-/// The login page; `wrong` after a wrong password.
-fn login_page(wrong: bool) -> Response {
+/// The login page; after a wrong password, with the seconds until the next one is checked.
+fn login_page(wait: Option<u64>) -> Response {
     let page = files::text("src/web/assets/login.html").map(std::borrow::Cow::into_owned).unwrap_or_default();
-    let page = if wrong {
-        page.replace("<!--wrong-->", "<p class=\"error\" role=\"alert\">Wrong password - Неверный пароль</p>")
-    } else {
-        page
+    let page = match wait {
+        Some(s) => page.replace(
+            "<!--wrong-->",
+            &format!(
+                "<p class=\"error\" role=\"alert\">Wrong password, the next try in {s} s - Неверный пароль, \
+                 следующая попытка через {s} с</p>"
+            ),
+        ),
+        None => page,
     };
-    Response::new(if wrong { 403 } else { 200 }, "text/html; charset=utf-8", page)
+    Response::new(if wait.is_some() { 403 } else { 200 }, "text/html; charset=utf-8", page)
 }

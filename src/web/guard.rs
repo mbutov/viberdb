@@ -1,12 +1,14 @@
 //! Who may read the history through the server (spec 022 research R5): the secret of the run, the session
 //! cookie derived from it, the checks of every request and the headers of every response.
 
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
+use std::time::{Duration, Instant};
 
 use sha2::{Digest, Sha256};
 
 use super::http::{Request, Response};
 use crate::base::error::{Result, fail};
+use crate::base::platform;
 
 /// The name of the session cookie of a server on `port`: browsers send the cookies of a host to every port of
 /// it, so two servers at once (two terminals) would overwrite one name.
@@ -28,8 +30,10 @@ pub enum Access {
 /// The secret and the addresses of one server run (data-model.md, `Server run`).
 pub struct Guard {
     secret: String,
-    /// the network mode (User Story 7): any host name on the port, a password for a session
+    /// the network mode (User Story 7): a password for a session, the host an IP address or a name of this
+    /// computer (`names`) on the port
     password: Option<Password>,
+    names: Vec<String>,
     /// the name and the value of the session cookie
     name: String,
     cookie: String,
@@ -87,13 +91,15 @@ impl Guard {
         }
         hosts.dedup();
         let cookie = hex(&Sha256::digest(format!("viberdb web session {secret}").as_bytes()));
-        Guard { secret, password: None, name: cookie_name(port), cookie, hosts, port }
+        Guard { secret, password: None, names: Vec::new(), name: cookie_name(port), cookie, hosts, port }
     }
 
-    /// The guard of the network mode: the password gives a session, any host name on the port is taken (the
-    /// address a phone uses is not known here; the password and the origin check protect instead).
+    /// The guard of the network mode: the password gives a session; the address a phone uses is not known here,
+    /// so any IP address on the port is taken, and the names of this computer (`pc`, `pc.local`), but no other
+    /// name: a page of another site whose name points here (DNS rebinding) would be same-origin with the server.
     pub fn with_password(mut self, password: Password) -> Guard {
         self.password = Some(password);
+        self.names = own_names(&platform::hostname());
         self
     }
 
@@ -105,7 +111,11 @@ impl Guard {
     /// Whether `host` is one this server answers.
     fn host_ok(&self, host: &str) -> bool {
         if self.password.is_some() {
-            return host.rsplit_once(':').is_some_and(|(_, p)| p == self.port.to_string());
+            return host.rsplit_once(':').is_some_and(|(name, p)| {
+                let ip = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).unwrap_or(name);
+                p == self.port.to_string()
+                    && (ip.parse::<IpAddr>().is_ok() || self.names.iter().any(|n| n.eq_ignore_ascii_case(name)))
+            });
         }
         self.hosts.iter().any(|x| x.eq_ignore_ascii_case(host))
     }
@@ -155,6 +165,48 @@ impl Guard {
         Response::text(303, "")
             .with("Location", "/")
             .with("Set-Cookie", &format!("{}={}; HttpOnly; SameSite=Strict; Path=/", self.name, self.cookie))
+    }
+}
+
+/// The names a server of the network mode answers to: `localhost`, the name of this computer, its first part
+/// and that with `.local` (mDNS).
+fn own_names(hostname: &str) -> Vec<String> {
+    let full = hostname.trim().to_ascii_lowercase();
+    let short = full.split('.').next().unwrap_or_default().to_string();
+    let mut names = vec!["localhost".to_string()];
+    if !short.is_empty() {
+        names.extend([format!("{short}.local"), short, full]);
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// Wrong passwords of the network mode (research R11): after the n-th wrong one in a row, from any address, no
+/// password is checked for 1, 2, 4 ... 30 seconds. The wait is not slept in the request, so tries in parallel
+/// neither get through nor hold the connections of the server, and there is nothing kept per address.
+#[derive(Default)]
+pub struct Throttle {
+    wrong: u32,
+    until: Option<Instant>,
+}
+
+impl Throttle {
+    /// The seconds to wait before a password is checked again (0: check it now).
+    pub fn wait(&self, now: Instant) -> u64 {
+        self.until.map_or(0, |u| u.saturating_duration_since(now).as_millis().div_ceil(1000)).try_into().unwrap_or(0)
+    }
+
+    /// A wrong password.
+    pub fn failed(&mut self, now: Instant) {
+        self.wrong = self.wrong.saturating_add(1);
+        let secs = (1u64 << (self.wrong - 1).min(5)).min(30);
+        self.until = Some(now + Duration::from_secs(secs));
+    }
+
+    /// The right password.
+    pub fn passed(&mut self) {
+        *self = Throttle::default();
     }
 }
 
@@ -262,9 +314,17 @@ mod tests {
     }
 
     #[test]
-    fn the_network_mode_takes_any_host_on_its_port_and_a_password() {
-        let g =
+    fn the_network_mode_takes_addresses_and_own_names_on_its_port_and_a_password() {
+        let mut g =
             Guard::new("ab".repeat(32), "0.0.0.0:8080".parse().unwrap()).with_password(Password::new("pw").unwrap());
+        g.names = own_names("PC.home.lan");
+        assert_eq!(g.names, ["localhost", "pc", "pc.home.lan", "pc.local"]);
+        for host in ["10.0.0.2:8080", "[::1]:8080", "PC.local:8080", "pc:8080", "localhost:8080"] {
+            assert!(g.host_ok(host), "{host}");
+        }
+        for host in ["evil.example:8080", "pc.evil.example:8080", "10.0.0.2", "[::1]:9090", "pc.local"] {
+            assert!(!g.host_ok(host), "{host}");
+        }
         assert_eq!(g.link(), format!("http://127.0.0.1:8080/?key={}", "ab".repeat(32)));
         assert_eq!(g.check(&req("/api/tools", &[("host", "192.168.1.5:8080")])), Access::Refused("session"));
         assert_eq!(g.check(&req("/api/tools", &[("host", "192.168.1.5:9090")])), Access::Refused("host"));
@@ -277,6 +337,25 @@ mod tests {
         assert_eq!(g.check(&foreign), Access::Refused("origin"));
         let p = g.password().unwrap();
         assert!(p.matches("pw") && !p.matches("pW") && !p.matches(""));
+    }
+
+    #[test]
+    fn wrong_passwords_stop_the_checks_for_longer_and_longer() {
+        let mut t = Throttle::default();
+        let now = Instant::now();
+        assert_eq!(t.wait(now), 0);
+        let waits: Vec<u64> = (0..7)
+            .map(|_| {
+                t.failed(now);
+                t.wait(now)
+            })
+            .collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30]);
+        assert_eq!(t.wait(now + Duration::from_secs(29)), 1);
+        assert_eq!(t.wait(now + Duration::from_secs(30)), 0);
+        t.passed();
+        t.failed(now);
+        assert_eq!(t.wait(now), 1);
     }
 
     #[test]
