@@ -62,7 +62,8 @@ export function face(what, id, name) {
 let about = null;
 let following = false;
 
-/// The version, the site in the language of the page, and a newer release with the way to update to it.
+/// The version (a link to the changes of the versions), the site in the language of the page, and a newer release
+/// with the way to update to it.
 async function loadAbout() {
   try {
     about = await (await fetch("/api/about")).json();
@@ -76,9 +77,11 @@ async function loadAbout() {
   const site = about.site + (language() === "ru" ? "ru/" : "");
   const version = document.getElementById("version");
   version.textContent = "viberdb " + about.version;
-  version.title = t("site");
-  version.href = site;
-  document.getElementById("site-logo").href = site;
+  version.title = t("changes");
+  version.href = site + "changes/";
+  const logo = document.getElementById("site-logo");
+  logo.href = site;
+  logo.title = t("site");
   const bar = document.getElementById("update");
   bar.replaceChildren();
   bar.hidden = !about.latest;

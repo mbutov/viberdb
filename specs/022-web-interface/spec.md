@@ -175,7 +175,7 @@ The pages carry the icons of viberdb, show its version and a link to its site at
 
 **Acceptance Scenarios**:
 
-1. **Given** any page, **When** it is shown, **Then** the tab has the viberdb icon, the header has the logo, the version and a link to the site (in the language of the page).
+1. **Given** any page, **When** it is shown, **Then** the tab has the viberdb icon, the header has the logo (a link to the site) and the version (a link to the changes of the versions), both in the language of the page.
 2. **Given** the update check saw a newer release (the same check and settings as the commands, spec 017), **When** the page is open, **Then** a notice names the new and the current version; a server running for days checks again when the check is due.
 3. **Given** the notice, **When** the owner presses "Update" and confirms, **Then** viberdb downloads the release, checks its sha256 (as `viberdb upgrade`), replaces itself, starts the new version on the same port with the same secret, and the page reloads with the new version.
 4. **Given** a viberdb from npm, **When** a newer release is out, **Then** the notice shows the npm command instead of the button.
@@ -240,7 +240,7 @@ A click on the name of a direct chat, or on the author of a message in a group, 
 - **FR-019**: The pages MUST work in the current versions of Chrome, Edge, Firefox and Safari, on a desktop and on a phone screen, and with the keyboard alone.
 - **FR-020**: The user and agent documentation (en, ru), `llms.txt`, `AGENTS.md` and `changes.md` MUST describe `web`, its options and its safety rules; the agent documentation MUST say that an agent starts the server only when the owner asks.
 
-- **FR-021**: Every page MUST carry the icons of the site (favicon, logo) from the binary, and show the version of viberdb and a link to its site.
+- **FR-021**: Every page MUST carry the icons of the site (favicon, logo) from the binary, and show the version of viberdb and a link to its site; the version links to the page of the changes.
 - **FR-022**: When the update check (spec 017) saw a newer release and the check is on, the page MUST say so; `POST /api/upgrade` MUST run `viberdb upgrade` (sha256-checked) and, when the binary changed, start the new binary on the same port with the same secret, keeping the sessions; a viberdb from npm MUST show the npm command instead. This is the only writing action of the interface (FR-005 otherwise holds).
 - **FR-024**: `viberdb web` for a source that a running server of the same version already serves (the same profile, account, copy or file, and `--port` if given) MUST open that server's link (printed on stderr, the browser opened) and exit 0 instead of starting a second server; the record of a running server (port, secret, pid) lives in the private cache and goes with the server. The session cookie MUST be named per port.
 - **FR-025**: `install` MUST put a shortcut named viberdb where the system lists programs (Linux: a desktop entry in the applications directory of `XDG_DATA_HOME`, with the icon of the site; macOS: `~/Applications/viberdb.app`; Windows: a Start menu link with the icon of viberdb.exe) that runs `viberdb web --idle 10`; `uninstall` MUST remove it; a system that refuses it is a note, not an error. `web --idle MINUTES` MUST stop a server after so many minutes with no request (none in flight) and, on Windows, drop its console window.
