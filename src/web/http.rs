@@ -75,7 +75,7 @@ pub fn read(stream: impl Read) -> Result<Request, Bad> {
     let mut req = Request { method: method.to_string(), ..Request::default() };
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     req.path = decode(path).ok_or(Bad::Status(400))?;
-    req.query = form(query);
+    req.query = form(query.as_bytes()).into_iter().collect();
     loop {
         next(&mut r, &mut line)?;
         let l = line.trim_end_matches(['\r', '\n']);
@@ -100,7 +100,7 @@ pub fn read(stream: impl Read) -> Result<Request, Bad> {
     Ok(req)
 }
 
-/// `%XX` and `+` decoded; None for a broken escape or bytes that are not UTF-8.
+/// `%XX` and `+` decoded; None for a broken escape (not two hex digits) or bytes that are not UTF-8.
 pub fn decode(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
@@ -108,7 +108,7 @@ pub fn decode(s: &str) -> Option<String> {
     while i < b.len() {
         match b[i] {
             b'%' => {
-                let hex = s.get(i + 1..i + 3)?;
+                let hex = s.get(i + 1..i + 3).filter(|h| h.bytes().all(|c| c.is_ascii_hexdigit()))?;
                 out.push(u8::from_str_radix(hex, 16).ok()?);
                 i += 3;
             }
@@ -125,9 +125,12 @@ pub fn decode(s: &str) -> Option<String> {
     String::from_utf8(out).ok()
 }
 
-/// `a=1&b=2` as a map (a broken pair is left out).
-pub fn form(s: &str) -> HashMap<String, String> {
-    s.split('&')
+/// The pairs of `application/x-www-form-urlencoded` data (a query, a form body), in order: `a=1&b=2&a=3` gives
+/// three, a name may repeat; a name without `=` has an empty value, a pair with a broken escape is left out, and
+/// bytes that are not UTF-8 become U+FFFD.
+pub fn form(data: &[u8]) -> Vec<(String, String)> {
+    String::from_utf8_lossy(data)
+        .split('&')
         .filter(|p| !p.is_empty())
         .filter_map(|p| {
             let (k, v) = p.split_once('=').unwrap_or((p, ""));
@@ -257,6 +260,20 @@ mod tests {
         assert_eq!((r.query["x"].as_str(), r.query["y"].as_str()), ("a b", "1 2"));
         assert_eq!((r.header("host"), r.cookie("vdb"), r.cookie("v")), (Some("127.0.0.1:5"), Some("ff"), None));
         assert_eq!(r.body, b"{}");
+    }
+
+    #[test]
+    fn form_data_in_order_with_repeated_names() {
+        let pairs = |s: &str| form(s.as_bytes());
+        let p = |k: &str, v: &str| (k.to_string(), v.to_string());
+        assert_eq!(pairs("chat=1&since=&chat=2&&x"), [p("chat", "1"), p("since", ""), p("chat", "2"), p("x", "")]);
+        assert_eq!(pairs("a+b=c+d%2B%20e&%D0%AF=%d1%8f"), [p("a b", "c d+ e"), p("Я", "я")]);
+        assert_eq!(pairs("a=1=2"), [p("a", "1=2")], "the first = splits");
+        for broken in ["a=%zz", "a=%4", "a=%", "a=%+1", "%g0=1", "a=%ff"] {
+            assert_eq!(pairs(&format!("{broken}&b=2")), [p("b", "2")], "{broken} is left out");
+        }
+        assert_eq!(form(b"a=\xff"), [p("a", "\u{fffd}")]);
+        assert_eq!(pairs(""), []);
     }
 
     #[test]
