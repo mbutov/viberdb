@@ -202,7 +202,7 @@ pub fn run_tool(
         source.refresh = true;
     }
     let checked = command.check(matches!(source.at, At::Plain(_)), matches!(source.at, At::Backup(_)));
-    let ctx = Ctx { source };
+    let ctx = Ctx { source, cancel: Some(cancel.clone()) };
     let mut page = Page::new(call.offset, call.page, cancel.clone());
     match checked.and_then(|()| command.run(&ctx, &mut page)) {
         Ok(Status::Ok) => Ran::Done { page, call, failed: false },

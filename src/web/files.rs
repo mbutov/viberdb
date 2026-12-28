@@ -97,7 +97,7 @@ fn avatar_of(rest: &str) -> Option<(&str, i64)> {
 /// none when there is no copy, or the copy of the config cannot be read.
 fn kept(server: &Server, what: &str, id: i64) -> Result<Vec<(String, std::path::PathBuf)>, String> {
     let Some((source, own)) = api::copy_source(&server.api.source) else { return Ok(Vec::new()) };
-    match web_files::kept_avatars(&crate::cmd::Ctx { source }, &mut page(), what, id) {
+    match web_files::kept_avatars(&crate::cmd::Ctx { source, cancel: None }, &mut page(), what, id) {
         Ok(list) => Ok(list),
         Err(e) if own => Err(e.to_string()),
         Err(_) => Ok(Vec::new()),

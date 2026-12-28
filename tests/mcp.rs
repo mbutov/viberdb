@@ -333,6 +333,28 @@ fn a_waiting_call_is_cancelled() {
     s.ends_with_stdin();
 }
 
+/// A query that would run for hours stops when its call is cancelled, and when stdin ends (the SQLite progress
+/// handler looks at the cancel flag of the call).
+#[test]
+fn a_long_query_is_cancelled() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    history::write(&db, Schema::S85);
+    let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
+    let endless = "with recursive n(i) as (select 1 union all select i + 1 from n) select count(*) from n";
+    s.send(&request(&json!("q"), "tools/call", &json!({"name": "sql", "arguments": {"query": endless}})));
+    std::thread::sleep(Duration::from_millis(300));
+    s.send(&json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": "q"}}));
+    let started = Instant::now();
+    let one = s.tool("sql", &json!({"query": "select 1 as one"}));
+    assert_eq!(one["records"][0]["one"], 1, "{one}");
+    assert!(started.elapsed() < Duration::from_secs(5));
+    // a second endless query, and the end of stdin during it
+    s.send(&request(&json!("q2"), "tools/call", &json!({"name": "sql", "arguments": {"query": endless}})));
+    std::thread::sleep(Duration::from_millis(300));
+    s.ends_with_stdin();
+}
+
 /// The tool `web` (spec 022 FR-032): a server of the source of the MCP server, its link, the same one on a
 /// second call; the server it started is stopped here by the pid of its record (it would wait ten minutes).
 #[test]

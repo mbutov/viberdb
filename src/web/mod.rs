@@ -182,7 +182,7 @@ impl Server {
 
     /// The context the commands of a request run in.
     fn ctx(&self) -> crate::cmd::Ctx {
-        crate::cmd::Ctx { source: self.api.source.clone() }
+        crate::cmd::Ctx { source: self.api.source.clone(), cancel: None }
     }
 }
 

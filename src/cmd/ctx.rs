@@ -3,6 +3,8 @@
 //! has the cache open (013, Assumptions).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::backup;
 use crate::base::error::{Result, fail};
@@ -66,9 +68,15 @@ impl SourceSpec {
     }
 }
 
+/// How many steps of the SQLite machine go between two looks at the cancel flag of a call.
+const CANCEL_CHECK_STEPS: std::ffi::c_int = 10_000;
+
 /// What every command gets.
 pub struct Ctx {
     pub source: SourceSpec,
+    /// the cancel flag of a call (the MCP server, the web interface): a query of the history it opens stops
+    /// once the flag is set
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 /// The account of a profile whose cache was synced.
@@ -175,7 +183,12 @@ impl Ctx {
     /// The history, opened after `ready`.
     pub fn open(&self, sink: &mut dyn Sink) -> Result<Opened> {
         let r = self.ready(sink)?;
-        let data = Data::open(&r.db, r.owner.as_deref())?.with_phones(self.source.phones);
+        let mut data = Data::open(&r.db, r.owner.as_deref())?.with_phones(self.source.phones);
+        if let Some(flag) = &self.cancel {
+            // SQLite looks at the flag every few thousand steps of a query and stops it with "interrupted"
+            let flag = flag.clone();
+            data.con.progress_handler(CANCEL_CHECK_STEPS, Some(move || flag.load(Ordering::Relaxed)))?;
+        }
         Ok(Opened { data, db: r.db, origin: r.origin })
     }
 
