@@ -74,6 +74,14 @@ function render() {
   setCurrent(current);
 }
 
+/// The type of a last message without text, in the language of the page; a code Viber's tables do not name
+/// (`typeN`, seen on community posts Viber did not download) is just "message".
+function previewType(type) {
+  const key = "pt_" + type;
+  const text = t(key);
+  return text === key ? t("unknown_type") : text;
+}
+
 function row(c) {
   const key = String(c.id);
   const tick = picked && el("input", { type: "checkbox", class: "tick", tabindex: "-1", "aria-hidden": "true" });
@@ -86,7 +94,7 @@ function row(c) {
     face("chat", c.id, c.name),
     el("span", { class: "chat-body" },
       el("span", { class: "chat-name" }, c.name || "-"),
-      el("span", { class: "chat-preview" }, c.preview || (c.preview_type ? "[" + c.preview_type + "]" : "")),
+      el("span", { class: "chat-preview" }, c.preview || (c.preview_type ? "[" + previewType(c.preview_type) + "]" : "")),
       el("span", { class: "chat-meta" },
         el("span", {}, t("kind_" + c.kind) + ", " + c.messages + " " + t("messages_n")),
         el("span", {}, (c.last || "").slice(0, 16)))));
