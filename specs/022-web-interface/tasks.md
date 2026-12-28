@@ -211,8 +211,11 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   the top with a picture of synthetic data (FR-031): `docs/<lang>/assets/web.png`, shot in headless Chrome from
   `examples/demo-screenshot.rs` (a made-up family and a few chats, en and ru); `npm/viberdb/README.md` names
   `npx viberdb web`
-- [ ] T060 [P] [US11] `skills/viberdb/SKILL.md`, `llms.txt`, `llms.ru.txt`, `src/mcp/`: the agent starts it; the
-  MCP tool `web` (FR-032)
+- [x] T060 [P] [US11] `skills/viberdb/SKILL.md`, `llms.txt`, `llms.ru.txt`, `src/mcp/`: the agent starts it; the
+  MCP tool `web` (FR-032): `src/mcp/web.rs` runs `viberdb [the source] web --idle 10` as a process of its own,
+  its stderr into `<cache>/web/mcp-web.log`, and answers with the link (`SourceSpec::args` names the source
+  again); `tests/mcp.rs` checks the link, the same one on a second call, and stops the server by its record;
+  `mcpb/manifest.json` lists it
 
 ## Phase 9d: User Story 10 - Who is this person? (P2; the owner's request of 2026-12-28)
 

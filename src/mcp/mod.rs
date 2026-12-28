@@ -10,6 +10,7 @@
 mod protocol;
 pub mod sink;
 pub mod tools;
+mod web;
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -115,7 +116,7 @@ impl Server {
         };
         let result = match r.method.as_str() {
             "server/discover" => protocol::discover(),
-            "tools/list" => protocol::tools_list(&tools::list()),
+            "tools/list" => protocol::tools_list(&[tools::list(), vec![web::tool()]].concat()),
             // gone with 2026-07-28
             "ping" if era == Era::Legacy => json!({}),
             "tools/call" => return Some(self.start_call(id, r.params, era)),
@@ -159,6 +160,9 @@ impl Server {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
+        if name == web::NAME {
+            return web::call(&self.source, &args);
+        }
         match run_tool(&self.source, &self.refresh, name, &args, cancel) {
             Ran::Refused(e) => tool_error(&e),
             Ran::Error(e) => protocol::command_error(&e),
