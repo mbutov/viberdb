@@ -496,9 +496,10 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - The pages show every phone, also of people outside your address book (as `--phones`).
 - A click on the name of a direct chat, or on an author in a group, opens the card of the person: the photo
-  and the avatars the backup copy kept of them (every new one is added, the old ones stay), the names, the
+  and the avatars the backup copy kept of them (every new one is added, the old ones stay; a click on the
+  big photo shows it in full size), the names, the
   phone, the birthday, their messages, the calls, the chats with them. A click on the name of a group opens
-  its members with their roles, also the former ones, and its joins and leaves.
+  its members with their roles, also the former ones, and its joins and leaves, and the avatars of the group.
 - `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the

@@ -68,6 +68,14 @@ dialog.people h3 { font-size: 14px; margin: 12px 14px 4px; }
 .card { display: flex; gap: 16px; padding: 14px; flex-wrap: wrap; }
 .photos { display: flex; flex-direction: column; gap: 6px; max-width: 100%; }
 .face.big { width: 120px; height: 120px; font-size: 44px; }
+.big-photo { padding: 0; border: 0; background: none; border-radius: 50%; cursor: zoom-in; align-self: flex-start; }
+.big-photo:has(span) { cursor: default; }
+dialog.photo { max-width: 96vw; max-height: 96vh; padding: 0; border: 0; border-radius: 8px; background: var(--panel); color: var(--text); }
+dialog.photo::backdrop { background: rgba(0, 0, 0, .7); }
+dialog.photo img { display: block; max-width: 96vw; max-height: calc(96vh - 44px); margin: 0 auto; cursor: zoom-out; }
+.photo-foot { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 8px 12px; font-size: 13px; }
+.photo-size { color: var(--muted); }
+.photo-foot .close { margin-left: auto; }
 .kept-title { font-size: 12px; color: var(--muted); }
 .kept { display: flex; gap: 6px; flex-wrap: wrap; max-width: 260px; }
 .kept-one { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 2px; font-size: 11px; color: var(--muted); }

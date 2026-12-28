@@ -211,6 +211,9 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   author in a group open them (`messages.js`). Checked in headless Chrome, ru and en, on a synthetic copy with
   three avatars of one contact: the card, the kept avatars, the members, also former, joins and leaves, the card
   from a member and from an author
+- [x] T053 [US10] `src/web/assets/people.js`: a click on the big photo of a card or of the members of a group
+  shows the avatar in its own size in a dialog over it (its size in pixels, a link to the file); the members show
+  the avatars of the group with the kept ones. Checked in headless Chrome, ru and en
 
 ## Phase 10: Polish and cross-cutting
 

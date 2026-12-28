@@ -5,7 +5,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 
 ## 0.12.0 (not released yet)
 
-* The web interface opens the card of a person (the photo and the avatars the backup copy kept, the names,
+* The web interface opens the card of a person (the photo and the avatars the backup copy kept, each also in
+  full size, the names,
   the phone, the birthday, the messages, the calls, the chats with them) and the members of a group with
   their roles and its joins and leaves; `contacts --id ID` takes one contact.
 * The web interface shows every phone, also of people outside the address book (as `--phones`); its date

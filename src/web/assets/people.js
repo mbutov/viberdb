@@ -54,20 +54,26 @@ async function first(tool, args) {
   }
 }
 
-/// The big photo of a card with the avatars the backup copy kept under it; a click on one shows it.
-async function photos(id, name) {
-  const big = face("contact", id, name);
+/// The big photo of a card (a person or a group) with the avatars the backup copy kept under it; a click on one
+/// puts it in the big place, a click on the big one shows it in its full size.
+async function photos(what, id, name) {
+  const big = face(what, id, name);
   big.classList.add("big");
-  const box = el("div", { class: "photos" }, big);
+  let caption = t("avatar_now");
+  const open = el("button", { type: "button", class: "big-photo", title: t("full_size"),
+    onclick: () => { if (open.querySelector("img")) viewPhoto(big.src, caption); } }, big);
+  const box = el("div", { class: "photos" }, open);
   try {
-    const r = await fetch("/api/avatars/contact/" + encodeURIComponent(id));
+    const r = await fetch("/api/avatars/" + what + "/" + encodeURIComponent(id));
     const kept = r.ok ? (await r.json()).avatars || [] : [];
     if (kept.length) {
       const strip = el("div", { class: "kept" });
       for (const a of kept.slice().reverse()) {
-        const src = "/avatar/contact/" + encodeURIComponent(id) + "?n=" + a.n;
-        strip.append(el("button", { type: "button", class: "kept-one", title: a.added, onclick: () => { big.src = src; } },
-          el("img", { src, alt: t("avatar_of", { date: a.added }), loading: "lazy" }),
+        const src = "/avatar/" + what + "/" + encodeURIComponent(id) + "?n=" + a.n;
+        const label = t("avatar_of", { date: a.added });
+        strip.append(el("button", { type: "button", class: "kept-one", title: a.added,
+          onclick: () => { big.src = src; caption = label; } },
+          el("img", { src, alt: label, loading: "lazy" }),
           el("span", {}, String(a.added || "").slice(0, 10))));
       }
       box.append(el("div", { class: "kept-title" }, t("kept_avatars", { n: kept.length })), strip);
@@ -76,6 +82,28 @@ async function photos(id, name) {
     // the photo alone
   }
   return box;
+}
+
+/// Shows an avatar in its own size (no more than the window), its size in pixels and a link to the file; Esc, a
+/// click on it or the backdrop closes it. Its own dialog, over the card.
+function viewPhoto(src, caption) {
+  let d = document.getElementById("photo");
+  if (!d) {
+    d = el("dialog", { id: "photo", class: "photo" });
+    d.addEventListener("click", (e) => {
+      if (e.target === d || e.target.tagName === "IMG") d.close();
+    });
+    document.body.append(d);
+  }
+  const size = el("span", { class: "photo-size" });
+  const img = el("img", { src, alt: caption });
+  img.addEventListener("load", () => { size.textContent = t("photo_size", { w: img.naturalWidth, h: img.naturalHeight }); });
+  d.replaceChildren(img,
+    el("div", { class: "photo-foot" },
+      el("span", {}, caption), size,
+      el("a", { href: src, target: "_blank", rel: "noopener" }, t("open_file")),
+      el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))));
+  if (!d.open) d.showModal();
 }
 
 /// Opens the card of contact `id`; `known` is what the caller already has of it (name, phone).
@@ -112,7 +140,7 @@ export async function openPerson(id, known = {}) {
   }
   if (!d.open) return;
   show(name,
-    el("div", { class: "card" }, await photos(c.id, name), facts),
+    el("div", { class: "card" }, await photos("contact", c.id, name), facts),
     talk,
     chats.length ? el("h3", {}, t("chats_with", { n: chats.length })) : null,
     list);
@@ -166,7 +194,9 @@ export async function openMembers(chat) {
   const tools = el("div", { class: "people-tools" },
     el("label", {}, all, t("also_former")),
     el("label", {}, history, t("joins_leaves")));
-  show((chat.name || "-") + ": " + t("members"), tools, list);
+  const photo = el("div", { class: "card" });
+  show((chat.name || "-") + ": " + t("members"), photo, tools, list);
+  photos("chat", chat.id, chat.name).then((p) => photo.append(p));
   const load = async () => {
     all.disabled = history.checked;
     list.replaceChildren(el("p", { class: "empty" }, t("loading")));
