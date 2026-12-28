@@ -95,6 +95,9 @@ pub fn main() -> ExitCode {
         for line in update_check(Some(cmd.name())) {
             out.note(&line);
         }
+        if let Some(line) = setup::update::web_hint(io::IsTerminal::is_terminal(&io::stderr())) {
+            out.note(&line);
+        }
     }
     let checked = cmd.check(a.src.plain.is_some(), a.src.backup.is_some());
     if checked.is_ok() {

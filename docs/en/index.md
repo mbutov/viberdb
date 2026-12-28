@@ -67,7 +67,8 @@ viberdb uninstall        # removes the command and the cache with the decrypted 
 `~/Applications` on macOS, the applications menu of the desktop on Linux): it opens the
 [web interface](#web-interface) of the history; `uninstall` takes it away. On Windows a double click on the
 downloaded `viberdb-windows-x86_64.exe` opens it too, without installing; `viberdb` with no command in a
-terminal names `viberdb web`.
+terminal names `viberdb web`. `install` and `upgrade` end with how to open the history; the first command in a
+terminal says it once.
 
 After using it without installation, remove the cache too: `./viberdb uninstall && rm viberdb`.
 
