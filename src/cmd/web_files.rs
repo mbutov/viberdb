@@ -51,8 +51,7 @@ pub fn avatar(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Opt
     };
     let mut keys = vec![format!("{what}-{id}")];
     if what == "chat"
-        && let Some(chat) = o.data.chats()?.iter().find(|c| c.id == id)
-        && let ("direct", [other]) = (chat.kind, chat.others.as_slice())
+        && let Some(other) = o.data.direct_other(id)?
     {
         keys.push(format!("contact-{other}"));
     }

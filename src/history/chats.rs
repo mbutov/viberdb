@@ -70,6 +70,19 @@ impl Data {
         })
     }
 
+    /// The other person of a direct chat; without counting the messages of the chats when they are not loaded
+    /// yet (the avatar of a direct chat is the other person's, asked once per row of the list).
+    pub fn direct_other(&self, chat: i64) -> Result<Option<i64>> {
+        let other = |c: &Chat| match (c.kind, c.others.as_slice()) {
+            ("direct", [o]) => Some(*o),
+            _ => None,
+        };
+        Ok(match self.chats.get() {
+            Some(chats) => chats.iter().find(|c| c.id == chat).and_then(other),
+            None => self.load_chats(false)?.iter().find(|c| c.id == chat).and_then(other),
+        })
+    }
+
     /// The members of each chat.
     fn members(&self) -> Result<HashMap<i64, Vec<i64>>> {
         let mut members: HashMap<i64, Vec<i64>> = HashMap::new();
