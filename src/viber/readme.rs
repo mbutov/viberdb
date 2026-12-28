@@ -1,4 +1,4 @@
-//! The lines of README.txt of a backup copy (`backup/manifest.rs`) that name Viber's tables, as words or in
+//! The lines of README.txt of a backup copy (`backup/readme.rs`) that name Viber's tables, as words or in
 //! SQL: they are here, so that no other layer names them (tests/architecture.rs).
 
 /// The line on the messages deleted in Viber (`Messages` is a word here, the check cannot tell).
