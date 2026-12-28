@@ -29,6 +29,11 @@ export async function loadChats() {
     render();
     const wanted = /^#chat=(-?\d+)$/.exec(window.location.hash);
     if (wanted && current === null && chatById(wanted[1])) openChat(chatById(wanted[1]));
+    else if (wanted && current === null && !all) {
+      // a chat without messages is only in the full list
+      document.getElementById("chat-all").checked = true;
+      loadChats();
+    }
   } catch (e) {
     list.replaceChildren();
     showError(list, "error", e);
