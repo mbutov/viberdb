@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.12.2 (not released yet)
+## 0.12.2
 
 * The browser keeps the avatars of the web interface for 10 minutes instead of loading them again each time
   they are shown; a new avatar may appear that much later. Everything else is still not kept, and with
