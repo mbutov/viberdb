@@ -8,8 +8,8 @@
   overflow: hidden;
 }
 
-/* the picture of the web interface: a frame, so the page in it does not run into this one */
-.md-typeset img[src$="web.png"] {
+/* the pictures of the web interface: a frame, so the page in them does not run into this one */
+.md-typeset img[src*="assets/web"] {
   border: 1px solid var(--md-default-fg-color--lightest);
   border-radius: 6px;
 }
