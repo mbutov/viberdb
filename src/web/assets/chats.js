@@ -87,6 +87,17 @@ function previewType(type) {
   return text === key ? t("unknown_type") : text;
 }
 
+/// The pictures of the chats, made once: the list is drawn again on every key of the filter and every new message,
+/// and a new img would load the picture again (the server sends it with no-store). The slot keeps the letter that
+/// replaces a picture that failed.
+const faces = new Map();
+
+function faceOf(c) {
+  const key = String(c.id);
+  if (!faces.has(key)) faces.set(key, el("span", { class: "face-slot" }, face("chat", c.id, c.name)));
+  return faces.get(key);
+}
+
 function row(c) {
   const key = String(c.id);
   const tick = picked && el("input", { type: "checkbox", class: "tick", tabindex: "-1", "aria-hidden": "true" });
@@ -96,7 +107,7 @@ function row(c) {
     onclick: () => (picked ? toggle(key) : openChat(c)),
   },
     tick,
-    face("chat", c.id, c.name),
+    faceOf(c),
     el("span", { class: "chat-body" },
       el("span", { class: "chat-name" }, c.name || "-"),
       el("span", { class: "chat-preview" }, c.preview || (c.preview_type ? "[" + previewType(c.preview_type) + "]" : "")),
