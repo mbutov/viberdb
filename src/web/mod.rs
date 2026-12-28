@@ -33,6 +33,32 @@ use http::{Bad, Response};
 const MAX_CONNECTIONS: usize = 32;
 /// The time a client has to send its request.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// The longest wait for a client to take a part of an answer.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// A request read within one time for all of it, not per read: a client sending a byte now and then does not
+/// keep a thread.
+struct Deadline<'a> {
+    stream: &'a TcpStream,
+    end: std::time::Instant,
+}
+
+impl<'a> Deadline<'a> {
+    fn new(stream: &'a TcpStream, within: Duration) -> Self {
+        Deadline { stream, end: std::time::Instant::now() + within }
+    }
+}
+
+impl std::io::Read for Deadline<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let left = self.end.saturating_duration_since(std::time::Instant::now());
+        if left.is_zero() {
+            return Err(std::io::Error::new(ErrorKind::TimedOut, "the request took too long"));
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        std::io::Read::read(&mut self.stream, buf)
+    }
+}
 
 /// The clap arguments of `viberdb web` (contracts/cli.md); the global options set the source.
 #[derive(clap::Args, Debug)]
@@ -178,8 +204,10 @@ pub fn serve(
     // the pages show every phone, also of people outside the address book (the owner's choice, 2026-12-28)
     let source = SourceSpec { phones: true, ..source };
     let restarted = std::env::var(SECRET_VAR).is_ok();
-    let service = (default_source && params.port.is_none()).then(service::running_link).flatten();
-    if !restarted && let Some(link) = service.or_else(|| instance::running(&source, params.port)) {
+    // `--listen` asks for a server on that address: one already running elsewhere is not it
+    let reuse = !restarted && params.listen.is_none();
+    let service = (reuse && default_source && params.port.is_none()).then(service::running_link).flatten();
+    if reuse && let Some(link) = service.or_else(|| instance::running(&source, params.port)) {
         ready(&link, Started::Running);
         return Ok(());
     }
@@ -197,6 +225,7 @@ pub fn serve(
     }
     let listener = bind(addr)?;
     let addr = listener.local_addr()?;
+    export::sweep();
     let secret = match std::env::var(SECRET_VAR) {
         Ok(s) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s,
         _ => guard::new_secret()?,
@@ -243,18 +272,27 @@ fn bind(addr: SocketAddr) -> Result<TcpListener> {
 /// without opening the browser again, and waits for it: the terminal keeps one server, Ctrl+C stops it.
 fn restart(port: u16, secret: &str) -> Result<()> {
     let exe = crate::setup::current_exe()?;
-    let mut args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
-    if !args.iter().any(|a| a == "--port" || a.to_string_lossy().starts_with("--port=")) {
-        args.extend(["--port".into(), port.to_string().into()]);
-    }
-    if !args.iter().any(|a| a == "--no-open") {
-        args.push("--no-open".into());
-    }
+    let args = restart_args(std::env::args_os().skip(1).collect(), port);
     let status = std::process::Command::new(exe).args(args).env(SECRET_VAR, secret).status()?;
     match status.code() {
         Some(0) | None => Ok(()),
         Some(c) => fail(format!("the upgraded viberdb web ended with {c}")),
     }
+}
+
+/// The arguments of the restart: those of this run, the port (unless `--port` or `--listen` names it: `--listen`
+/// conflicts with `--port`) and `--no-open`.
+fn restart_args(mut args: Vec<std::ffi::OsString>, port: u16) -> Vec<std::ffi::OsString> {
+    let named = |args: &[std::ffi::OsString], o: &str| {
+        args.iter().any(|a| a == o || a.to_string_lossy().starts_with(&format!("{o}=")))
+    };
+    if !named(&args, "--port") && !named(&args, "--listen") {
+        args.extend(["--port".into(), port.to_string().into()]);
+    }
+    if !named(&args, "--no-open") {
+        args.push("--no-open".into());
+    }
+    args
 }
 
 /// The loop of connections until an interruption asks to stop; a thread per connection.
@@ -279,9 +317,9 @@ fn accept(listener: &TcpListener, server: &Arc<Server>, idle: Option<u64>) -> Re
                 let (server, busy) = (Arc::clone(server), Arc::clone(&busy));
                 server.last.store(server.started.elapsed().as_secs(), Ordering::SeqCst);
                 thread::spawn(move || {
+                    // counted down also when the handler panics, or the slot would stay taken
+                    let _done = Done(&server, &busy);
                     let _ = handle(&server, stream);
-                    server.last.store(server.started.elapsed().as_secs(), Ordering::SeqCst);
-                    busy.fetch_sub(1, Ordering::SeqCst);
                 });
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(100)),
@@ -292,6 +330,16 @@ fn accept(listener: &TcpListener, server: &Arc<Server>, idle: Option<u64>) -> Re
     Ok(())
 }
 
+/// The end of a connection: the time of the last request, one connection less.
+struct Done<'a>(&'a Server, &'a AtomicUsize);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.last.store(self.0.started.elapsed().as_secs(), Ordering::SeqCst);
+        self.1.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn answer_busy(mut stream: TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
     guard::secure(Response::text(503, "busy: too many connections")).write(&mut stream, false)
@@ -300,8 +348,9 @@ fn answer_busy(mut stream: TcpStream) -> std::io::Result<()> {
 /// One request and its answer.
 fn handle(server: &Server, mut stream: TcpStream) -> std::io::Result<()> {
     stream.set_nonblocking(false)?;
-    stream.set_read_timeout(Some(READ_TIMEOUT))?;
-    let response = match http::read(&stream) {
+    // a client that stops reading an answer (a file, an export) lets the thread go
+    stream.set_write_timeout(Some(WRITE_TIMEOUT))?;
+    let response = match http::read(Deadline::new(&stream, READ_TIMEOUT)) {
         Ok(mut req) => {
             req.peer = stream.peer_addr().ok().map(|a| a.ip());
             let head = req.method == "HEAD";
@@ -311,4 +360,49 @@ fn handle(server: &Server, mut stream: TcpStream) -> std::io::Result<()> {
         Err(Bad::Status(s)) => Response::text(s, "bad request"),
     };
     guard::secure(response).write(&mut stream, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_restart_keeps_the_address_and_does_not_open_the_browser() {
+        let args = |list: &[&str]| list.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        let shown = |a: Vec<std::ffi::OsString>| a.iter().map(|s| s.to_string_lossy().to_string()).collect::<Vec<_>>();
+        assert_eq!(shown(restart_args(args(&["web"]), 4000)), ["web", "--port", "4000", "--no-open"]);
+        assert_eq!(shown(restart_args(args(&["web", "--port", "9"]), 4000)), ["web", "--port", "9", "--no-open"]);
+        assert_eq!(
+            shown(restart_args(args(&["web", "--listen", "0.0.0.0:8080", "--no-open"]), 8080)),
+            ["web", "--listen", "0.0.0.0:8080", "--no-open"],
+            "--listen conflicts with --port"
+        );
+        assert_eq!(
+            shown(restart_args(args(&["web", "--listen=0.0.0.0:8080"]), 8080)),
+            ["web", "--listen=0.0.0.0:8080", "--no-open"]
+        );
+    }
+
+    #[test]
+    fn a_slow_client_has_one_time_for_the_whole_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let writer = thread::spawn(move || {
+            let mut s = TcpStream::connect(addr).unwrap();
+            // a byte every 50 ms: each read gets one well within any per-read timeout
+            for b in b"GET / HTTP/1.1\r\nHost: x\r\n" {
+                if std::io::Write::write_all(&mut s, &[*b]).is_err() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(50));
+            }
+        });
+        let (stream, _) = listener.accept().unwrap();
+        let start = std::time::Instant::now();
+        let r = http::read(Deadline::new(&stream, Duration::from_millis(300)));
+        assert!(r.is_err(), "the request is refused");
+        assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
+        drop(stream);
+        let _ = writer.join();
+    }
 }
