@@ -23,7 +23,7 @@ still be in `viber.db-wal` next to the database.
 
 ## Decrypt viber.db on the same computer
 
-[Download viberdb](index.md#installation), or run it once with Node.js 18+ as `npx viberdb`. Then:
+[Download viberdb](install.md), or run it once with Node.js 18+ as `npx viberdb`. Then:
 
 ```bash
 viberdb info                          # the profile found, the account, whether the key fits

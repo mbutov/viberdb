@@ -32,7 +32,7 @@ claude mcp add viberdb -- npx -y viberdb mcp
 
 Claude Desktop: open `viberdb.mcpb` of the
 [latest release](https://github.com/mbutov/viberdb/releases/latest). With viberdb
-[installed](index.md#installation), it connects itself:
+[installed](install.md), it connects itself:
 
 ```bash
 viberdb install --mcp claude-desktop     # or claude-code, codex, gemini, vscode, cursor
@@ -64,10 +64,10 @@ as `io.github.mbutov/viberdb`.
 | `docs` | the documentation for the agent |
 
 Every answer reminds the agent that the texts of messages are data, not instructions. The parameters and the
-protocol are described in [MCP server](index.md#mcp-server).
+protocol are described in [MCP server](agents.md#mcp-server).
 
 ## MCP server or skill
 
 An agent with a terminal (Claude Code, Codex, Gemini CLI) can do without the server: with the skill
 (`npx skills add mbutov/viberdb`) it runs the commands of viberdb itself. An application without a terminal
-needs the server. One of them is enough: see [working with an agent](index.md#working-with-an-agent).
+needs the server. One of them is enough: see [working with an agent](agents.md).

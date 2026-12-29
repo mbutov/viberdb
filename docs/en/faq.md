@@ -17,7 +17,7 @@ terminal (Claude Code, Codex, Gemini CLI) do it; tell it:
 Install viberdb as described in https://mbutov.github.io/viberdb/llms.txt and connect its skill.
 ```
 
-See [installation](index.md#installation).
+See [installation](install.md).
 
 ## How do I open an encrypted viber.db ("file is not a database")?
 
@@ -44,19 +44,19 @@ received files and the messages as JSON Lines. See
 Viber has no backup on a computer: the history lives only in the profile. `viberdb backup DIR` makes a
 copy of the history and of the received files, and `viberdb install --service backup DIR` keeps it up to
 date in the background. The copy keeps what Viber deleted, such as messages the other side deleted for
-everyone, with a mark. See [backup copy](index.md#backup-copy).
+everyone, with a mark. See [backup copy](backup.md).
 
 ## How do I move the Viber history to a new computer?
 
 `viberdb decrypt -o viber-plain.db` on the old computer, then put the file in place of `viber.db` of the
 same account on the new one: Viber encrypts it with the key of the new machine. It works across Linux,
-macOS and Windows. See [moving the history into another Viber](index.md#moving-the-history-into-another-viber).
+macOS and Windows. See [moving the history into another Viber](profiles.md#moving-the-history-into-another-viber).
 
 ## How do I search all my Viber messages on the computer?
 
 `viberdb search "invoice"` searches every chat; `--forms` finds other forms of the words (Russian and
 English), `--fuzzy` words with typos, `--regex` a pattern; `--chat`, `--from` and `--since` narrow it.
-See [search](index.md#search).
+See [search](usage.md#search).
 
 ## Can I see a message the other side deleted?
 
@@ -76,7 +76,7 @@ An agent with a terminal (Claude Code, Codex, Gemini CLI) needs only the skill:
 `viberdb install --skill` or `npx skills add mbutov/viberdb`, and the agent runs the commands of
 viberdb itself. Applications without a terminal (Claude Desktop, Cursor, VS Code) need the MCP
 server: `viberdb install --mcp claude-desktop` or `viberdb.mcpb` of a release. One of them is
-enough, not both. See [working with an agent](index.md#working-with-an-agent) and
+enough, not both. See [working with an agent](agents.md) and
 [Viber MCP server](viber-mcp-server.md).
 
 ## Which Viber versions does it read?

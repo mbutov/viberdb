@@ -80,7 +80,6 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   have `client_name`, `birthday`, `in_address_book`. `--chat CHAT` (members), `--with-messages`. `-o FILE`
   writes vCard (`.vcf`) or CSV (`.csv`) of the address book (`--all-known`: every contact; `--photos`;
   `--force`) and prints a summary; it writes a file: only when the user asked.
-  `(029) 123 45 67`, `+375 29 123-45-67`: the last 9 digits). With `--grep` rows have `match`.
 - `members CHAT [--all] [--role ROLE[,ROLE]] [--sort messages|last|name] [--history]` - the members of
   a chat with `role` (member, admin, watcher, limited, former), `messages`, `last`, `is_member`; `--history`
   the joins, leaves and removals (`action`, `by`; `noticed` in a backup copy). `chats --member CONTACT`: the
@@ -236,7 +235,13 @@ earlier revisions 2024-11-05 to 2025-11-25 after `initialize`. Setup: `claude mc
 
 ## Docs
 
-- [Documentation](https://mbutov.github.io/viberdb/): installation, commands, profiles and copies from other machines (also [in Russian](https://mbutov.github.io/viberdb/ru/))
+- [Documentation](https://mbutov.github.io/viberdb/): the home page, privacy, troubleshooting (also [in Russian](https://mbutov.github.io/viberdb/ru/))
+- [Installation](https://mbutov.github.io/viberdb/install/): every system, new versions
+- [Usage](https://mbutov.github.io/viberdb/usage/): the commands with examples
+- [Web interface](https://mbutov.github.io/viberdb/web/): the history in the browser
+- [Backup copy](https://mbutov.github.io/viberdb/backup/): the copy, the service, merging, `forget`, `restore`
+- [Profiles and copies](https://mbutov.github.io/viberdb/profiles/): another account or machine, moving the history
+- [Working with an agent](https://mbutov.github.io/viberdb/agents/): the rules, the skill, the MCP server
 - [The key](https://mbutov.github.io/viberdb/keys/): how the key is derived on each system
 - [The database](https://mbutov.github.io/viberdb/schema/): the tables of the Viber database for `sql`
 - [Codes](https://mbutov.github.io/viberdb/codes/): message types, statuses, flags, roles, calls, reactions

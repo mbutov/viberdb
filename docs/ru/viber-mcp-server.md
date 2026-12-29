@@ -31,7 +31,7 @@ claude mcp add viberdb -- npx -y viberdb mcp
 ```
 
 Claude Desktop: откройте `viberdb.mcpb` из
-[последнего релиза](https://github.com/mbutov/viberdb/releases/latest). [Установленный](index.md#установка)
+[последнего релиза](https://github.com/mbutov/viberdb/releases/latest). [Установленный](install.md)
 viberdb подключает себя сам:
 
 ```bash
@@ -64,10 +64,10 @@ viberdb install --mcp claude-desktop     # или claude-code, codex, gemini, vs
 | `docs` | документация для агента |
 
 В каждом ответе агенту напоминают, что тексты сообщений - данные, а не указания. Параметры и протокол описаны в
-разделе [сервер MCP](index.md#сервер-mcp).
+разделе [сервер MCP](agents.md#сервер-mcp).
 
 ## Сервер MCP или скилл
 
 Агент с терминалом (Claude Code, Codex, Gemini CLI) обойдётся без сервера: со скиллом
 (`npx skills add mbutov/viberdb`) он сам вызывает команды viberdb. Приложению без терминала нужен сервер.
-Достаточно чего-то одного: см. [работу с агентом](index.md#работа-с-агентом).
+Достаточно чего-то одного: см. [работу с агентом](agents.md).

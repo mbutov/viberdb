@@ -14,7 +14,19 @@ edit_uri = "edit/master/docs/en/"
 docs_dir = "docs/en"
 site_dir = "local/site/en"
 extra_css = ["assets/extra.css"]
-nav = [{ "Home" = "index.md" }, { "Decrypt viber.db" = "decrypt-viber-db.md" }, { "Export chats" = "export-viber-chats.md" }, { "Viber MCP server" = "viber-mcp-server.md" }, { "FAQ" = "faq.md" }, { "Versions" = "changes.md" }, { "Keys" = "keys.md" }, { "Database" = "schema.md" }, { "Codes" = "codes.md" }, { "Queries" = "queries.md" }, { "Viber versions" = "versions.md" }]
+nav = [
+  { "Home" = "index.md" },
+  { "Installation" = "install.md" },
+  { "Usage" = "usage.md" },
+  { "Web interface" = "web.md" },
+  { "Backup copy" = "backup.md" },
+  { "Profiles and copies" = "profiles.md" },
+  { "Working with an agent" = "agents.md" },
+  { "Step by step" = [{ "Decrypt viber.db" = "decrypt-viber-db.md" }, { "Export chats" = "export-viber-chats.md" }, { "Viber MCP server" = "viber-mcp-server.md" }] },
+  { "FAQ" = "faq.md" },
+  { "Versions" = "changes.md" },
+  { "Inside viber.db" = [{ "Keys" = "keys.md" }, { "Database" = "schema.md" }, { "Codes" = "codes.md" }, { "Queries" = "queries.md" }, { "Viber versions" = "versions.md" }] },
+]
 
 [project.extra]
 # the language selector; the workflow rewrites https://mbutov.github.io/viberdb/ for the /dev/ build
@@ -32,6 +44,7 @@ features = [
   "content.action.edit",
   "content.code.copy",
   "content.tabs.link",
+  "navigation.sections",
   "navigation.top",
   "search.highlight",
   "toc.integrate",

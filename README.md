@@ -73,8 +73,13 @@ vscode, cursor, claude-code). The server is `io.github.mbutov/viberdb` in the MC
 
 ## Documentation
 
-- [Home](https://mbutov.github.io/viberdb/) - installation, commands, backup copy, working with an agent, the MCP server,
-  profiles from other machines, privacy
+- [Home](https://mbutov.github.io/viberdb/) - what viberdb does, privacy, troubleshooting
+- [Installation](https://mbutov.github.io/viberdb/install/) - every system, new versions, the supported versions of Viber
+- [Usage](https://mbutov.github.io/viberdb/usage/) - the commands with examples
+- [Web interface](https://mbutov.github.io/viberdb/web/) - the history in the browser
+- [Backup copy](https://mbutov.github.io/viberdb/backup/) - the copy, the service, bringing the history back into Viber
+- [Profiles and copies](https://mbutov.github.io/viberdb/profiles/) - another account or computer, moving the history
+- [Working with an agent](https://mbutov.github.io/viberdb/agents/) - the rules and the MCP server
 - [Decrypt viber.db](https://mbutov.github.io/viberdb/decrypt-viber-db/), [export Viber chats](https://mbutov.github.io/viberdb/export-viber-chats/),
   [Viber MCP server](https://mbutov.github.io/viberdb/viber-mcp-server/) - step by step
 - [Versions](https://mbutov.github.io/viberdb/changes/) - the history of versions

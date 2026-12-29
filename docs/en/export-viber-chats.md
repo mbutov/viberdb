@@ -11,7 +11,7 @@ It exports what Viber Desktop has: messages that are only on the phone are not t
 
 ## Export a chat to HTML
 
-[Download viberdb](index.md#installation), then:
+[Download viberdb](install.md), then:
 
 ```bash
 viberdb chats                                             # the names of the chats
@@ -21,7 +21,7 @@ viberdb export "Alice" --since 2026-01-01 -o ./alice-2026 # a period
 ```
 
 Open `index.html` in the directory: a page for every month, with replies, reactions, photos and videos in
-place. The same command run again adds the new messages. Details are in [export of chats](index.md#export-of-chats).
+place. The same command run again adds the new messages. Details are in [export of chats](usage.md#export-of-chats).
 
 ## Export chats in the browser, without commands
 
@@ -42,7 +42,7 @@ viberdb --format tsv messages "Alice" > alice.tsv       # a table for a spreadsh
 viberdb --format json messages "Alice" > alice.jsonl    # JSON Lines for a program
 ```
 
-The fields are described in [message records](index.md#message-records).
+The fields are described in [message records](usage.md#message-records).
 
 ## Export the photos and files of a chat
 
@@ -50,7 +50,7 @@ The fields are described in [message records](index.md#message-records).
 viberdb attachments "Family" --copy-to ./photos
 ```
 
-Only the files Viber downloaded to the computer can be copied. See [attachments](index.md#attachments).
+Only the files Viber downloaded to the computer can be copied. See [attachments](usage.md#attachments).
 
 ## Export Viber contacts
 
@@ -59,10 +59,10 @@ viberdb contacts -o contacts.vcf     # vCard for a phone or a mail program
 viberdb contacts -o contacts.csv     # a table
 ```
 
-See [address book](index.md#address-book).
+See [address book](usage.md#address-book).
 
 ## Export once or keep a backup
 
 An export is for reading and sharing one conversation. To keep the whole history, also what is deleted in
-Viber later, make a [backup copy](index.md#backup-copy): `viberdb backup DIR`. To open the database in other
+Viber later, make a [backup copy](backup.md): `viberdb backup DIR`. To open the database in other
 programs, [decrypt viber.db](decrypt-viber-db.md).

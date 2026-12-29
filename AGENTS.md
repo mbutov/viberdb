@@ -565,8 +565,9 @@ to master and refuses when `src/`, `build.rs` or `Cargo.*` changed since the
 release. Change both languages in the same PR: the
 pages and their headings must match (`tests/docs.rs`). The pages
 `decrypt-viber-db.md`, `export-viber-chats.md` and `viber-mcp-server.md` answer
-what people search for; they repeat the main page in short, so they are not in
-`llms-full.txt`. The sitemaps list every page by themselves; the workflow adds
+what people search for; they repeat the other pages in short, so they are not in
+`llms-full.txt`. The list `Documentation` of the main page keeps the anchors of the
+sections that were on it (`{ #backup-copy }`), so old links find the new pages. The sitemaps list every page by themselves; the workflow adds
 the date its source last changed and, after publishing, sends the changed
 pages of the root to IndexNow.
 `llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
