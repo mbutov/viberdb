@@ -4,7 +4,7 @@
 // keeps at most six to a host, so a few tabs polling each would leave the pages no connection.
 import { call } from "/assets/app.js";
 import { bumpChat, loadChats } from "/assets/chats.js";
-import { appendLive, markDeleted, refreshNewer } from "/assets/messages.js";
+import { appendLive, markDeleted, refreshNewer, refreshShown } from "/assets/messages.js";
 import { showState } from "/assets/state.js";
 
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -70,6 +70,7 @@ async function copyChanged({ d, since }) {
   if (newer) {
     await loadChats();
     await refreshNewer();
+    await refreshShown();
     showState(d);
   }
 }

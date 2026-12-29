@@ -208,6 +208,9 @@ decisions that the specification left to the plan are made here and marked "impl
 - What does not reach the file at all: `content` leaves out the counters of comments under a post
   (`desktop_info` in Info) and the contacts that no message, reaction or member names and that have neither a
   name in the address book nor a phone; Viber changes both on its own.
+- `content` is the sum of the hashes of the rows, read in no order (2026-12-29): sorting every message by its id spilled
+  74 MB into temporary files of SQLite at every look at a changed profile, more than the update itself writes. One
+  update of 180 000 messages: 2.0 s of the processor instead of 2.9, nothing written but the changed pages.
 - A program that copies `DIR` while an update runs may catch the history half written (before, it could catch a
   manifest without its file); `--check` on the result tells.
 - Alternatives considered: building the next history in a file and copying the differences (writes the 96 MB

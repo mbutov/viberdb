@@ -279,6 +279,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   Mac mini (macOS, a copy of ...851); the times of SC-001 and SC-002 noted here, counts only
 - [x] T065 [US6] "Cancel the export" (`/api/export/<id>/stop`); [US1] the address opened by `hashchange` (FR-023), the
   paging past more than 1000 reactions in a row, the reactions of a page drawn once per message
+- [x] T066 [US4] Over a backup copy the messages shown are read again when the copy changes (`refreshShown`): edits,
+  marks of deletions and reactions in place
 
 ## Dependencies
 
