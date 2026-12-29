@@ -3,6 +3,11 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.14.2 (not released yet)
+
+* The documentation is split into pages: installation, usage, web interface, backup copy, profiles, agents;
+  `viberdb docs --full` and `docs --section` have them all.
+
 ## 0.14.1
 
 * The web interface in Russian: for whom a message was deleted in Viber ("for me", "for everyone") is in Russian too.
