@@ -3,6 +3,17 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.13.2 (not released yet)
+
+* `backup`: a message, chat or contact the profile does not have (taken from another source with `--add`, or kept
+  after it was deleted in Viber) keeps what Viber stores beside it: the state of its files and its metadata. What
+  a copy lost before does not come back by itself.
+* `forget` removes these rows of a message too.
+* A profile whose `config.db` has no record of the account opens: the database is found by the directory with the
+  phone number, and the key is given with `--key` (or `--user` for an old Viber). Without it the error says what is
+  missing; it was "no account with viber.db".
+* The documentation warns that a history of a backup copy must not be put into Viber.
+
 ## 0.13.1
 
 * `backup --add` (Viber 27 and older): a reaction taken from another source keeps its link to the message. The

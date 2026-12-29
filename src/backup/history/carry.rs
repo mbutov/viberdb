@@ -47,13 +47,13 @@ fn translates(of: Id) -> &'static str {
 /// the new id and the columns referring to other rows translated through their maps; only the columns
 /// both tables have.
 fn carry(con: &Connection, t: &Table) -> Result<usize> {
-    let Table { name: table, key, of, refs, unique, ignore } = *t;
+    let Table { name: table, key, of, refs, unique, ignore, nameless } = *t;
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
     if cols.is_empty() {
         return Ok(0);
     }
-    let exprs: Vec<String> = cols
+    let mut exprs: Vec<String> = cols
         .iter()
         .map(|c| match refs.iter().find(|(col, _)| col == c) {
             _ if c == key => "p.new".to_string(),
@@ -68,7 +68,11 @@ fn carry(con: &Connection, t: &Table) -> Result<usize> {
             None => format!("o.\"{c}\""),
         })
         .collect();
-    let names: Vec<String> = cols.iter().map(|c| format!("\"{c}\"")).collect();
+    let mut names: Vec<String> = cols.iter().map(|c| format!("\"{c}\"")).collect();
+    if nameless {
+        names.push("rowid".into());
+        exprs.push(sql::nameless_rowid(table));
+    }
     let sql = format!(
         "insert {}into main.\"{table}\" ({}) select {} from old.\"{table}\" o join temp.{} p on p.old = o.\"{key}\"",
         if ignore { "or ignore " } else { "" },
@@ -95,6 +99,9 @@ pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked
     }
     for t in sql::carried(lay) {
         carry(con, &t)?;
+    }
+    for insert in sql::carry_metadata(con, "temp.vdb_kept_chats", "temp.vdb_kept_contacts")? {
+        con.execute(&insert, [])?;
     }
     // what only the other history knows of a contact both have (004 FR-027)
     let found = map.contacts.iter().filter(|(o, _)| !map.kept_contacts.contains_key(o));

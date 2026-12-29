@@ -19,7 +19,8 @@ use crate::base::sqlite;
 pub struct Account {
     pub id: String,
     pub nick: String,
-    /// Accounts.TimeStamp as stored (an integer in practice); part of the machine-id key.
+    /// Accounts.TimeStamp as stored (an integer in practice); part of the machine-id key. Null for an account
+    /// config.db has no record of.
     pub timestamp: Value,
     pub default: bool,
     pub dir: PathBuf,
@@ -34,6 +35,11 @@ impl Account {
             Value::String(s) => Some(s.clone()),
             other => Some(other.to_string()),
         }
+    }
+
+    /// The time of activation is known: without it the key of the machine-id scheme cannot be made.
+    pub fn activated(&self) -> bool {
+        self.timestamp_text().is_some_and(|t| !t.is_empty() && t != "0")
     }
 
     pub fn to_json(&self) -> Map<String, Value> {
@@ -89,7 +95,37 @@ impl Profile {
     }
 
     // --- accounts ---------------------------------------------------------------------
+    /// The accounts of config.db; when none of them has a viber.db, also those found by their directories (a
+    /// config.db made anew or damaged has no record of them; spec 001 FR-019).
     pub fn accounts(&self) -> Result<Vec<Account>> {
+        let mut accs = self.recorded()?;
+        if !accs.iter().any(|a| a.has_db) {
+            let found = self.unrecorded(&accs);
+            accs.extend(found);
+        }
+        Ok(accs)
+    }
+
+    /// The directories of the profile named by a phone number, with a viber.db, that `known` does not have.
+    fn unrecorded(&self, known: &[Account]) -> Vec<Account> {
+        let entries = fs::read_dir(&self.path).into_iter().flatten().flatten();
+        let mut out: Vec<Account> = entries
+            .filter_map(|e| e.file_name().into_string().ok())
+            .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+            .filter(|id| !known.iter().any(|a| a.id == *id))
+            .map(|id| {
+                let dir = self.path.join(&id);
+                let db = dir.join("viber.db");
+                let (nick, has_db) = (String::new(), db.is_file());
+                Account { id, nick, timestamp: Value::Null, default: false, dir, db, has_db }
+            })
+            .filter(|a| a.has_db)
+            .collect();
+        out.sort_by(|a, b| a.id.cmp(&b.id));
+        out
+    }
+
+    fn recorded(&self) -> Result<Vec<Account>> {
         let con = crate::store::profile_file::open_profile_file(&self.config_db)?;
         let mut st = con.prepare("select ID, NickName, TimeStamp, IsDefault from Accounts")?;
         let mut rows = st.query([])?;
@@ -118,7 +154,9 @@ impl Profile {
         }
         if let Some(wanted) = wanted.filter(|w| !w.is_empty()) {
             let w = wanted.trim_start_matches('+');
-            return match accs.iter().find(|a| a.id == w) {
+            // an account asked for by its number may be one config.db has no record of
+            let unrecorded = self.unrecorded(&accs);
+            return match accs.iter().chain(&unrecorded).find(|a| a.id == w) {
                 Some(a) => Ok(a.clone()),
                 None => {
                     let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();

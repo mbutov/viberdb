@@ -31,7 +31,14 @@ fn make(path: &Path, split: bool, h: &Hist) {
          create table ChatInfo(ChatID INTEGER PRIMARY KEY, Name TEXT, Token INTEGER, Flags INTEGER, PGType INTEGER);
          create table ChatRelation(ChatID INTEGER, ContactID INTEGER);
          create table Versions(VersionNumber TEXT, TimeStamp INT);
-         create table Settings(Title TEXT, Value TEXT);",
+         create table Settings(Title TEXT, Value TEXT);
+         create table DownloadFile(DownloadID varchar(100) not null, EventID integer, Type small int not null,
+                                   DownloadStatus small int not null, primary key(DownloadID, EventID, Type));
+         create table EventsMetaData(EventID integer not null, Type integer not null, Value varchar not null,
+                                     primary key(EventID, Type));
+         create table ChatsMetaData(ChatToken varchar(50) not null, Type integer not null, Value varchar not null,
+                                    primary key(ChatToken, Type));
+         create table ContactMetaData(ContactToken TEXT, Type integer, Value varchar, primary key(ContactToken, Type));",
     )
     .unwrap();
     if split {
@@ -99,6 +106,7 @@ fn make(path: &Path, split: bool, h: &Hist) {
             .unwrap();
         }
     }
+    make_sides(&con, h);
     for (id, min, chat, contact, token, liked) in &h.reactions {
         let ts = T0 + min * MIN;
         if split {
@@ -119,6 +127,25 @@ fn make(path: &Path, split: bool, h: &Hist) {
                 rusqlite::params![id, ts, chat, contact, token, liked],
             )
             .unwrap();
+        }
+    }
+}
+
+/// What Viber keeps beside the messages, chats and contacts: each value names what it belongs to.
+fn make_sides(con: &Connection, h: &Hist) {
+    for (id, .., token, _, _) in &h.messages {
+        con.execute("insert into DownloadFile values ('d' || ?2, ?1, 1, 4)", [id, token]).unwrap();
+        con.execute("insert into EventsMetaData values (?1, 3, 'm' || ?2)", [id, token]).unwrap();
+    }
+    for (_, _, _, mid) in &h.contacts {
+        con.execute("insert into ContactMetaData values (?1, 2, 'of ' || ?1)", [mid]).unwrap();
+    }
+    for (id, _, token, _, _) in &h.chats {
+        let other = h.members.iter().find(|m| m.0 == *id && m.1 != 1).map(|m| m.1);
+        let mid = h.contacts.iter().find(|c| Some(c.0) == other).map(|c| c.3);
+        let key = if *token == 0 { mid.map(str::to_string) } else { Some(token.to_string()) };
+        if let Some(key) = key {
+            con.execute("insert into ChatsMetaData values (?1, 7, 'of ' || ?1)", [key]).unwrap();
         }
     }
 }
@@ -648,6 +675,64 @@ fn a_like_carried_over_keeps_its_link_to_the_message() {
     // and the translation to 83 finds them: the like of the source is among the reactions
     let up = run(false, Some(&broken), &first());
     assert_eq!(reactions(&up.history), 2);
+}
+
+/// The rows of a query of one column, as text.
+fn column(path: &Path, sql: &str) -> Vec<String> {
+    let con = Connection::open(path).unwrap();
+    let mut st = con.prepare(sql).unwrap();
+    st.query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+/// 004 FR-028: the state of the files and the metadata come with what they belong to.
+#[test]
+fn what_viber_keeps_beside_a_message_a_chat_and_a_contact_is_carried_over() {
+    const WRONG: &str = "select 'event ' || e.EventID from Events e
+          left join DownloadFile d on d.EventID = e.EventID left join EventsMetaData x on x.EventID = e.EventID
+         where e.Token < 200 and (d.DownloadID is not 'd' || e.Token or x.Value is not 'm' || e.Token)
+        union all select 'file ' || DownloadID from DownloadFile where EventID not in (select EventID from Events)
+        union all select 'meta ' || Value from EventsMetaData where EventID not in (select EventID from Events)";
+    const ROWIDS: &str = "select 'd ' || rowid || DownloadID from DownloadFile
+        union all select 'e ' || rowid || Value from EventsMetaData
+        union all select 'c ' || rowid || Value from ChatsMetaData
+        union all select 'p ' || rowid || Value from ContactMetaData order by 1";
+    const TOKENS: &str = "select 'chat ' || ChatToken from ChatsMetaData
+        union all select 'contact ' || ContactToken from ContactMetaData order by 1";
+    both(|split, name| {
+        // another installation: ids the history has for other rows, a person, a direct chat and a group more
+        let mut other = first();
+        other.contacts.push((5, "Dan", "+375000000005", "mid-dan"));
+        other.chats.extend([(40, "", 0, 0, 255), (50, "Work", 7003, 4, 255)]);
+        other.members.extend([(40, 1), (40, 5), (50, 1), (50, 5)]);
+        other.messages.retain(|m| m.5 != 104);
+        other.messages.extend([
+            (4, 9, 0, 40, 5, 120, 1, "from Dan"),
+            (12, 10, 0, 50, 5, 121, 1, "at work"),
+            (13, 11, 0, 10, 2, 122, 1, "from the laptop"),
+        ]);
+        let source = run(split, None, &other);
+        let copy = run(split, None, &first());
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!(column(&copy.history, WRONG), [""; 0], "{name}");
+        assert_eq!(column(&copy.history, TOKENS), column(&source.history, TOKENS), "{name}");
+        // the next updates keep them, a new row of the profile moves none of them
+        let rowids = column(&copy.history, ROWIDS);
+        let mut later = first();
+        later.messages.push((14, 12, 0, 10, 2, 130, 1, "new"));
+        let next = run(split, Some(&copy.history), &later);
+        assert_eq!(column(&next.history, WRONG), [""; 0], "{name}");
+        let after = column(&next.history, ROWIDS);
+        assert_eq!(after.len(), rowids.len() + 2, "{name}");
+        assert!(rowids.iter().all(|r| after.contains(r)), "{name}: {rowids:?} {after:?}");
+        in_place(split, &copy.history, &later, NOW, &[]).expect("in place");
+        assert_eq!(column(&copy.history, ROWIDS), after, "{name}");
+        // nothing comes for a message of a chat the filter of the copy skips
+        let all = crate::backup::filter::ChatFilter::default();
+        let bare = run(split, None, &first());
+        add_source_filtered(&bare.history, &source.history, "375000000001", NOW, (&[10].into(), &all, "s")).unwrap();
+        assert_eq!(column(&bare.history, WRONG), [""; 0], "{name}");
+        assert_eq!(column(&bare.history, "select DownloadID from DownloadFile where DownloadID = 'd122'"), [""; 0]);
+    });
 }
 
 #[test]

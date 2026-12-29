@@ -1527,6 +1527,22 @@ fn an_account_only_a_source_has_gets_its_own_history() {
     assert_eq!(accounts, [PHONE, OTHER]);
     let (rc, _, _) = v.bare(&["--profile", e, "backup", third.to_str().unwrap()]);
     assert_eq!(rc, 1);
+
+    // a profile whose config.db has no record of the account and no key: the same, and the reason is told
+    let made_anew = v.dir.path().join("made-anew");
+    fs::create_dir_all(made_anew.join(PHONE)).unwrap();
+    fs::copy(v.profile.join("config.db"), made_anew.join("config.db")).unwrap();
+    let config = rusqlite::Connection::open(made_anew.join("config.db")).unwrap();
+    config.execute("delete from Accounts", []).unwrap();
+    drop(config);
+    sample::write_live(&made_anew.join(PHONE), &v.enc_db, None);
+    let (e, d) = (made_anew.to_str().unwrap(), third.to_str().unwrap());
+    let (rc, _, err) = v.bare(&["--profile", e, "backup", d, "--add", src]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("no activation time of the account") && err.contains("only the added sources"), "{err}");
+    let (rc, _, err) = v.bare(&["--profile", e, "backup", d]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("--key HEX"), "{err}");
 }
 
 #[test]
@@ -1713,6 +1729,14 @@ fn what_the_owner_deleted_leaves_no_byte_in_the_copy() {
     assert_eq!(check(&v, false), (0, vec![]));
 }
 
+/// What Viber keeps beside the message 7: the state of its file and its metadata.
+const MARKED_SIDES: &str = "
+    create table DownloadFile(DownloadID TEXT, EventID INTEGER, Type INTEGER, DownloadStatus INTEGER,
+                              TempFileName TEXT, Checksum TEXT, primary key(DownloadID, EventID, Type));
+    create table EventsMetaData(EventID INTEGER, Type INTEGER, Value TEXT, primary key(EventID, Type));
+    insert into DownloadFile values ('1010', 7, 1, 4, 'MARKER-forget-55aa', '');
+    insert into EventsMetaData values (7, 3, 'MARKER-forget-55aa');";
+
 #[test]
 fn forget_leaves_no_byte_of_the_messages_in_the_copy() {
     // spec 020 SC-002: the message is in the current history (83) and in the one kept before Viber changed
@@ -1720,13 +1744,15 @@ fn forget_leaves_no_byte_of_the_messages_in_the_copy() {
     let mut v = Viber::with_history(&format!(
         "{HISTORY_69}
          insert into Events values (7, 1765000400000, 0, 0, 10, 2, 1010);
-         insert into Messages values (7, 1, 'MARKER-forget-55aa', null, '', '', null);"
+         insert into Messages values (7, 1, 'MARKER-forget-55aa', null, '', '', null);
+         {MARKED_SIDES}"
     ));
     v.backup(&[]);
     v.replace(&format!(
         "{HISTORY}
          insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body)
-         values (7, 1765000400000, 0, 10, 2, 1010, 1, 'MARKER-forget-55aa');"
+         values (7, 1765000400000, 0, 10, 2, 1010, 1, 'MARKER-forget-55aa');
+         {MARKED_SIDES}"
     ));
     v.backup(&[]);
     let dir = v.backup_dir();
