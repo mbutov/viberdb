@@ -13,7 +13,7 @@ use crate::base::error::{Result, fail};
 use crate::history::{Contact, Data, Grep, Query};
 use crate::out::{Row, Sink};
 
-#[derive(Args)]
+#[derive(Args, Default)]
 pub struct Params {
     /// only the contact with this id (the `id` of a record, `contact_id` of `members` and `calls`)
     #[arg(long)]
@@ -133,6 +133,23 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         sink.record(&Row { json, text })?;
     }
     Ok(Status::Ok)
+}
+
+/// The file `contacts -o` would write, for a download of the web interface (spec 022 User Story 12), and the
+/// name of the contact of `--id`; None when no contact goes into it.
+pub fn download(
+    ctx: &Ctx,
+    p: &Params,
+    format: FileFormat,
+    sink: &mut dyn Sink,
+) -> Result<Option<(String, Option<String>)>> {
+    let o = ctx.open(sink)?;
+    let contacts = chosen(&o.data, p)?;
+    let extras = o.data.contact_extras()?;
+    let photos = p.photos.then(|| photo_dir(&o.origin));
+    let made = contacts_file::content(&o.data, (&contacts, &extras), format, (p.all_known, photos.as_ref()));
+    let name = p.id.and_then(|_| contacts.first()).map(|c| c.name.clone());
+    Ok((made.contacts > 0).then_some((made.text, name)))
 }
 
 /// Where the photos of contacts are: the avatars of the profile, or those a backup copy stored (spec 002

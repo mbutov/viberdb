@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::http::{Request, Response};
 use super::{Server, api};
-use crate::cmd::web_files;
+use crate::cmd::web_files::{self, Kept};
 use crate::mcp::sink::Page;
 
 /// The content type of a file by its extension, and whether the browser may show it in place.
@@ -67,7 +67,7 @@ fn send(path: &Path, name: &str, image: Option<&'static str>) -> Response {
         .with("Content-Disposition", &disposition(inline, name))
 }
 
-fn page() -> Page {
+pub(super) fn page() -> Page {
     Page::new(0, 1, Arc::new(AtomicBool::new(false)))
 }
 
@@ -95,7 +95,7 @@ fn avatar_of(rest: &str) -> Option<(&str, i64)> {
 
 /// The avatars the backup copy of the source kept of a chat or contact, oldest first (see `api::copy_source`);
 /// none when there is no copy, or the copy of the config cannot be read.
-fn kept(server: &Server, what: &str, id: i64) -> Result<Vec<(String, std::path::PathBuf)>, String> {
+fn kept(server: &Server, what: &str, id: i64) -> Result<Vec<Kept>, String> {
     let Some((source, own)) = api::copy_source(&server.api.source) else { return Ok(Vec::new()) };
     match web_files::kept_avatars(&crate::cmd::Ctx { source, cancel: None }, &mut page(), what, id) {
         Ok(list) => Ok(list),
@@ -124,7 +124,7 @@ fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
     let found = match n {
         Some(n) => {
             let Ok(n) = n.parse::<usize>() else { return Response::text(404, "not found") };
-            kept(server, what, id).map(|list| n.checked_sub(1).and_then(|i| list.into_iter().nth(i)).map(|(_, p)| p))
+            kept(server, what, id).map(|list| n.checked_sub(1).and_then(|i| list.into_iter().nth(i)).map(|k| k.path))
         }
         None => web_files::avatar(&server.ctx(), &mut page(), what, id).map_err(|e| e.to_string()),
     };
@@ -135,14 +135,18 @@ fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
     }
 }
 
-/// `GET /api/avatars/chat/<id>`, `GET /api/avatars/contact/<id>`: the avatars the backup copy kept, oldest first,
-/// as `{"avatars": [{"n", "added"}]}` (`n` for `/avatar/...?n=`).
+/// `GET /api/avatars/chat/<id>`, `GET /api/avatars/contact/<id>`: the avatars the backup copy kept besides the one
+/// `/avatar/...` gives, each picture once, oldest first, as `{"avatars": [{"n", "added"}]}` (`n` for
+/// `/avatar/...?n=`).
 pub fn kept_list(server: &Server, rest: &str) -> Response {
     let Some((what, id)) = avatar_of(rest) else { return Response::text(404, "not found") };
     match kept(server, what, id) {
         Ok(list) => {
-            let avatars: Vec<Value> =
-                list.iter().enumerate().map(|(i, (added, _))| json!({"n": i + 1, "added": added})).collect();
+            let now = web_files::avatar(&server.ctx(), &mut page(), what, id).ok().flatten();
+            let avatars: Vec<Value> = web_files::earlier(&list, now.as_deref())
+                .into_iter()
+                .map(|i| json!({"n": i + 1, "added": list[i].added}))
+                .collect();
             Response::json(200, &json!({ "avatars": avatars }))
         }
         Err(e) => Response::text(500, &e),

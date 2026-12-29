@@ -3,6 +3,16 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.13.0 (not released yet)
+
+* The web interface has the address book ("Address book" over the list of chats): a search by a name or a phone,
+  the people of the address book or everyone Viber knows, and a download of what is found as vCard (with photos
+  on request) or CSV, the same files `contacts -o` writes.
+* The card of a person: the phone is a `tel:` link, "Download the vCard" gives the contact with the photo, and the
+  avatar now is no longer shown a second time among those of the backup copy: only the earlier ones are, each
+  picture once. `backup` does not keep the same picture again when Viber downloads it again.
+* `contacts --id ID -o FILE --all-known` writes the owner too when the choice is them alone.
+
 ## 0.12.2
 
 * The browser keeps the avatars of the web interface for 10 minutes instead of loading them again each time

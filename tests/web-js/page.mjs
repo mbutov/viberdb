@@ -120,7 +120,7 @@ export class Server {
 }
 
 /// The names a module takes from the browser; the others are those of node.
-const NAMES = ["document", "window", "navigator", "fetch", "Node", "CSS", "BroadcastChannel", "setTimeout", "setInterval"];
+const NAMES = ["document", "window", "location", "navigator", "fetch", "Node", "CSS", "BroadcastChannel", "setTimeout", "setInterval"];
 const tabs = (globalThis.viberdbTabs = []);
 
 /// Opens a tab: {document, server, module(name), feed(), timers}. `also` names what a test needs of a module that
@@ -134,6 +134,7 @@ export async function openTab({ server = new Server(), browser = new Browser(), 
     document,
     Node,
     CSS: { escape: (s) => s.replace(/[^\w-]/g, "\\$&") },
+    location,
     window: { location, history: { replaceState: (_s, _t, hash) => { location.hash = hash; } } },
     navigator: { language, languages: [language], locks: browser.locksOf(tab) },
     BroadcastChannel: browser.channelOf(tab),

@@ -489,8 +489,9 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     let (status, _, body) = web_get(host, "/api/avatars/contact/2", &cookie);
     let list: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
     let kept = list["avatars"].as_array().unwrap();
-    assert_eq!((status, kept.len()), (200, 2), "{body}");
-    assert_eq!((kept[0]["n"].as_i64(), kept[1]["n"].as_i64()), (Some(1), Some(2)));
+    // the newest one is the avatar now, shown without n
+    assert_eq!((status, kept.len()), (200, 1), "{body}");
+    assert_eq!(kept[0]["n"].as_i64(), Some(1));
     assert!(kept.iter().all(|a| a["added"].as_str().is_some_and(|t| t.len() >= 10)), "{body}");
     let (status, _, body) = web_get(host, "/avatar/contact/2?n=1", &cookie);
     assert!(status == 200 && body.contains("\r\nalice\r\n"), "{status}: {body}");
@@ -509,6 +510,31 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert_eq!((status, body.as_str()), (200, r#"{"avatars":[]}"#));
     files_of_messages_are_served(host, &cookie);
     assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
+}
+
+/// The same picture downloaded again (another time of its file) is not kept twice, and the copy of the avatar the
+/// profile has now is no earlier one.
+#[test]
+fn a_picture_downloaded_again_is_one_avatar() {
+    let v = with_files();
+    v.backup(&[]);
+    let alice = v.profile.join(PHONE).join("Avatars").join("av-alice");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options().write(true).open(&alice).unwrap().set_modified(hour_ago).unwrap();
+    v.backup(&[]);
+    let avatars = v.backup_dir().join(PHONE).join("avatars");
+    let kept = || {
+        fs::read_dir(&avatars)
+            .unwrap()
+            .flatten()
+            .filter(|e| e.file_name().to_string_lossy().starts_with("contact-2-"))
+            .count()
+    };
+    assert_eq!(kept(), 1);
+    // another picture of the same size is a new one
+    fs::write(&alice, "ALICE").unwrap();
+    v.backup(&[]);
+    assert_eq!(kept(), 2);
 }
 
 /// A child process killed when it goes out of scope.

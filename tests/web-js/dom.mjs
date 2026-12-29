@@ -145,6 +145,15 @@ export class Element extends Node {
     else this.attributes.delete("hidden");
   }
 
+  /// Of a dialog.
+  showModal() {
+    this.open = true;
+  }
+
+  close() {
+    this.open = false;
+  }
+
   setCustomValidity() {}
 
   scrollIntoView() {}

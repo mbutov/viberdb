@@ -3,7 +3,8 @@
 use super::Server;
 use super::guard::{Access, refused};
 use super::http::{Request, Response};
-use super::{about, api, files as web_files};
+use super::{about, api, contacts, files as web_files};
+use crate::cmd::contacts::FileFormat;
 use crate::setup::files;
 
 /// The answer to a request.
@@ -29,6 +30,8 @@ pub fn route(server: &Server, req: &Request) -> Response {
         "/api/export" if req.method == "POST" => super::export::export(server, req),
         "/favicon.ico" if read => asset("favicon.svg"),
         _ if read && path.starts_with("/assets/") => asset(&path["/assets/".len()..]),
+        "/contacts.vcf" if read => contacts::download(server, req, FileFormat::Vcard),
+        "/contacts.csv" if read => contacts::download(server, req, FileFormat::Csv),
         "/file" if read => web_files::message(server, req),
         "/" | "/api/tools" => Response::text(405, "method not allowed"),
         _ => route_with_id(server, req, read),

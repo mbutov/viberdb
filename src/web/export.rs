@@ -16,7 +16,7 @@ use crate::cmd::export;
 use crate::mcp::sink::Page;
 
 /// A file name of letters, digits, `-` and `_`.
-fn file_name(s: &str) -> String {
+pub(super) fn file_name(s: &str) -> String {
     let n: String = s.chars().map(|c| if c.is_alphanumeric() || c == '-' { c } else { '_' }).collect();
     let n = n.trim_matches('_');
     if n.is_empty() { "chats".into() } else { n.chars().take(60).collect() }

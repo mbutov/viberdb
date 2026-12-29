@@ -265,7 +265,36 @@ fn csv(data: &Data, contacts: &[&Contact], extras: &HashMap<i64, Extras>) -> (St
     (out, contacts.len())
 }
 
-/// Writes the contacts (`all_known`: every one, else those of the address book, FR-005) into the target.
+/// The text of a file of contacts and what is in it.
+pub struct Content {
+    pub text: String,
+    pub contacts: usize,
+    skipped_no_phone: usize,
+    no_photo: usize,
+}
+
+/// The file of the contacts (`all_known`: every one, else those of the address book, FR-005); the owner only when
+/// the choice is them alone.
+pub fn content(
+    data: &Data,
+    (contacts, extras): (&[Contact], &HashMap<i64, Extras>),
+    format: FileFormat,
+    (all_known, photos): (bool, Option<&Photos>),
+) -> Content {
+    let alone = contacts.len() == 1;
+    let chosen: Vec<&Contact> =
+        contacts.iter().filter(|c| all_known || c.in_book()).filter(|c| alone || c.id != data.self_id).collect();
+    let (text, contacts, skipped_no_phone, no_photo) = match format {
+        FileFormat::Vcard => vcards(data, &chosen, extras, photos),
+        FileFormat::Csv => {
+            let (t, n) = csv(data, &chosen, extras);
+            (t, n, 0, 0)
+        }
+    };
+    Content { text, contacts, skipped_no_phone, no_photo }
+}
+
+/// Writes the contacts into the target (see `content`).
 pub fn write(
     data: &Data,
     (contacts, extras): (&[Contact], &HashMap<i64, Extras>),
@@ -275,19 +304,12 @@ pub fn write(
     let path = abspath(PathBuf::from(t.path));
     let format = format_of(&path, t.format)?;
     check(t, &path, format)?;
-    let chosen: Vec<&Contact> =
-        contacts.iter().filter(|c| all_known || c.in_book()).filter(|c| c.id != data.self_id).collect();
     let mut warnings = Vec::new();
     if photos.is_some() && format == FileFormat::Csv {
         warnings.push("viberdb: --photos goes only into vCard; the CSV table has no photos".to_string());
     }
-    let (text, written, no_phone, no_photo) = match format {
-        FileFormat::Vcard => vcards(data, &chosen, extras, photos),
-        FileFormat::Csv => {
-            let (t, n) = csv(data, &chosen, extras);
-            (t, n, 0, 0)
-        }
-    };
+    let Content { text, contacts, skipped_no_phone, no_photo } =
+        content(data, (contacts, extras), format, (all_known, photos));
     let dir = path.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let part = dir.join(format!(".{}.viberdb-part", path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
     {
@@ -297,15 +319,7 @@ pub fn write(
         f.sync_all().at(&part)?;
     }
     fs::rename(&part, &path).at(&path)?;
-    Ok(Written {
-        path,
-        format,
-        contacts: written,
-        skipped_no_phone: no_phone,
-        no_photo,
-        bytes: text.len() as u64,
-        warnings,
-    })
+    Ok(Written { path, format, contacts, skipped_no_phone, no_photo, bytes: text.len() as u64, warnings })
 }
 
 #[cfg(test)]

@@ -5,6 +5,7 @@
 mod about;
 mod api;
 mod code;
+mod contacts;
 mod export;
 mod files;
 mod guard;

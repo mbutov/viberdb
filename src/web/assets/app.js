@@ -2,6 +2,7 @@
 // with the DOM API and filled with textContent, never parsed as markup (FR-014).
 import { setLanguage, language, t } from "/assets/i18n.js";
 import { loadChats } from "/assets/chats.js";
+import { openContacts } from "/assets/contacts.js";
 import { startSearch } from "/assets/search.js";
 import { follow } from "/assets/live.js";
 import { loadState } from "/assets/state.js";
@@ -144,6 +145,7 @@ function init() {
   loadAbout();
   loadState();
   setInterval(loadAbout, 3600 * 1000);
+  if (window.location.hash === "#contacts") openContacts();
   const wanted = /^#search=(.*)$/.exec(window.location.hash);
   if (wanted) {
     const text = decodeURIComponent(wanted[1]);

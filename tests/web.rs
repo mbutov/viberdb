@@ -30,6 +30,8 @@ fn nothing_without_the_session_or_from_elsewhere() {
         ("POST", "/api/call/chats", vec![]),
         ("POST", "/api/export", vec![]),
         ("POST", "/api/export", vec![("Cookie", &cookie), ("Origin", "http://evil.example")]),
+        ("GET", "/contacts.vcf", vec![]),
+        ("GET", "/contacts.csv?all=1", vec![("Cookie", &cookie), ("Sec-Fetch-Site", "cross-site")]),
         ("GET", "/api/export/0123456789abcdef0123456789abcdef", vec![]),
         ("GET", "/?key=00", vec![]),
         ("GET", "/api/tools", vec![("Cookie", "vdb=00")]),
@@ -127,6 +129,7 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("index.html", include_str!("../src/web/assets/index.html")),
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("contacts.js", include_str!("../src/web/assets/contacts.js")),
         ("export.js", include_str!("../src/web/assets/export.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),
         ("search.js", include_str!("../src/web/assets/search.js")),
@@ -167,6 +170,46 @@ fn files_and_avatars_only_of_the_history() {
         assert_eq!(w.ask("GET", path, &[("Cookie", &cookie)], "").0, 404, "{path}");
     }
     assert_eq!(w.ask("GET", "/file?path=/etc/passwd", &[("Cookie", &cookie)], "").0, 400);
+}
+
+/// Spec 022 User Story 12: the files of the address book are those of `contacts -o`.
+#[test]
+fn the_files_of_the_address_book_are_those_of_the_command() {
+    let w = Web::start();
+    let cookie = w.cookie();
+    let get = |path: &str| w.ask("GET", path, &[("Cookie", &cookie)], "");
+    let written = |file: &str, args: &[&str]| {
+        let path = w.dir.path().join(file);
+        let out = home(Command::new(BIN), w.dir.path())
+            .args(["--plain", w.db.to_str().unwrap(), "--phones", "contacts", "-o", path.to_str().unwrap()])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        std::fs::read_to_string(path).unwrap()
+    };
+    for (path, file, args) in [
+        ("/contacts.vcf", "a.vcf", vec![]),
+        ("/contacts.csv", "a.csv", vec![]),
+        ("/contacts.csv?all=1", "b.csv", vec!["--all-known"]),
+        ("/contacts.vcf?all=1&grep=8+029+123-45-67", "c.vcf", vec!["--all-known", "--grep", "8 029 123-45-67"]),
+        // one person, also outside the address book
+        ("/contacts.vcf?id=3&photos=1", "d.vcf", vec!["--all-known", "--id", "3"]),
+    ] {
+        let (status, head, body) = get(path);
+        assert_eq!((status, body), (200, written(file, &args)), "{path}");
+        assert!(head.contains("Content-Disposition: attachment; filename=\""), "{path}: {head}");
+    }
+    let (_, head, body) = get("/contacts.vcf?id=3");
+    assert!(head.contains("filename=\"Bobby.vcf\"") && head.contains("Content-Type: text/vcard"), "{head}");
+    assert_eq!(body.matches("BEGIN:VCARD").count(), 1);
+    // the owner only when asked for alone
+    assert!(!get("/contacts.vcf?all=1").2.contains("+375000000001"));
+    assert!(get("/contacts.vcf?id=1").2.contains("+375000000001"));
+    assert_eq!(
+        (get("/contacts.vcf?id=99").0, get("/contacts.csv?grep=nobody").0, get("/contacts.vcf?id=x").0),
+        (404, 404, 400)
+    );
 }
 
 #[test]
@@ -403,6 +446,7 @@ fn every_text_of_the_pages_is_there_once_in_both_languages() {
     for (name, text) in [
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("contacts.js", include_str!("../src/web/assets/contacts.js")),
         ("export.js", include_str!("../src/web/assets/export.js")),
         ("dates.js", include_str!("../src/web/assets/dates.js")),
         ("live.js", include_str!("../src/web/assets/live.js")),
