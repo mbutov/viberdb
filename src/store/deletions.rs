@@ -391,4 +391,30 @@ mod tests {
         leaf_rowids(&[13, 0, 0, 255, 255, 0, 0, 0, 0xff, 0xff], 3, 1024, &mut none);
         assert!(none.is_empty(), "garbage gives nothing");
     }
+
+    #[test]
+    fn a_row_with_a_text_that_is_not_json_is_read() {
+        // an empty Info failed json_extract: the sync took it for a broken cache and built it anew, and the
+        // deletions of that sync were missed
+        let of = |schema: &str| {
+            let con = Connection::open_in_memory().unwrap();
+            con.execute_batch(schema).unwrap();
+            let rows = rows_by_id(&con, Compared::of(&con).unwrap(), &(1..=4).collect()).unwrap();
+            rows.iter().map(|r| r.edit).collect::<Vec<bool>>()
+        };
+        let infos = r#"(1, ''), (2, '{"edit":{"token":7}}'), (3, 'an "edit" of no JSON'), (4, null)"#;
+        let merged = format!(
+            "create table Events(EventID integer primary key, TimeStamp, ChatID, Token, MessageType, Info, Body);
+             insert into Events(EventID, Info) values {infos};"
+        );
+        assert_eq!(of(&merged), [false, true, false, false]);
+        let apart = format!(
+            "create table Events(EventID integer primary key, TimeStamp, ChatID, Token, Type);
+             create table Messages(EventID integer primary key, Type, Info);
+             insert into Messages(EventID, Info) values {infos};
+             insert into Events(EventID, Type) select EventID, {} from Messages;",
+            crate::viber::codes::EVENT_MESSAGE
+        );
+        assert_eq!(of(&apart), [false, true, false, false]);
+    }
 }

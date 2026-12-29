@@ -6,8 +6,8 @@ Arguments:
   <CHAT>  chat id, name, part of the name or phone of a direct chat
 
 Options:
-      --since <TIME>  YYYY-MM-DD[ HH:MM], local time
-      --until <TIME>  
+      --since <TIME>  from this time: YYYY-MM-DD[ HH:MM], local time
+      --until <TIME>  up to this time, not included (a date: the days before it)
       --last <N>      only the last N messages
       --reactions     include reactions (likes)
       --files         resolve local paths of attachments

@@ -4,7 +4,7 @@
 // commands (`contacts`, `stats`, `calls`, `chats`, `members`) and `/api/avatars`.
 import { call, el, face, showError } from "/assets/app.js";
 import { fileOf } from "/assets/contacts.js";
-import { t } from "/assets/i18n.js";
+import { t, tn } from "/assets/i18n.js";
 
 /// The dialog both views use, made once.
 function dialog() {
@@ -35,7 +35,7 @@ function show(title, ...parts) {
       back.length ? el("button", { type: "button", class: "people-back", onclick: goBack }, "\u2190 " + t("back")) : null,
       el("h2", { id: "people-title" }, title),
       el("button", { type: "button", class: "close", onclick: () => d.close() }, t("close"))),
-    ...parts);
+    ...parts.filter(Boolean));
   if (!d.open) d.showModal();
   return d;
 }
@@ -197,7 +197,7 @@ export async function openPerson(id, known = {}) {
       el("span", { class: "person-body" },
         el("span", { class: "person-name" }, ch.name || "-"),
         el("span", { class: "person-meta" }, t("kind_" + ch.kind) + (ch.role && ch.role !== "member" ? ", " + role(ch.role) : "")
-          + ", " + ch.messages + " " + t("messages_n")))));
+          + ", " + tn(ch.messages, "messages_n")))));
   }
   const pics = await photos("contact", c.id, name);
   // closed, or another view shown (Back, another card) while this one loaded
@@ -288,7 +288,7 @@ export async function openMembers(chat) {
 function member(m) {
   const me = t("me");
   const name = m.me ? me.charAt(0).toUpperCase() + me.slice(1) : m.name || m.phone || t("person") + " " + m.contact_id;
-  const meta = [m.phone || "", m.role && m.role !== "member" ? role(m.role) : "", m.messages + " " + t("messages_n"), m.last ? t("last_at", { time: m.last }) : ""];
+  const meta = [m.phone || "", m.role && m.role !== "member" ? role(m.role) : "", tn(m.messages, "messages_n"), m.last ? t("last_at", { time: m.last }) : ""];
   return el("button", { type: "button", class: "person" + (m.is_member === false ? " former" : ""), onclick: () => forward(() => openPerson(m.contact_id, { name: m.name, phone: m.phone })) },
     face("contact", m.contact_id, name),
     el("span", { class: "person-body" },

@@ -95,6 +95,11 @@ fn prepare(server: &Server, req: &Request, form: &[(String, String)], job: &Job)
     let dir = tmp.path().join("export");
     let (since, until) = (value("since"), value("until"));
     let period = [&since, &until].into_iter().flatten().cloned().collect::<Vec<_>>().join("_");
+    // `--until` is not included; the day chosen on the page is
+    let until = until.map(|u| {
+        let day = chrono::NaiveDate::parse_from_str(&u, "%Y-%m-%d").ok().and_then(|d| d.succ_opt());
+        day.map_or(u, |d| d.to_string())
+    });
     let params = export::Params {
         chats,
         output: dir.to_string_lossy().into_owned(),

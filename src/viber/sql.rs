@@ -13,6 +13,12 @@ use crate::base::error::Result;
 /// The number of columns of `messages`.
 pub const MESSAGE_COLUMNS: usize = 15;
 
+/// The token of the message an edit event changes, from its `info` (Info.edit.token), else null. A `case`, not
+/// an `and`: SQLite evaluates both sides of an `and` in a value, and json_extract fails on text that is not JSON.
+pub fn edit_token(info: &str) -> String {
+    format!("case when {info} like '%\"edit\"%' and json_valid({info}) then json_extract({info}, '$.edit.token') end")
+}
+
 /// The token of the message an edit event changes (Info.edit.token), else null; `e.Info` of `messages`.
 /// Info is checked first: json_extract fails on text that is not JSON.
 pub const EDIT_OF: &str = "case when e.Info like '%\"edit\"%' and json_valid(e.Info) \
@@ -204,12 +210,7 @@ impl Compared {
     /// The message rows as (id, code, chat, token, ts, edit, call), `filter` added to their condition (it
     /// names the columns of `e`, Events), in EventID order.
     pub fn rows(self, filter: &str) -> String {
-        let edit = |info: &str| {
-            format!(
-                "coalesce({info} like '%\"edit\"%' and json_valid({info}) \
-                 and json_extract({info}, '$.edit.token') is not null, 0)"
-            )
-        };
+        let edit = |info: &str| format!("{} is not null", edit_token(info));
         if self.merged {
             let duration = if self.has_duration { "e.Duration" } else { "''" };
             format!(

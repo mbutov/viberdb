@@ -20,8 +20,10 @@ pub struct Params {
     /// only links of this sender: a contact (id, name, part of the name, phone) or me
     #[arg(long, value_name = "CONTACT|me")]
     pub from: Option<String>,
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// only links to this site and its subdomains (example.com takes www.example.com, m.example.com)
@@ -49,20 +51,7 @@ pub enum By {
 
 /// The `http://` and `https://` addresses of a text, in their order, without trailing punctuation.
 fn urls_in(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) =
-        ["http://", "https://"].iter().filter_map(|p| rest.find(p).or_else(|| rest.to_ascii_lowercase().find(p))).min()
-    {
-        let tail = &rest[i..];
-        let end = tail.find(|c: char| c.is_whitespace() || "<>\"'«»".contains(c)).unwrap_or(tail.len());
-        let url = tail[..end].trim_end_matches(|c: char| ".,;:!?)]}".contains(c));
-        if url.len() > "https://".len() {
-            out.push(url.to_string());
-        }
-        rest = &tail[end.max(1)..];
-    }
-    out
+    crate::base::url::urls(text).into_iter().map(|r| text[r].to_string()).collect()
 }
 
 /// The site of an address: the host in lower case, without `www.`, a user or a port.

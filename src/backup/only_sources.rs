@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::files::{Copy, copy_file, plan_profile_source_files, plan_source_files};
 use super::filter::ChatFilter;
-use super::generation::keep_previous;
+use super::generation::{current_history, keep_previous};
 use super::manifest::{self, AccountEntry, FileEntry, Manifest};
 use super::plan::source_histories;
 use super::{Options, Source, account_dir, history, size_of};
@@ -80,12 +80,13 @@ pub(super) fn write(
     dir: &Path,
     m: &Manifest,
     (id, sources): (&str, &[(PathBuf, String, String)]),
-    (add, filter): (Option<&[Source]>, &ChatFilter),
+    o: &Options<'_>,
     notes: &mut Vec<String>,
 ) -> Result<Only> {
+    let filter = o.filter;
     let mut entry = m.account(id).cloned().unwrap_or_else(|| AccountEntry::new(id));
     entry.in_profile = false;
-    let current = (!entry.history.is_empty()).then(|| manifest::path_in(dir, &entry.history)).filter(|h| h.is_file());
+    let current = current_history(dir, &entry, o.force)?;
     let fresh: Vec<&(PathBuf, String, String)> =
         sources.iter().filter(|(_, fp, _)| !entry.sources.contains(fp)).collect();
     if fresh.is_empty() && current.is_some() {
@@ -138,9 +139,9 @@ pub(super) fn write(
             entry.sources.push(fp.clone());
         }
     }
-    if let Some(add) = add {
+    if !o.no_files {
         let taken = (!filter.is_default()).then(|| history::tokens(&target)).transpose()?;
-        bytes += copy_files(dir, &mut entry, add, taken.as_ref())?;
+        bytes += copy_files(dir, &mut entry, o.add, taken.as_ref())?;
     }
     Ok(Only { bytes: bytes + entry.history_size, entry, added })
 }
@@ -190,7 +191,7 @@ pub(super) fn run(
     let known: Vec<&str> = accs.iter().map(|a| a.id.as_str()).collect();
     let mut out = Vec::new();
     for (id, sources) in accounts(o.add, &known, o.account)? {
-        let only = write(dir, m, (&id, &sources), ((!o.no_files).then_some(o.add), o.filter), notes)?;
+        let only = write(dir, m, (&id, &sources), o, notes)?;
         match m.accounts.iter_mut().find(|e| e.id == id) {
             Some(e) => *e = only.entry.clone(),
             None => m.accounts.push(only.entry.clone()),

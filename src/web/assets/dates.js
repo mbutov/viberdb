@@ -149,3 +149,9 @@ function calendar(wrap, input, hidden, set) {
   input.setAttribute("aria-expanded", "true");
   open = { box, input, wrap };
 }
+
+/// The day after an ISO date: `until` of viberdb is not included, the day chosen on the page is.
+export function dayAfter(date) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + 1)).toISOString().slice(0, 10);
+}

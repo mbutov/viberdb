@@ -128,6 +128,14 @@ export class Element extends Node {
     if (!this.attributes.delete(k)) this.attributes.set(k, "");
   }
 
+  get name() {
+    return this.getAttribute("name") ?? "";
+  }
+
+  get type() {
+    return this.getAttribute("type") ?? "";
+  }
+
   get className() {
     return this.getAttribute("class") ?? "";
   }
@@ -205,7 +213,7 @@ export class Element extends Node {
 
   querySelectorAll(selector) {
     const [, scope, simple] = /^(:scope > )?(\S+)$/.exec(selector) || [];
-    const parts = /^([a-z]+)?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(simple || "");
+    const parts = /^([a-z][a-z0-9]*)?(?:\.([\w-]+))?(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(simple || "");
     if (!parts) throw new Error("dom.mjs does not know the selector " + selector);
     const [, tag, name, attribute, value] = parts;
     return [...this.below()].filter((e) => (!scope || e.parentNode === this)

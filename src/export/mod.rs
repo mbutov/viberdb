@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use crate::base::error::Result;
-use crate::history::{Attachments, Chat, Data, Message, Period, Query};
+use crate::history::{Attachments, Chat, Data, Message, Named, Period, Query, choose};
 use dir::{Listed, Marker};
 use files::{Counts, Store};
 use pages::{ChatView, Item, Months, Reactions, month_of};
@@ -360,26 +360,27 @@ pub struct Forgotten {
     pub files: usize,
 }
 
-/// `forget --export DIR` (spec 020 FR-004): the messages `pick` chooses (it gets the chat id, its name and the
-/// message) leave `messages.jsonl`, the pages and the copied files of each chat of the export; the pages are
+/// The id of the chat `spec` names in the export at `dir`, by the rules of `Data::resolve_chat` (an export has no
+/// phones of its chats); None when it has no such chat.
+pub fn find_chat(dir: &Path, spec: &str) -> Result<Option<i64>> {
+    let (_, marker) = dir::marker_of(dir)?;
+    let count = |c: &Listed| i64::try_from(c.messages).unwrap_or(i64::MAX);
+    let named: Vec<Named<'_>> =
+        marker.chats.iter().map(|c| Named { id: c.id, name: &c.name, messages: count(c) }).collect();
+    Ok(choose(&named, spec, |_, _| false)?.map(|i| named[i].id))
+}
+
+/// `forget --export DIR` (spec 020 FR-004): the messages `pick` chooses (it gets the chat id and the message)
+/// leave `messages.jsonl`, the pages and the copied files of each chat of the export; the pages are
 /// written anew from what stays, the counts of `export.json`, the marker and the contents follow. With
 /// `dry_run` only the counts.
-pub fn forget(
-    dir: &Path,
-    pick: &dyn Fn(i64, &str, &Message) -> bool,
-    dry_run: bool,
-    now: &str,
-) -> Result<Vec<Forgotten>> {
-    let marker_path = dir.join(dir::MARKER);
-    if !marker_path.is_file() {
-        return crate::base::error::fail(format!("{}: not a viberdb export (no {})", dir.display(), dir::MARKER));
-    }
-    let mut marker = dir::read_marker(&marker_path)?;
+pub fn forget(dir: &Path, pick: &dyn Fn(i64, &Message) -> bool, dry_run: bool, now: &str) -> Result<Vec<Forgotten>> {
+    let (marker_path, mut marker) = dir::marker_of(dir)?;
     let mut out = Vec::new();
     for c in &mut marker.chats {
         let chat_dir = dir.join(c.id.to_string());
         let (gone, items): (Vec<Item>, Vec<Item>) =
-            merge::previous(&chat_dir.join("messages.jsonl"))?.into_iter().partition(|it| pick(c.id, &c.name, &it.m));
+            merge::previous(&chat_dir.join("messages.jsonl"))?.into_iter().partition(|it| pick(c.id, &it.m));
         let files: Vec<String> = gone.iter().filter_map(|it| it.file_path.clone()).collect();
         if gone.is_empty() {
             continue;

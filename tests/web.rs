@@ -129,6 +129,7 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("index.html", include_str!("../src/web/assets/index.html")),
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("body.js", include_str!("../src/web/assets/body.js")),
         ("contacts.js", include_str!("../src/web/assets/contacts.js")),
         ("export.js", include_str!("../src/web/assets/export.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),
@@ -446,6 +447,7 @@ fn every_text_of_the_pages_is_there_once_in_both_languages() {
     for (name, text) in [
         ("app.js", include_str!("../src/web/assets/app.js")),
         ("chats.js", include_str!("../src/web/assets/chats.js")),
+        ("body.js", include_str!("../src/web/assets/body.js")),
         ("contacts.js", include_str!("../src/web/assets/contacts.js")),
         ("export.js", include_str!("../src/web/assets/export.js")),
         ("dates.js", include_str!("../src/web/assets/dates.js")),

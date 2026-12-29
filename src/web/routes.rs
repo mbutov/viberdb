@@ -50,7 +50,7 @@ fn route_with_id(server: &Server, req: &Request, read: bool) -> Response {
     let answer = if !read {
         None
     } else if let Some(rest) = after("/avatar/") {
-        Some(web_files::avatar(server, rest, req.query.get("n")))
+        Some(web_files::avatar(server, req, rest, req.query.get("n")))
     } else if let Some(rest) = after("/api/avatars/") {
         Some(web_files::kept_list(server, rest))
     } else {

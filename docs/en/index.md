@@ -585,6 +585,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   When the profile did not change, nothing is written; when it did, only the changed part of the history
   is, in one transaction, so an interrupted run leaves the copy readable, and the next run finishes the work.
   Copy `DIR` elsewhere when no update is running, or check the result with `backup --check`.
+  When the history of the copy is missing or damaged, the run fails and changes nothing in it: put the file back
+  from a snapshot, or pass `--force` to go on without what cannot be read.
 * What is in `DIR`: `viberdb-backup.json` (the manifest: accounts, machine, Viber and schema versions,
   every file with its size and MD5), `README.txt`, and per account `<phone>/history-<N>.db` (the
   history; the manifest names the current one), `files/`, `avatars/`, `previous/` (the history before
@@ -678,7 +680,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   `--until`, `--message TOKEN` (repeatable), `--deleted-by-me` (what the owner deleted, see above);
   `--dry-run` prints what would go; `--export DIR` (repeatable) removes them from that export as well
   (`messages.jsonl`, the pages written anew, the copied files), and DIR of the copy may be left out then.
-  A message still in Viber comes back at the next `backup` unless it is deleted there too.
+  A message still in Viber comes back at the next `backup` unless it is deleted there too. An empty value, a
+  chat that is nowhere or a name of several chats is an error, and nothing is removed. An export knows its chats
+  by id and name, not by phone.
 
   More filters, for the copy only (not with `--export`): `--kind KIND` (repeatable) - the chats of a kind;
   `--excluded` - the chats the chat filter of `config.toml` does not take (what got in before it);
@@ -803,7 +807,8 @@ PATH of a terminal); Claude Desktop and Cursor get it in their JSON, the previou
 uninstall` removes the skill and the MCP servers; `info` shows them in `agents`. An agent sees them in
 a new session.
 
-* Tools: `info`, `chats`, `contacts`, `messages`, `search`, `attachments`, `sql`, `events`, `docs` -
+* Tools: `info`, `chats`, `members`, `contacts`, `messages`, `search`, `stats`, `calls`, `attachments`, `links`,
+  `sql`, `events`, `docs` -
   the reading commands with their parameters (`context_before` for `--context-before`; `chat`, `text`,
   `query` for the positionals). `attachments` gives paths only (no `copy_to`); `watch`, `decrypt`,
   `backup` and the commands of the binary itself are not tools. Every tool is marked read-only.

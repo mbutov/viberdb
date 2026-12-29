@@ -104,3 +104,12 @@ test("the card has the phone as a link, the vCard and only the earlier avatars",
   d.querySelector(".big-photo").fire("click");
   assert.match(tab.document.getElementById("photo").textContent, /The last avatar saved, of 2026-12-02 10:00:00/);
 });
+
+test("the card of a person without common chats has no word null", async () => {
+  const { tab } = await book();
+  await (await tab.module("people.js")).openPerson(3, { name: "Person 3" });
+  await settle();
+  const card = tab.document.getElementById("people");
+  assert.match(card.textContent, /Person 3/);
+  assert.doesNotMatch(card.textContent, /null/);
+});

@@ -9,3 +9,4 @@ pub mod json;
 pub mod paths;
 pub mod platform;
 pub mod sqlite;
+pub mod url;

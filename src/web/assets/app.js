@@ -1,7 +1,7 @@
 // The web interface of viberdb (spec 022). The history goes into the page only as text: elements are made
 // with the DOM API and filled with textContent, never parsed as markup (FR-014).
 import { setLanguage, language, t } from "/assets/i18n.js";
-import { loadChats, openWanted } from "/assets/chats.js";
+import { goHome, loadChats, openWanted, reopenChat } from "/assets/chats.js";
 import { openContacts } from "/assets/contacts.js";
 import { startSearch } from "/assets/search.js";
 import { follow } from "/assets/live.js";
@@ -40,6 +40,11 @@ export function el(tag, attrs = {}, ...children) {
   return e;
 }
 
+/// Names the view in the address, a new entry of the browser's history: "Back" returns to the view before it.
+export function goTo(hash) {
+  if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+}
+
 /// The main pane, emptied, for a view.
 export function mainPane() {
   const m = document.getElementById("main");
@@ -54,7 +59,7 @@ export function showError(where, prefix, err) {
 
 /// The picture of a chat or contact, or its first letter when there is none.
 export function face(what, id, name) {
-  const letter = el("span", { class: "face", "aria-hidden": "true" }, (name || "?").trim().charAt(0).toUpperCase() || "?");
+  const letter = el("span", { class: "face", "aria-hidden": "true" }, ([...(name || "").trim()][0] || "?").toUpperCase());
   const img = el("img", { class: "face", alt: "", loading: "lazy", src: "/avatar/" + what + "/" + encodeURIComponent(id) });
   img.addEventListener("error", () => img.replaceWith(letter));
   return img;
@@ -133,8 +138,10 @@ function init() {
   select.value = language();
   select.addEventListener("change", () => {
     setLanguage(select.value, true);
+    if (!reopenChat()) openAddress();
     loadChats();
     loadAbout();
+    loadState();
   });
   setLanguage(language());
   document.getElementById("search-form").addEventListener("submit", (e) => {
@@ -146,8 +153,11 @@ function init() {
   loadState();
   setInterval(loadAbout, 3600 * 1000);
   openAddress();
-  // the address changed by the owner, a bookmark or a link: the page itself changes it without this event
-  window.addEventListener("hashchange", () => openWanted() || openAddress());
+  // the address changed by "Back", a bookmark, a link or by hand: the page itself changes it without this event
+  window.addEventListener("hashchange", () => {
+    if (window.location.hash === "") goHome();
+    else if (!openWanted()) openAddress();
+  });
 }
 
 /// Opens the address book or the search the address names; a chat opens with the list of chats.
@@ -155,7 +165,12 @@ function openAddress() {
   if (window.location.hash === "#contacts") openContacts();
   const wanted = /^#search=(.*)$/.exec(window.location.hash);
   if (wanted) {
-    const text = decodeURIComponent(wanted[1]);
+    let text = wanted[1];
+    try {
+      text = decodeURIComponent(text);
+    } catch {
+      // typed by hand, with a "%" of its own
+    }
     document.getElementById("search-text").value = text;
     startSearch(text);
   }

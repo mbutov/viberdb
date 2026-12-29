@@ -26,8 +26,10 @@ pub struct Params {
     /// only this chat (id, name, part of the name or phone of a direct chat), in each source
     #[arg(long)]
     pub chat: Option<String>,
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// also reactions that came or went

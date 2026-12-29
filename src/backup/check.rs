@@ -39,7 +39,7 @@ fn file_problem(path: &Path, size: u64, md5: &str) -> Option<&'static str> {
 }
 
 /// Whether SQLite finds the history sound.
-fn history_sound(path: &Path) -> bool {
+pub(super) fn history_sound(path: &Path) -> bool {
     let ok = sqlite::open_ro(path).and_then(|c| Ok(c.query_row("pragma quick_check", [], |r| r.get::<_, String>(0))?));
     ok.is_ok_and(|s| s == "ok")
 }

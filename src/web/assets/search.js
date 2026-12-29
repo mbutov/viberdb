@@ -1,10 +1,10 @@
 // The search over every chat (spec 022 User Story 2): the `search` tool with its filters, built from its input
 // schema, results with the matched words marked, a click opens the chat at the message.
-import { call, el, mainPane, showError } from "/assets/app.js";
-import { t } from "/assets/i18n.js";
+import { call, el, goTo, mainPane, showError } from "/assets/app.js";
+import { fold, t } from "/assets/i18n.js";
 import { chatById, setCurrent } from "/assets/chats.js";
 import { openChat } from "/assets/messages.js";
-import { dateField } from "/assets/dates.js";
+import { dateField, dayAfter } from "/assets/dates.js";
 
 /// The filters shown, in this order (the parameters of the `search` tool).
 const FILTERS = ["chat", "kind", "from", "type", "since", "until", "deleted", "word", "forms", "fuzzy", "regex", "meta", "limit"];
@@ -41,7 +41,8 @@ function filters(props) {
     } else {
       input = el("input", { type: "text", name, placeholder: p.type === "array" ? "photo,file" : "" });
     }
-    box.append(el("label", { title: p.description || "" }, label, " ", input));
+    // the description of `until` says that its time is not included; the day chosen here is (`dayAfter`)
+    box.append(el("label", { title: name === "until" ? "" : p.description || "" }, label, " ", input));
   }
   return box;
 }
@@ -56,7 +57,7 @@ function args(text, form) {
       if (e.checked) a[e.name] = true;
     } else if (e.value.trim()) {
       const v = e.value.trim();
-      a[e.name] = e.name === "type" ? v.split(",").map((s) => s.trim()).filter(Boolean) : e.type === "number" ? Number(v) : v;
+      a[e.name] = e.name === "until" ? dayAfter(v) : e.name === "type" ? v.split(",").map((s) => s.trim()).filter(Boolean) : e.type === "number" ? Number(v) : v;
     }
   }
   return a;
@@ -64,10 +65,10 @@ function args(text, form) {
 
 /// A text with the words of the query marked.
 function marked(text, query, regex) {
-  const words = regex ? [] : query.toLowerCase().split(/\s+/).filter((w) => w.length > 1);
+  const words = regex ? [] : fold(query).split(/\s+/).filter((w) => w.length > 1);
   if (!words.length) return [text];
   const out = [];
-  const low = text.toLowerCase();
+  const low = fold(text);
   let at = 0;
   for (;;) {
     let best = -1;
@@ -90,10 +91,22 @@ function marked(text, query, regex) {
 /// Shows the search pane and runs the query.
 export async function startSearch(text) {
   setCurrent(null);
-  window.history.replaceState(null, "", "#search=" + encodeURIComponent(text));
+  goTo("#search=" + encodeURIComponent(text));
   document.body.classList.add("in-chat");
   const main = mainPane();
-  const props = (await searchSchema()).properties || {};
+  const waiting = el("p", { class: "empty" }, t("loading"));
+  main.append(waiting);
+  let props;
+  try {
+    props = (await searchSchema()).properties || {};
+  } catch (e) {
+    waiting.replaceChildren();
+    showError(waiting, "search_error", e);
+    return;
+  }
+  // another search or a chat opened meanwhile
+  if (!waiting.isConnected) return;
+  waiting.remove();
   const form = filters(props);
   const results = el("div", { class: "results", role: "region", "aria-live": "polite" });
   const run = () => query(text, form, results, 0, true);
@@ -104,11 +117,15 @@ export async function startSearch(text) {
   run();
 }
 
+/// Counts the queries, so an answer that comes late does not replace a newer one.
+let asked = 0;
+
 async function query(text, form, results, offset, fresh) {
   if (!form.checkValidity()) {
     form.reportValidity();
     return;
   }
+  const mine = ++asked;
   const a = args(text, form);
   if (fresh) results.replaceChildren(el("p", { class: "empty" }, t("loading")));
   if (!Object.keys(a).length) {
@@ -117,17 +134,25 @@ async function query(text, form, results, offset, fresh) {
   }
   try {
     const d = await call("search", { ...a, offset, page: 100 });
+    if (mine !== asked) return;
     if (fresh) results.replaceChildren();
     results.querySelector(".more")?.remove();
     if (fresh && !d.records.length) results.append(el("p", { class: "empty" }, t("no_results")));
     for (const m of d.records) results.append(result(m, text, a.regex));
     if (d.next && d.next.offset !== undefined) {
       results.append(el("button", { class: "more", onclick: () => query(text, form, results, d.next.offset, false) }, t("more_results")));
-    }
+    } else cut(results, d.notes);
   } catch (e) {
+    if (mine !== asked) return;
     results.replaceChildren();
     showError(results, "search_error", e);
   }
+}
+
+/// The end of a list the limit cut: how many of how many are shown (the command says it in its notes).
+function cut(results, notes) {
+  const [, total, shown] = /(\d+) matches, (\d+) shown/.exec((notes || []).join("\n")) || [];
+  if (total) results.append(el("p", { class: "empty" }, t("results_cut", { total, shown })));
 }
 
 function result(m, text, regex) {

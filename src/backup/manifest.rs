@@ -72,6 +72,9 @@ pub struct AccountEntry {
     /// the chat filter the history was built under (spec 021, `ChatFilter::describe`); empty for none, and then
     /// not written
     pub filter: String,
+    /// where the deletions of the owner had left the history (`history::Forget::describe`); empty when they stay, and
+    /// then not written
+    pub own_deletions: String,
     /// the keys (`<key>|<kind>`) of files `forget --files-only` removed: never copied again (spec 021 FR-011);
     /// not written when empty
     pub dropped_files: Vec<String>,
@@ -222,6 +225,9 @@ impl AccountEntry {
         m.insert("unsupported".into(), self.unsupported.iter().map(|k| k.to_json(false)).collect());
         m.insert("files".into(), self.files.iter().map(FileEntry::to_json).collect());
         m.insert("sources".into(), self.sources.iter().map(|s| Value::from(s.clone())).collect());
+        if !self.own_deletions.is_empty() {
+            m.insert("own_deletions".into(), self.own_deletions.clone().into());
+        }
         if !self.filter.is_empty() {
             m.insert("filter".into(), self.filter.clone().into());
         }
@@ -257,6 +263,7 @@ impl AccountEntry {
             files: list("files").iter().map(FileEntry::from_json).collect(),
             sources: list("sources").iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
             filter: text(v, "filter"),
+            own_deletions: text(v, "own_deletions"),
             dropped_files: list("dropped_files").iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
         }
     }

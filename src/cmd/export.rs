@@ -24,9 +24,10 @@ pub struct Params {
     /// the export directory (created private when missing; an export there is updated)
     #[arg(short = 'o', long = "output", value_name = "DIR")]
     pub output: String,
-    /// YYYY-MM-DD[ HH:MM], local time
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// only messages deleted in Viber (marked in a backup copy) and their files
@@ -87,7 +88,14 @@ fn export_with<T>(
     export: impl FnOnce(&export::Source<'_>, &[Chat], &export::Options<'_>) -> Result<T>,
 ) -> Result<T> {
     let o = ctx.open(sink)?;
-    let chats = p.chats.iter().map(|c| o.data.resolve_chat(c)).collect::<Result<Vec<_>>>()?;
+    let mut chats: Vec<Chat> = Vec::new();
+    for c in &p.chats {
+        let chat = o.data.resolve_chat(c)?;
+        // named twice (by its id and its name): exported once
+        if !chats.iter().any(|x| x.id == chat.id) {
+            chats.push(chat);
+        }
+    }
     let att = o.attachments();
     if att.is_none() {
         sink.note("viberdb: a plain copy has no files: the export has the messages only (no_profile)");

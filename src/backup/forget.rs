@@ -52,17 +52,12 @@ struct Choice {
 }
 
 impl Filter<'_> {
-    /// Whether the message `m` of the chat `chat` (named `name`) of an export is chosen: a chat by its id, or
-    /// a name that contains the text given (case and "ё" folded).
-    pub fn picks_in_export(&self, chat: i64, name: &str, m: &crate::history::Message) -> bool {
-        let fold = crate::history::fold;
-        let chat_fits = self.chats.is_empty()
-            || self.chats.iter().any(|c| c.trim() == chat.to_string() || fold(name).contains(&fold(c.trim())));
+    /// Whether the filter chooses the message `m` of an export, whatever its chat.
+    pub fn picks(&self, m: &crate::history::Message) -> bool {
         let ts = m.ts_ms();
         let token = m.token.as_i64().unwrap_or(0);
         let own = m.deleted.as_ref().is_some_and(|d| d.scope == "me" || (d.scope == "everyone" && m.outgoing));
-        chat_fits
-            && self.since.is_none_or(|s| ts >= s)
+        self.since.is_none_or(|s| ts >= s)
             && self.until.is_none_or(|u| ts < u)
             && (self.tokens.is_empty() || self.tokens.contains(&token))
             && (!self.deleted_by_me || own)
@@ -84,8 +79,12 @@ impl Filter<'_> {
     fn chats_of(&self, data: &Data) -> Result<Option<HashSet<i64>>> {
         let mut sets: Vec<HashSet<i64>> = Vec::new();
         if !self.chats.is_empty() {
-            // a chat this history does not have: nothing of it here
-            sets.push(self.chats.iter().filter_map(|c| data.resolve_chat(c).ok()).map(|c| c.id).collect());
+            // a chat this history does not have: nothing of it here (`lacking` told of one no history has)
+            let mut ids = HashSet::new();
+            for c in self.chats {
+                ids.extend(data.find_chat(c)?.map(|c| c.id));
+            }
+            sets.push(ids);
         }
         if !self.kinds.is_empty() {
             sets.push(data.chats()?.iter().filter(|c| self.kinds.iter().any(|k| k == c.kind)).map(|c| c.id).collect());
@@ -195,6 +194,28 @@ fn row(account: &str, place: &str, removed: usize) -> Map<String, Value> {
     r.insert("place".into(), place.into());
     r.insert("removed".into(), removed.into());
     r
+}
+
+/// Which of `chats` no history of the copy in `dir` has; a name that means several chats of one is an error.
+pub fn lacking<'a>(dir: &Path, chats: &[&'a str]) -> Result<Vec<&'a str>> {
+    let mut left = chats.to_vec();
+    if left.is_empty() || !manifest::exists(dir) {
+        return Ok(left);
+    }
+    for entry in manifest::load(dir)?.accounts {
+        let histories = Some(&entry.history).filter(|h| !h.is_empty()).into_iter();
+        for path in histories.chain(entry.schema_changes.iter().map(|k| &k.path)) {
+            let data = Data::open(&manifest::path_in(dir, path), Some(&entry.id))?;
+            let mut still = Vec::new();
+            for c in left {
+                if data.find_chat(c)?.is_none() {
+                    still.push(c);
+                }
+            }
+            left = still;
+        }
+    }
+    Ok(left)
 }
 
 /// `forget` on the copy in `dir` (and the journals in `cache_dir`); with `dry_run` nothing changes.

@@ -195,6 +195,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
         dir: &dir,
         profile,
         no_files: o.no_files,
+        force: o.force,
         add: o.add,
         keep_own: o.keep_own,
         forget_in: o.forget_in,

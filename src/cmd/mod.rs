@@ -34,6 +34,7 @@ use clap::Subcommand;
 use crate::base::error::{Result, fail};
 use crate::history::{Data, parse_time};
 use crate::out::Sink;
+use crate::viber::codes::{TYPE_NAMES, TypeSet};
 
 pub use backup_follow::follow_dir;
 pub use ctx::{At, Ctx, SourceSpec};
@@ -230,6 +231,21 @@ impl Command {
 /// `--since`, `--until`: a local time or nothing.
 fn time_arg(s: Option<&str>) -> Result<Option<i64>> {
     s.filter(|s| !s.is_empty()).map(parse_time).transpose()
+}
+
+/// `--type`: the codes of the names, None without one; an unknown name or `reaction` fails with the list.
+fn type_set(names: &[String]) -> Result<Option<TypeSet>> {
+    let names: Vec<&str> = names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()).collect();
+    if names.is_empty() {
+        return Ok(None);
+    }
+    let mut set = TypeSet::default();
+    for n in names {
+        if !set.add(n) {
+            return fail(format!("unknown type '{n}'; types: {}", TYPE_NAMES.join(", ")));
+        }
+    }
+    Ok(Some(set))
 }
 
 /// `--chat` of watch/events: chat ids, or None for all chats.

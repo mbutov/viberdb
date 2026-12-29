@@ -18,7 +18,8 @@ pub struct Params {
     /// only the history, no files of messages, thumbnails or avatars
     #[arg(long)]
     pub no_files: bool,
-    /// take a non-empty directory that is not a backup yet (its other files are left alone)
+    /// take a non-empty directory that is not a backup yet (its other files are left alone); go on when the
+    /// history of the copy is missing or damaged
     #[arg(long)]
     pub force: bool,
     /// check the copy against its manifest instead of updating it
