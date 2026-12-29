@@ -29,10 +29,18 @@ pub struct Table {
     pub unique: &'static [&'static str],
     /// a row that clashes with one of the profile is left out
     pub ignore: bool,
+    /// its rows have no id of their own: those carried over get negative rowids, which Viber never gives, so
+    /// that a row it adds later moves none of them
+    pub nameless: bool,
 }
 
 const fn table(name: &'static str, key: &'static str, of: Id, refs: &'static [(&'static str, Id)]) -> Table {
-    Table { name, key, of, refs, unique: &[], ignore: false }
+    Table { name, key, of, refs, unique: &[], ignore: false, nameless: false }
+}
+
+/// A side table with rows of an event.
+const fn side(name: &'static str) -> Table {
+    Table { ignore: true, nameless: true, ..table(name, "EventID", Id::Event, &[]) }
 }
 
 const PEOPLE: &[(&str, Id)] = &[("ContactID", Id::Contact)];
@@ -85,7 +93,59 @@ pub fn carried(generation: Generation) -> Vec<Table> {
         }
         Generation::V29 => out.push(Table { ignore: true, ..table("Reactions", "ReactionID", Id::Reaction, BOTH) }),
     }
+    // the state of the files of a message and what Viber keeps about it (004 FR-028); not UploadFile: Viber
+    // would go on sending what another installation had not sent
+    out.extend([side("DownloadFile"), side("EventsMetaData")]);
     out
+}
+
+/// The rowid of a row carried over into a table without ids: the next free negative one; the rows that had one
+/// come first, in the same order, and so keep it from run to run. `o` is the row of `old`.
+pub fn nameless_rowid(table: &str) -> String {
+    format!(
+        "(select min(coalesce(min(rowid), 0), 0) from main.\"{table}\")
+          - row_number() over (order by o.rowid >= 0, abs(o.rowid))"
+    )
+}
+
+/// Statements that carry over what Viber keeps by the token of a chat or of a contact (004 FR-028), of the chats
+/// of `chats` and the contacts of `contacts`, temporary tables with the column `old`; a value `main` has stays.
+/// The token of a direct chat is a key of the other person.
+pub fn carry_metadata(con: &Connection, chats: &str, contacts: &str) -> Result<Vec<String>> {
+    let theirs = columns(con, "old", "Contact")?;
+    let keys = |of: &str| -> Vec<String> {
+        CONTACT_KEYS
+            .iter()
+            .filter(|k| theirs.iter().any(|t| t == *k))
+            .map(|k| {
+                format!("select cast(\"{k}\" as text) from old.Contact where \"{k}\" <> '' and ContactID in ({of})")
+            })
+            .collect()
+    };
+    let mut out = Vec::new();
+    let mut carry = |table: &str, token: &str, tokens: &[String]| -> Result<()> {
+        if has_column(con, "main", table, token)? && has_column(con, "old", table, token)? && !tokens.is_empty() {
+            out.push(format!(
+                "insert or ignore into main.{table} (rowid, {token}, Type, Value)
+                 select {}, o.{token}, o.Type, o.Value from old.{table} o where o.{token} in ({})",
+                nameless_rowid(table),
+                tokens.join(" union ")
+            ));
+        }
+        Ok(())
+    };
+    carry("ContactMetaData", "ContactToken", &keys(&format!("select old from {contacts}")))?;
+    if has_column(con, "old", "ChatInfo", "Token")? {
+        let mut tokens = keys(&format!(
+            "select r.ContactID from old.ChatRelation r join old.ChatInfo i on i.ChatID = r.ChatID
+              where coalesce(i.Token, 0) = 0 and i.ChatID in (select old from {chats})"
+        ));
+        tokens.push(format!(
+            "select cast(Token as text) from old.ChatInfo where coalesce(Token, 0) <> 0 and ChatID in (select old from {chats})"
+        ));
+        carry("ChatsMetaData", "ChatToken", &tokens)?;
+    }
+    Ok(out)
 }
 
 /// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code); on 27.x the calls too,
@@ -218,14 +278,18 @@ pub fn forget_message(generation: Generation) -> &'static [&'static str] {
 /// 29.x: the reactions to a forgotten message (?1 its token).
 pub const FORGET_REACTIONS: &str = "delete from main.Reactions where MessageToken = ?1";
 
-/// 27.x: the rows of forgotten events in the side tables the database has (Calls, LikeRelation).
-pub fn forget_sides(con: &Connection) -> Result<Vec<&'static str>> {
-    let mut out = Vec::new();
-    if !columns(con, "main", "Calls")?.is_empty() {
-        out.push("delete from main.Calls where EventID not in (select EventID from main.Events)");
-    }
+/// The rows of forgotten events in the side tables the database has: every table with an `EventID` (transfers,
+/// metadata, reminders, calls) and the likes of 27.x.
+pub fn forget_sides(con: &Connection) -> Result<Vec<String>> {
+    let mut out: Vec<String> = tables_with(con, "EventID")?
+        .into_iter()
+        .filter(|t| t != "Events" && !t.starts_with("Viberdb"))
+        .map(|t| {
+            format!("delete from main.\"{t}\" where EventID <> 0 and EventID not in (select EventID from main.Events)")
+        })
+        .collect();
     if !columns(con, "main", "LikeRelation")?.is_empty() {
-        out.push("delete from main.LikeRelation where LikeEventID not in (select EventID from main.Events)");
+        out.push("delete from main.LikeRelation where LikeEventID not in (select EventID from main.Events)".into());
     }
     Ok(out)
 }

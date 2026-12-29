@@ -180,10 +180,8 @@ fn rewrite(path: &Path, to: &Path, c: &Choice) -> Result<()> {
         con.execute("delete from main.ViberdbDeleted where EventID = ?1", [id])?;
         con.execute("delete from main.ViberdbOrigin where EventID = ?1", [id])?;
     }
-    if generation == Generation::V27 {
-        for q in sql::forget_sides(&con)? {
-            con.execute_batch(q)?;
-        }
+    for q in sql::forget_sides(&con)? {
+        con.execute_batch(&q)?;
     }
     history::remove_chats(&con, &c.emptied)?;
     con.execute_batch("COMMIT; VACUUM")?;

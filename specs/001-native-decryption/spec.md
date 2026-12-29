@@ -103,6 +103,7 @@ The user writes the decrypted database to a plain SQLite file to open it with ot
 - **FR-016**: The `sql` command MUST stay: it runs an arbitrary query against the account cache and is useful for agents.
 - **FR-017**: `sql` MUST only read: the query does not change the cache or temporary tables, does not attach other databases (`ATTACH`), does not write files (`VACUUM INTO`), does not change connection settings (`PRAGMA` with assignment) and does not load extensions; such a query ends with an error with exit code 1 and a message that `sql` only reads.
 - **FR-018**: `config.db` and other unencrypted profile files that viberdb reads MUST be read the same way as the live database (FR-002): without SQLite locks and without writes, including no journal and `-shm` files created next to them - as bytes or through an immutable snapshot (constitution, I).
+- **FR-019**: When `config.db` has no record of an account with a `viber.db`, viberdb MUST find the accounts by the directories of the profile named by a phone number, and open them with `--key` or a key that needs no activation time (`--user`, an unencrypted database). Without such a key the error MUST say that the activation time is missing and what to give. An account `config.db` does not know next to a known one is opened only when `--account` names it.
 
 ### Key Entities
 

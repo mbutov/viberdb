@@ -721,7 +721,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   stderr; a message only the sources have takes the text of the one that edited it last; the reactions of a
   source come only with the messages it brings; a contact both have keeps what this copy knows of it, and a
   field this copy lacks (the name in the address book, the name the person gave in Viber, the phone) comes
-  from the source; a direct chat is the same chat when the sides know the person by different keys but
+  from the source; the state of the files and the metadata Viber keeps about a message, a chat or a contact come
+  with those the source brings; a direct chat is the same chat when the sides know the person by different keys but
   share its messages. The chats and contacts the profile does not have get ids below zero, and keep them
   (`viberdb --backup DIR messages -72`). The files and thumbnails of messages that a source (a
   backup copy, or a profile copy with its downloads) has and this one lacks are copied from it, also for
@@ -865,6 +866,12 @@ not open by itself):
 3. In the new profile keep a copy of `<phone>/viber.db`, then delete `viber.db`, `viber.db-wal` and
    `viber.db-shm` of the account and put `viber-plain.db` there as `viber.db`.
 4. Start Viber: it opens the file and encrypts it with the key of the new machine.
+
+Only a file made from a profile fits here. **Do not put a history of a backup copy** (`history-N.db` of
+`backup`, or `viberdb --backup DIR decrypt -o FILE`) **into Viber**: it has no triggers of Viber, so Viber would leave the
+rows of deleted messages behind; it has tables of viberdb that Viber does not know; the messages carried
+over from other sources may have ids below zero, which Viber never gives. The copy is for reading with
+viberdb. There is no command yet that turns a copy into a file for Viber.
 
 Checked with Windows Viber 29.9.2 on an activated profile (2026-12-24): the history was kept and the
 file was encrypted with the machine-id key on the first start. Checked from another machine and an

@@ -93,6 +93,10 @@ machine give the SID of its user with `--user S-1-5-21-...`.
   schemes tried.
 * A copy made while the machine had another machine-id (OS reinstalled)
   needs that old machine-id.
+* "config.db ... has no activation time of the account": `config.db` was made anew or damaged and has no
+  record of the account; viberdb found the database by its directory. Put the `config.db` of the same time as
+  `viber.db` into the profile (a copy of it), or pass the key with `--key`. A database with the username key needs
+  only `--user`.
 * `--key HEX` passes a key found by other means.
 * Another way, not part of this project, is to intercept the key inside a
   running Viber with `LD_PRELOAD`.

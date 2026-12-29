@@ -104,3 +104,6 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 - [x] T018 A like of 27.x carried over came without its row of `LikeRelation` (`viber::merge::link_likes`): Viber,
   when the history was put back into it, and the translation to 83 lost it. Copies made before get the rows at
   the next update that writes. Found 2026-12-29 on the owner's copy (7 499 likes of a source)
+- [x] T019 The side tables of FR-028 are carried over (`viber::merge::carried`, `carry_metadata`), with negative
+  rowids, so that a new row of the profile moves none of them and an update in place writes only what changed.
+  Found 2026-12-29 when the owner's histories were put back into Viber

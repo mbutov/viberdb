@@ -115,7 +115,15 @@ pub fn find_key(profile: &Profile, account: &Account, explicit: Option<&str>) ->
         }
     }
     let mut hint = String::new();
-    if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
+    if !account.activated() {
+        hint = format!(
+            "\nconfig.db of the profile has no activation time of the account {}, and the key of a current Viber \
+             cannot be made without it: put the config.db this viber.db was used with into {}, or pass the key with \
+             --key HEX (a database of an old Viber: --user NAME, the login name of its owner).",
+            account.id,
+            profile.path.display()
+        );
+    } else if !profile.is_copy() && !profile.machine_id_given() && !profile.is_default_location() {
         hint = format!(
             "\nFor a profile copied from another machine put the machine id of that machine into \
              {}/machine-id or pass --machine-id (Linux: /etc/machine-id, macOS: IOPlatformUUID from \
@@ -249,6 +257,35 @@ mod tests {
         // with the id given, no hint: the id was wrong
         let (p, a) = open(&dir, Some("other"), Some("nobody"));
         assert!(!find_key(&p, &a, None).unwrap_err().to_string().contains("put the machine id"));
+    }
+
+    /// config.db made anew has no record of the account: its directory names it (001 FR-019).
+    #[test]
+    fn an_account_config_db_does_not_know_opens_with_its_key() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = profile(d.path(), "abc123");
+        fs::create_dir_all(dir.join("Backgrounds")).unwrap();
+        fs::create_dir_all(dir.join("375000000002")).unwrap();
+        Connection::open(dir.join("config.db")).unwrap().execute_batch("delete from Accounts").unwrap();
+        let (p, a) = open(&dir, Some("abc123"), Some("nobody"));
+        assert_eq!(
+            (a.id.as_str(), &a.timestamp, p.accounts().unwrap().len()),
+            ("375000000001", &serde_json::Value::Null, 1)
+        );
+        let hexkey = keys::machine_id_key("abc123", "1700000000");
+        assert_eq!(find_key(&p, &a, Some(&hexkey)).unwrap().0, "explicit");
+        let err = find_key(&p, &a, None).unwrap_err().to_string();
+        assert!(err.contains("no activation time of the account 375000000001") && err.contains("--key HEX"), "{err}");
+        // one more account, known to config.db and with a database: the other only when asked for by its number
+        Connection::open(dir.join("config.db"))
+            .unwrap()
+            .execute_batch("insert into Accounts values ('375000000002', 'Work', 1700000000, 1)")
+            .unwrap();
+        fs::copy(&a.db, dir.join("375000000002").join("viber.db")).unwrap();
+        assert_eq!(p.accounts().unwrap().len(), 1);
+        assert_eq!(p.account(None).unwrap().id, "375000000002");
+        assert_eq!(p.account(Some("+375000000001")).unwrap().id, "375000000001");
+        assert!(p.account(Some("375000000003")).is_err());
     }
 
     #[test]

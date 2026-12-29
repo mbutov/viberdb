@@ -186,16 +186,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let _lock = lock(&dir)?;
     let before = if manifest::exists(&dir) { Some(manifest::load(&dir)?) } else { None };
     let mut notes = Vec::new();
-    let accs = match accounts(profile, o.account) {
-        Ok(accs) => accs,
-        // 004 FR-024: no profile on the machine, the sources alone go into the copy
-        Err(e) if !o.add.is_empty() => {
-            notes.push(format!("viberdb: {e}; only the added sources go into the copy"));
-            Vec::new()
-        }
-        Err(e) => return Err(e),
-    };
-    let caches = sync_caches(profile, o, &accs, &mut notes)?;
+    let (accs, caches) = open_accounts(profile, o, &mut notes)?;
     let mut m = start_manifest(&dir, before.as_ref(), &mut notes)?;
     for entry in &mut m.accounts {
         in_place::settle(&dir, entry);
@@ -236,6 +227,28 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     let mut rows: Vec<Map<String, Value>> = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
     rows.extend(only.iter().map(|o| only_sources::summary(&dir, o)));
     Ok(Outcome { rows, notes, failed })
+}
+
+/// The accounts to back up with their caches. 004 FR-024: without a profile on the machine, or with one whose
+/// config.db has no record of the account and no key opens it, the added sources alone go into the copy.
+fn open_accounts(
+    profile: &Profile,
+    o: &Options<'_>,
+    notes: &mut Vec<String>,
+) -> Result<(Vec<Account>, Vec<Decrypted>)> {
+    let failed = match accounts(profile, o.account) {
+        Ok(accs) => match sync_caches(profile, o, &accs, notes) {
+            Ok(caches) => return Ok((accs, caches)),
+            Err(e) if accs.iter().any(Account::activated) => return Err(e),
+            Err(e) => e,
+        },
+        Err(e) => e,
+    };
+    if o.add.is_empty() {
+        return Err(failed);
+    }
+    notes.push(format!("viberdb: {failed}; only the added sources go into the copy"));
+    Ok((Vec::new(), Vec::new()))
 }
 
 /// Every cache first: a key that does not fit or a profile without accounts changes nothing.
