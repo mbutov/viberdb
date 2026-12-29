@@ -50,6 +50,46 @@ impl Chat {
     }
 }
 
+/// A chat to choose from: its id, its name and how many messages it has.
+pub struct Named<'a> {
+    pub id: i64,
+    pub name: &'a str,
+    pub messages: i64,
+}
+
+/// The index of the chat `spec` means: by id, exact name (case and "ё" folded), whole phone (`by_phone` says
+/// whether the chat of an index has it) or a part of the name only one chat has. None when nothing matches; a
+/// name of several chats, or an empty one, is an error.
+pub fn choose(chats: &[Named<'_>], spec: &str, by_phone: impl Fn(usize, &PhoneQuery) -> bool) -> Result<Option<usize>> {
+    if spec.trim().is_empty() {
+        return fail("the name of the chat is empty");
+    }
+    if let Some(i) = spec_id(spec).and_then(|id| chats.iter().position(|c| c.id == id)) {
+        return Ok(Some(i));
+    }
+    let low = fold(spec);
+    let those = |fits: &dyn Fn(usize) -> bool| (0..chats.len()).filter(|&i| fits(i)).collect::<Vec<usize>>();
+    let exact = those(&|i| fold(chats[i].name) == low);
+    if let [one] = exact[..] {
+        return Ok(Some(one));
+    }
+    if let Some(phone) = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole)
+        && let [one] = those(&|i| by_phone(i, &phone))[..]
+    {
+        return Ok(Some(one));
+    }
+    let many = if exact.is_empty() { those(&|i| fold(chats[i].name).contains(&low)) } else { exact };
+    match many[..] {
+        [] => Ok(None),
+        [one] => Ok(Some(one)),
+        _ => {
+            let line = |&i: &usize| format!("  {}\t{}\t{} messages", chats[i].id, chats[i].name, chats[i].messages);
+            let listing: Vec<String> = many.iter().take(20).map(line).collect();
+            fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+        }
+    }
+}
+
 impl Data {
     // --- chats --------------------------------------------------------------------------
     pub fn chats(&self) -> Result<&[Chat]> {
@@ -166,33 +206,21 @@ impl Data {
 
     /// Chat by id, exact name, phone number of a direct chat, or a unique name substring.
     pub fn resolve_chat(&self, spec: &str) -> Result<Chat> {
+        match self.find_chat(spec)? {
+            Some(c) => Ok(c),
+            None => fail(format!("no chat matches '{spec}'; see `viberdb chats`")),
+        }
+    }
+
+    /// `resolve_chat`, None when no chat matches; a name of several chats is an error.
+    pub fn find_chat(&self, spec: &str) -> Result<Option<Chat>> {
         let chats = self.chats()?;
-        if let Some(c) = spec_id(spec).and_then(|id| chats.iter().find(|c| c.id == id)) {
-            return Ok(c.clone());
-        }
-        let low = fold(spec);
-        let exact: Vec<&Chat> = chats.iter().filter(|c| fold(&c.name) == low).collect();
-        if exact.len() == 1 {
-            return Ok(exact[0].clone());
-        }
-        if let Some(phone) = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole) {
-            let byphone: Vec<&Chat> =
-                chats.iter().filter(|c| c.kind == "direct" && c.phones.iter().any(|p| phone.matches(p))).collect();
-            if byphone.len() == 1 {
-                return Ok(byphone[0].clone());
-            }
-        }
-        let part: Vec<&Chat> = chats.iter().filter(|c| fold(&c.name).contains(&low)).collect();
-        if part.len() == 1 {
-            return Ok(part[0].clone());
-        }
-        if part.is_empty() && exact.is_empty() {
-            return fail(format!("no chat matches '{spec}'; see `viberdb chats`"));
-        }
-        let many = if exact.is_empty() { &part } else { &exact };
-        let listing: Vec<String> =
-            many.iter().take(20).map(|c| format!("  {}\t{}\t{} messages", c.id, c.name, c.messages)).collect();
-        fail(format!("{} chats match '{spec}', use the id:\n{}", many.len(), listing.join("\n")))
+        let named: Vec<Named<'_>> =
+            chats.iter().map(|c| Named { id: c.id, name: &c.name, messages: c.messages }).collect();
+        let by_phone = |i: usize, phone: &PhoneQuery| {
+            chats[i].kind == "direct" && chats[i].phones.iter().any(|p| phone.matches(p))
+        };
+        Ok(choose(&named, spec, by_phone)?.map(|i| chats[i].clone()))
     }
 
     /// The chats a filter of the backup names by `spec` (spec 021): the chat of that id when `ids` (ids belong

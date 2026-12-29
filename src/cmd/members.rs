@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::render::chars;
 use super::{Ctx, Status};
-use crate::base::error::Result;
+use crate::base::error::{Result, fail};
 use crate::history::{Chat, Data, MemberChange, Query, ts_local};
 use crate::out::{Row, Sink};
 
@@ -50,6 +50,11 @@ pub fn role_name(code: Option<i64>) -> String {
     }
 }
 
+/// Whether `role_name` gives this name.
+fn is_role(name: &str) -> bool {
+    (0..=4).any(|c| role_name(Some(c)) == name) || name.strip_prefix("role").is_some_and(|n| n.parse::<i64>().is_ok())
+}
+
 /// A row of the members.
 struct Member {
     contact: i64,
@@ -61,6 +66,10 @@ struct Member {
 }
 
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    let roles: Vec<&str> = p.role.iter().map(|r| r.trim()).filter(|r| !r.is_empty()).collect();
+    if let Some(r) = roles.iter().find(|r| !is_role(r)) {
+        return fail(format!("unknown role '{r}'; roles: member, admin, watcher, limited, former, roleN"));
+    }
     let o = ctx.open(sink)?;
     let data = &o.data;
     let chat = data.resolve_chat(&p.chat)?;
@@ -71,7 +80,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         return history(data, &chat, sink);
     }
     let mut members = members(data, &chat, p.all)?;
-    members.retain(|m| p.role.is_empty() || p.role.iter().any(|r| r.trim() == m.role));
+    members.retain(|m| roles.is_empty() || roles.contains(&m.role.as_str()));
     let name_of = |m: &Member| data.contact(m.contact).map(|c| c.name.to_lowercase()).unwrap_or_default();
     match p.sort {
         None => members.sort_by(|a, b| (b.role == "admin").cmp(&(a.role == "admin")).then(name_of(a).cmp(&name_of(b)))),

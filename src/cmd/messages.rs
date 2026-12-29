@@ -11,9 +11,10 @@ use crate::out::{Row, Sink};
 pub struct Params {
     /// chat id, name, part of the name or phone of a direct chat
     pub chat: String,
-    /// YYYY-MM-DD[ HH:MM], local time
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// only the last N messages

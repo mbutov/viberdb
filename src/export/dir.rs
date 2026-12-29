@@ -90,6 +90,16 @@ fn real(p: &Path) -> PathBuf {
     }
 }
 
+/// The marker of the export at `dir` with its path; an error when `dir` is not an export.
+pub fn marker_of(dir: &Path) -> Result<(PathBuf, Marker)> {
+    let path = dir.join(MARKER);
+    if !path.is_file() {
+        return fail(format!("{}: not a viberdb export (no {MARKER})", dir.display()));
+    }
+    let marker = read_marker(&path)?;
+    Ok((path, marker))
+}
+
 pub fn read_marker(path: &Path) -> Result<Marker> {
     let v: Value = match serde_json::from_str(&fs::read_to_string(path).at(path)?) {
         Ok(v) => v,

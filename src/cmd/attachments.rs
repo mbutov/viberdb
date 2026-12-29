@@ -34,8 +34,10 @@ pub struct Params {
     /// only files of this sender: a contact (id, name, part of the name, phone) or me
     #[arg(long, value_name = "CONTACT|me")]
     pub from: Option<String>,
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// copy found files as DIR/YYYY-MM/<time>_<sender>.<ext> (without a chat: DIR/<chat id>/YYYY-MM/...)

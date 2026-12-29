@@ -5,7 +5,7 @@
 
 use std::collections::HashSet;
 use std::fs::{self, File};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
@@ -13,7 +13,7 @@ use super::files::copy_file;
 use super::manifest::{self, AccountEntry, FileEntry, Kept};
 use super::plan::Plan;
 use super::{account_dir, filter, history, in_place, now_local, size_of};
-use crate::base::error::{IoContext, Result};
+use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths::{self, show};
 use crate::history::Data;
 
@@ -82,6 +82,51 @@ pub(super) fn carry_out(
     Ok((done, false))
 }
 
+/// The history the manifest names for the account, None when it has none yet. One that is not there stops the
+/// run: a new one would lack what was deleted in Viber, and the file, once back, would be removed as an extra
+/// one. `force` (`--force`) starts anew.
+pub(super) fn current_history(dir: &Path, entry: &AccountEntry, force: bool) -> Result<Option<PathBuf>> {
+    if entry.history.is_empty() {
+        return Ok(None);
+    }
+    let path = manifest::path_in(dir, &entry.history);
+    if path.is_file() {
+        return Ok(Some(path));
+    }
+    if force {
+        return Ok(None);
+    }
+    fail(format!(
+        "{} is missing: the history of the copy, with what was deleted in Viber. Put the file back (from a \
+         snapshot or another copy of the directory), or pass --force to start a new history from what Viber has \
+         now; nothing was changed",
+        path.display()
+    ))
+}
+
+/// A history that is not as the manifest says: a damaged one stops the run (what cannot be read would be lost
+/// without a word) unless `force`, one changed by another program is taken as it is, with a note.
+fn check_whole(path: &Path, entry: &AccountEntry, force: bool, notes: &mut Vec<String>) -> Result<()> {
+    if size_of(path) == entry.history_size
+        && crate::base::hash::md5_file(path).as_deref() == Some(entry.history_md5.as_str())
+    {
+        return Ok(());
+    }
+    if super::check::history_sound(path) {
+        notes.push(format!("viberdb: {} was changed by another program; it is taken as it is now", path.display()));
+        return Ok(());
+    }
+    if force {
+        notes.push(format!("viberdb: {} is damaged; what can be read of it is carried over", path.display()));
+        return Ok(());
+    }
+    fail(format!(
+        "{} is damaged. Put a whole file back (from a snapshot or another copy of the directory), or pass --force \
+         to carry over what can be read of it; the history was not changed",
+        path.display()
+    ))
+}
+
 /// Brings the history of the account up to the profile: the current one in place when that is possible
 /// (`in_place`), else the next generation under its final name (not yet in the manifest); updates the entry.
 fn write_history(
@@ -99,6 +144,10 @@ fn write_history(
         record(p, state, u.built, u.content);
         return Ok(());
     }
+    let old = current_history(dir, &p.entry, p.force)?;
+    if let Some(old) = &old {
+        check_whole(old, &p.entry, p.force, &mut done.notes)?;
+    }
     let adir = account_dir(dir, &p.acc.id)?;
     let generation = p.entry.generation + 1;
     let name = format!("history-{generation}.db");
@@ -106,7 +155,6 @@ fn write_history(
     crate::store::cache::copy_to(&p.d.cache, &part)?;
     // what this state of the profile shows, before the history is built on the copy
     let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint_without(&p.skip)?;
-    let old = (!p.entry.history.is_empty()).then(|| manifest::path_in(dir, &p.entry.history)).filter(|h| h.is_file());
     let now_ms = chrono::Utc::now().timestamp_millis();
     let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, (&p.forget, &p.skip))?;
     forget_files(p, &built.dropped);
@@ -162,6 +210,7 @@ fn record(p: &mut Plan<'_>, state: State<'_>, built: history::Built, content: St
     e.messages = built.messages;
     e.deleted = built.deleted;
     e.filter = state.filter;
+    e.own_deletions = p.forget.describe();
 }
 
 /// The file entries of the messages the owner deleted that left the history: out of the manifest, their

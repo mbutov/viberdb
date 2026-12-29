@@ -176,16 +176,15 @@ pub fn messages(con: &Connection, generation: Generation, db: &str) -> Result<St
 /// events (an edit is an event of its own that names the token of the message it changes; the message shows
 /// the new text).
 pub fn edit_times(generation: Generation, db: &str) -> String {
-    let edit = "like '%\"edit\"%'";
     match generation {
         Generation::V29 => format!(
-            "select json_extract(Info, '$.edit.token') t, max(TimeStamp) from {db}.Events \
-             where Info {edit} and json_valid(Info) and t is not null group by t"
+            "select {} t, max(TimeStamp) from {db}.Events where t is not null group by t",
+            super::sql::edit_token("Info")
         ),
         Generation::V27 => format!(
-            "select json_extract(m.Info, '$.edit.token') t, max(e.TimeStamp) from {db}.Events e \
-             join {db}.Messages m on m.EventID = e.EventID where m.Info {edit} and json_valid(m.Info) and t is not null \
-             group by t"
+            "select {} t, max(e.TimeStamp) from {db}.Events e \
+             join {db}.Messages m on m.EventID = e.EventID where t is not null group by t",
+            super::sql::edit_token("m.Info")
         ),
     }
 }
@@ -265,13 +264,13 @@ pub const OLD_REACTIONS: &str = "select ReactionID, MessageToken from old.Reacti
 pub fn forget_message(generation: Generation) -> &'static [&'static str] {
     match generation {
         Generation::V29 => {
-            &["delete from main.Events where EventID = ?1 or (Info like '%\"edit\"%' and json_valid(Info)
-              and json_extract(Info, '$.edit.token') = ?2)"]
+            &["delete from main.Events where EventID = ?1 or case when Info like '%\"edit\"%' and json_valid(Info)
+              then json_extract(Info, '$.edit.token') = ?2 end"]
         }
         Generation::V27 => &[
             "delete from main.Events where EventID = ?1 or EventID in (select m.EventID from main.Messages m
               where (m.Body = cast(?2 as text) and m.EventID in (select EventID from main.Events where Type = 3))
-                 or (m.Info like '%\"edit\"%' and json_valid(m.Info) and json_extract(m.Info, '$.edit.token') = ?2))",
+                 or case when m.Info like '%\"edit\"%' and json_valid(m.Info) then json_extract(m.Info, '$.edit.token') = ?2 end)",
             "delete from main.Messages where EventID not in (select EventID from main.Events)",
         ],
     }

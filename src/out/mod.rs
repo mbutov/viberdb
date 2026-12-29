@@ -10,7 +10,7 @@ use clap::ValueEnum;
 use serde_json::{Map, Value};
 
 use crate::base::error::Result;
-use crate::base::json::{json_line, json_pretty, plain};
+use crate::base::json::{json_line, json_pretty, plain, printable};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub enum Format {
@@ -66,7 +66,7 @@ impl Out {
                 }
                 self.w.write_all(tsv_row(&vals).as_bytes())
             }
-            Format::Text => writeln!(self.w, "{text}"),
+            Format::Text => writeln!(self.w, "{}", printable(text)),
         }
     }
 }
@@ -80,7 +80,7 @@ impl Sink for Out {
         let text = match self.fmt {
             Format::Json => json_pretty(&Value::Object(r.json())),
             Format::Tsv => json_line(&Value::Object(r.json())),
-            Format::Text => r.text(),
+            Format::Text => printable(&r.text()),
         };
         self.line(&text)
     }
@@ -93,7 +93,7 @@ impl Sink for Out {
                 Ok(())
             }
             Format::Json => self.line(&json_line(&Value::Object(r.json()))),
-            Format::Text => self.line(&r.text()),
+            Format::Text => self.line(&printable(&r.text())),
         }
     }
 
@@ -107,7 +107,7 @@ impl Sink for Out {
 
     fn heading(&mut self, text: &str) {
         if self.fmt == Format::Text {
-            self.note(text);
+            self.note(&printable(text));
         }
     }
 

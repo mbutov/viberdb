@@ -40,6 +40,8 @@ pub(super) struct Plan<'a> {
     /// the histories of this account in the added sources, with their fingerprints (spec 004) and the source
     /// as given to `--add` (spec 021 FR-012)
     pub(super) sources: Vec<(PathBuf, String, String)>,
+    /// a damaged history of the copy does not stop the run (`--force`)
+    pub(super) force: bool,
     /// where the deletions of the owner leave the copy (spec 020)
     pub(super) forget: history::Forget,
     /// files of messages the owner deleted that leave the copy after the commit
@@ -56,6 +58,8 @@ pub(super) struct Scope<'a> {
     pub(super) dir: &'a Path,
     pub(super) profile: &'a Profile,
     pub(super) no_files: bool,
+    /// a missing or damaged history does not stop the run (`--force`)
+    pub(super) force: bool,
     pub(super) add: &'a [Source],
     pub(super) keep_own: bool,
     pub(super) forget_in: &'a [String],
@@ -82,6 +86,7 @@ fn unsupported_plan<'a>(
         schema,
         unsupported: true,
         sources: Vec::new(),
+        force: false,
         forget: history::Forget::Nothing,
         gone_files: Vec::new(),
         skip: HashSet::new(),
@@ -97,7 +102,7 @@ pub(super) fn plan<'a>(
     d: &'a Decrypted,
     notes: &mut Vec<String>,
 ) -> Result<Plan<'a>> {
-    let Scope { dir, profile, no_files, add, .. } = *scope;
+    let Scope { dir, profile, no_files, add, force, .. } = *scope;
     let mut entry = m.account(&acc.id).cloned().unwrap_or_else(|| AccountEntry::new(&acc.id));
     entry.nick = acc.nick.clone();
     entry.default = acc.default;
@@ -114,7 +119,7 @@ pub(super) fn plan<'a>(
             schema.unwrap_or_default()
         ));
     }
-    let have_history = !entry.history.is_empty() && manifest::path_in(dir, &entry.history).is_file();
+    let have_history = super::generation::current_history(dir, &entry, force)?.is_some();
     let sources = source_histories(add, &acc.id)?;
     let fps: Vec<String> = sources.iter().map(|(_, fp, _)| fp.clone()).collect();
     let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
@@ -122,11 +127,15 @@ pub(super) fn plan<'a>(
     let skip = scope
         .filter
         .skipped(&data, true, |n| notes.push(format!("viberdb: account {}: backup filter: {n}", acc.id)))?;
+    let forget = own_policy(scope, acc, d, notes)?;
+    let policy = forget.describe();
     // a history built under another filter is built again (spec 021)
+    // and one that still holds what the owner deleted (spec 020)
     let current = have_history
         && entry.history_format == history::FORMAT
         && added_before
-        && entry.filter == scope.filter.describe();
+        && entry.filter == scope.filter.describe()
+        && (policy.is_empty() || entry.own_deletions == policy);
     // other pages, the same rows: Viber writes read marks and statuses all the time (#191); the chats the
     // filter skips change nothing either (spec 021 FR-006)
     let same = current
@@ -135,7 +144,6 @@ pub(super) fn plan<'a>(
     let (copies, missing) =
         if no_files { (Vec::new(), 0) } else { plan_files(profile, add, (acc, d, &data), &entry, &skip)? };
     let rebuild = (!same).then_some(fingerprint);
-    let forget = own_policy(scope, acc, d, notes)?;
     Ok(Plan {
         acc,
         d,
@@ -146,6 +154,7 @@ pub(super) fn plan<'a>(
         schema,
         unsupported: false,
         sources,
+        force,
         forget,
         gone_files: Vec::new(),
         skip,

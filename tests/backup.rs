@@ -407,10 +407,15 @@ fn with_files() -> Viber {
 /// A GET to the web interface at `host` with the session `cookie` (empty for none): the status and the body
 /// (a streamed body stays in chunks: the tests look for a text in it).
 fn web_get(host: &str, path: &str, cookie: &str) -> (u16, String, String) {
+    web_get_with(host, path, cookie, "")
+}
+
+/// `web_get` with more header lines, each with its line end.
+fn web_get_with(host: &str, path: &str, cookie: &str, more: &str) -> (u16, String, String) {
     use std::io::{Read, Write};
     let mut s = std::net::TcpStream::connect(host).unwrap();
     let cookie = if cookie.is_empty() { String::new() } else { format!("Cookie: {cookie}\r\n") };
-    write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{cookie}Connection: close\r\n\r\n").unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\nHost: {host}\r\n{cookie}{more}Connection: close\r\n\r\n").unwrap();
     let mut raw = String::new();
     s.read_to_string(&mut raw).unwrap();
     let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
@@ -455,10 +460,10 @@ fn the_web_interface_shows_the_avatars_of_a_profile() {
     let profile = snapshot(&v.profile);
     let (_web, host, cookie) = web_of(&v, &["--profile", v.profile.to_str().unwrap()]);
     for (path, want) in [
-        ("/avatar/contact/2", "\r\nalice\r\n"),
-        ("/avatar/chat/20", "\r\nfamily\r\n"),
+        ("/avatar/contact/2", "alice"),
+        ("/avatar/chat/20", "family"),
         // the direct chat has no picture of its own: the one of Alice
-        ("/avatar/chat/10", "\r\nalice\r\n"),
+        ("/avatar/chat/10", "alice"),
     ] {
         let (status, head, body) = web_get(&host, path, &cookie);
         assert!(status == 200 && body.contains(want), "{path}: {status}: {body}");
@@ -494,7 +499,7 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert_eq!(kept[0]["n"].as_i64(), Some(1));
     assert!(kept.iter().all(|a| a["added"].as_str().is_some_and(|t| t.len() >= 10)), "{body}");
     let (status, _, body) = web_get(host, "/avatar/contact/2?n=1", &cookie);
-    assert!(status == 200 && body.contains("\r\nalice\r\n"), "{status}: {body}");
+    assert!(status == 200 && body.contains("alice"), "{status}: {body}");
     let (status, _, body) = web_get(host, "/avatar/contact/2?n=2", &cookie);
     assert!(status == 200 && body.contains("alice, newer"), "{status}: {body}");
     let (status, head, body) = web_get(host, "/avatar/contact/2", &cookie);
@@ -509,6 +514,7 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     let (status, _, body) = web_get(host, "/api/avatars/contact/3", &cookie);
     assert_eq!((status, body.as_str()), (200, r#"{"avatars":[]}"#));
     files_of_messages_are_served(host, &cookie);
+    a_part_of_a_file_is_served(host, &cookie);
     assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
 }
 
@@ -594,6 +600,21 @@ fn files_of_messages_are_served(host: &str, cookie: &str) {
             None => assert_eq!(status, 404, "{query}: {body}"),
         }
     }
+}
+
+/// A player asks for parts of a file: it seeks by them, and finds the index of a video at its end.
+fn a_part_of_a_file_is_served(host: &str, cookie: &str) {
+    let ask = |range: &str| web_get_with(host, "/file?chat=10&ts=1765000360000&token=2001", cookie, range);
+    let (status, head, whole) = ask("");
+    let size = whole.len();
+    assert!(status == 200 && head.contains("Accept-Ranges: bytes"), "{head}");
+    assert!(head.contains(&format!("Content-Length: {size}")), "{head}");
+    let (status, head, body) = ask("Range: bytes=2-4\r\n");
+    assert_eq!((status, body.as_str()), (206, &whole[2..5]), "{head}");
+    assert!(head.contains(&format!("Content-Range: bytes 2-4/{size}")), "{head}");
+    assert_eq!(ask("Range: bytes=-3\r\n").2, whole[size - 3..]);
+    let (status, head, _) = ask(&format!("Range: bytes={size}-\r\n"));
+    assert!(status == 416 && head.contains(&format!("Content-Range: bytes */{size}")), "{head}");
 }
 
 fn manifest_files(v: &Viber) -> Vec<(String, String, String)> {
@@ -840,7 +861,9 @@ fn a_new_history_is_written_when_the_one_of_the_copy_cannot_be_updated() {
     con.execute_batch("update Settings set Value = 'x'").unwrap();
     drop(con);
     v.writes("update Events set Body = 'edited' where Token = 1001");
-    v.backup(&[]);
+    let (rc, _, err) = v.run(&["backup", v.backup_dir().to_str().unwrap()]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(err.contains("was changed by another program"), "{err}");
     assert!(v.history().ends_with("history-3.db"));
     assert_eq!(texts(&v.on_copy(&["--format", "json", "messages", "Alice"]))[1], "edited");
 }
@@ -1718,13 +1741,19 @@ fn what_the_owner_deleted_leaves_no_byte_in_the_copy() {
     };
     let none = "[backup]\nkeep_own_deletions = \"none\"\n";
     let mut v = v;
-    run(&v, none);
+    run(&v, "");
     assert!(!files_holding(&v.backup_dir(), "MARKER-own-7f3a").is_empty(), "kept while it is in Viber");
     v.writes(
         "delete from Events where Token = 1004; update Events set MessageType = 72, Body = null where Token = 1005;",
     );
+    run(&v, "");
+    assert!(!files_holding(&v.backup_dir(), "MARKER-own-7f3a").is_empty(), "kept by default");
+    // the setting alone changed, Viber wrote nothing: the next run carries it out, the one after has nothing to do
     run(&v, none);
     assert_eq!(files_holding(&v.backup_dir(), "MARKER-own-7f3a"), Vec::<PathBuf>::new(), "no byte of it is left");
+    let done = snapshot(&v.backup_dir());
+    run(&v, none);
+    assert_eq!(snapshot(&v.backup_dir()), done);
     let kept: Vec<String> = v
         .on_copy(&["--format", "json", "messages", "Alice"])
         .iter()
@@ -1944,6 +1973,87 @@ fn forget(v: &Viber, args: &[&str]) -> (i32, Vec<Value>, String) {
 /// What the records of `forget` say left `place`.
 fn removed(rows: &[Value], place: &str) -> i64 {
     rows.iter().find(|r| r["place"] == place).and_then(|r| r["removed"].as_i64()).unwrap_or(-1)
+}
+
+#[test]
+fn forget_refuses_an_empty_filter_and_an_unknown_chat() {
+    let v = Viber::new();
+    v.backup(&[]);
+    let before = snapshot(&v.backup_dir());
+    // a variable of a script that is not set must not choose everything
+    for args in [["--since", ""], ["--until", ""], ["--chat", ""], ["--chat", " "], ["--origin", ""]] {
+        let (rc, rows, err) = forget(&v, &args);
+        assert_eq!((rc, rows.len()), (1, 0), "{args:?}: {rows:?}");
+        assert!(err.contains(&format!("{} is empty; nothing was removed", args[0])), "{err}");
+    }
+    // one name that fits nothing stops the whole run, also with others that fit
+    let (rc, rows, err) = forget(&v, &["--chat", "Alice", "--chat", "Alicia"]);
+    assert_eq!((rc, rows.len()), (1, 0), "{rows:?}");
+    assert!(err.contains("no chat matches 'Alicia'"), "{err}");
+    // a part of the names of two chats
+    let (rc, rows, err) = forget(&v, &["--chat", "l"]);
+    assert_eq!((rc, rows.len()), (1, 0), "{rows:?}");
+    assert!(err.contains("2 chats match 'l', use the id"), "{err}");
+    assert_eq!(snapshot(&v.backup_dir()), before);
+}
+
+#[test]
+fn forget_in_an_export_takes_the_chat_named_and_no_other() {
+    let v = Viber::new();
+    v.backup(&[]);
+    let out = v.dir.path().join("export");
+    let out = out.to_str().unwrap();
+    let (rc, _, err) = v.run(&["export", "--output", out, "10", "20"]);
+    assert_eq!(rc, 0, "{err}");
+    let run = |args: &[&str]| {
+        let (rc, text, err) = v.bare(&[&["--format", "json", "forget", "--export", out, "--dry-run"], args].concat());
+        let places: Vec<String> = text
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["place"].as_str().unwrap().to_string())
+            .collect();
+        (rc, places, err)
+    };
+    assert_eq!(run(&["--chat", "alice"]).1, ["export chat 10"]);
+    assert_eq!(run(&["--chat", "20"]).1, ["export chat 20"]);
+    // "l" is a part of both names: it took both chats
+    let (rc, places, err) = run(&["--chat", "l"]);
+    assert_eq!((rc, places.len()), (1, 0), "{err}");
+    assert!(err.contains("2 chats match"), "{err}");
+    let (rc, _, err) = run(&["--chat", "+375 29 000 00 99"]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("an export knows its chats by id and name"), "{err}");
+}
+
+#[test]
+fn a_missing_or_damaged_history_stops_the_backup() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    let (history, whole) = (v.history(), fs::read(v.history()).unwrap());
+    let d = v.backup_dir();
+    let d = d.to_str().unwrap();
+    let manifest = v.manifest();
+    fs::remove_file(&history).unwrap();
+    let (rc, _, err) = v.run(&["backup", d]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("is missing: the history of the copy"), "{err}");
+    assert_eq!(v.manifest(), manifest, "nothing was changed");
+    // damaged: the pages after the first are zeros
+    let mut damaged = whole.clone();
+    damaged[4096..].fill(0);
+    fs::write(&history, &damaged).unwrap();
+    v.writes(NEW_MESSAGE);
+    let (rc, _, err) = v.run(&["backup", d]);
+    assert_eq!(rc, 1);
+    assert!(err.contains("is damaged. Put a whole file back"), "{err}");
+    assert_eq!(fs::read(&history).unwrap(), damaged);
+    // the file put back: the run goes on
+    fs::write(&history, &whole).unwrap();
+    assert_eq!(v.backup(&[])[0]["new_messages"], 1);
+    // --force starts anew
+    fs::remove_file(v.history()).unwrap();
+    let r = &v.backup(&["--force"])[0];
+    assert_eq!(r["new_messages"], r["messages"], "{r}");
+    assert_eq!(check(&v, false), (0, vec![]));
 }
 
 #[test]

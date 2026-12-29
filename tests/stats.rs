@@ -81,6 +81,17 @@ fn hours_days_and_periods_with_zeros() {
     let periods: Vec<&str> = months.iter().map(|m| m["period"].as_str().unwrap()).collect();
     assert_eq!(periods, ["2025-10", "2025-11", "2025-12"], "within --since and --until, with zeros");
     assert_eq!(months[0]["messages"].as_i64(), Some(0));
+    // a message Viber recorded without a time is counted, but the periods do not begin in 1970
+    let before = run(&db, &["stats", "--by", "month"]).0;
+    let con = rusqlite::Connection::open(&db).unwrap();
+    let id: i64 = con.query_row("select min(EventID) from Events where Type = 0", [], |r| r.get(0)).unwrap();
+    con.execute("update Events set TimeStamp = 0 where EventID = ?1", [id]).unwrap();
+    drop(con);
+    let after = run(&db, &["stats", "--by", "month"]).0;
+    assert_eq!((after[0]["period"].as_str(), after[0]["messages"].as_i64()), (Some(""), Some(1)), "{after:?}");
+    assert!(after.len() <= before.len() + 1, "{after:?}");
+    assert_eq!(sum(&after, "messages"), total);
+    assert!(!run(&db, &["stats"]).0[0]["first"].as_str().unwrap().starts_with("1970"));
     let (rows, err) = run(&db, &["stats", "--by", "chat", "--limit", "1"]);
     assert_eq!(rows.len(), 1);
     assert!(err.contains("rows not shown (--limit)"), "{err}");

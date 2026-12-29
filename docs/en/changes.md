@@ -19,6 +19,29 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `backup --add` of a source added before 0.13.2 gives the messages it brought the state of their files and their
   metadata, also when the source has not changed since; messages the profile has stay as the profile has them. The
   metadata of a contact both have come from the source too.
+* `forget` refuses an option without a value (`--since ""` from a script with an unset variable chose every message)
+  and a chat that neither the copy nor the export has, or a name of several chats: before, it did nothing and said
+  nothing. `forget --export --chat` takes the chat named, by the rules of the other commands, and not every chat with
+  that text in its name.
+* `backup` stops when the history of the copy is missing or damaged, instead of starting a new one without the messages
+  deleted in Viber; `--force` goes on. A history changed by another program is taken with a line on stderr.
+* `events`, `watch` and the web interface no longer miss a deletion next to a message whose metadata is empty.
+* `keep_own_deletions = "none"` and `forget_own_deletions_in` are carried out at the next run, also when Viber wrote
+  nothing since the last one.
+* The web interface: a video plays and seeks also when its index is at the end of the file, and one without a thumbnail
+  opens in a player instead of "The file is not on this computer".
+* The web interface: "Back" of the browser returns to the chat, search or list shown before instead of leaving the page.
+* The web interface: the day chosen in "until" of a search or an export is included. `--until` of the commands is not
+  included, as before; the help says so.
+* The web interface: a search says when it shows only a part of what it found; a late answer does not replace a newer
+  one; the filter of the chats finds "ё" by "е" and a phone in its local form; the language changes in the open chat
+  too; long names of chats no longer make the list scroll sideways; the card of a person without common chats has no
+  "null".
+* `links`, the web interface and the export end an address before the punctuation after it, and keep a closing bracket
+  that belongs to it.
+* `stats`: a message Viber recorded without a time no longer makes the periods begin in 1970; its period is empty.
+* The text output shows control characters of messages as U+FFFD, so a message cannot change the terminal.
+* `members --role` fails on an unknown role; `export` takes a chat named twice once; a line break in a name is a space.
 
 ## 0.13.2
 

@@ -11,8 +11,8 @@ Options:
       --from <CONTACT|me>   only messages of this author: a contact (id, name, part of the name, phone) or me
       --type <TYPE>         only messages of these types (text, photo, file, link, ...), comma separated or repeated
       --deleted             only messages deleted in Viber (type deleted, or marked in a backup copy)
-      --since <TIME>        
-      --until <TIME>        
+      --since <TIME>        from this time: YYYY-MM-DD[ HH:MM], local time
+      --until <TIME>        up to this time, not included (a date: the days before it)
       --limit <LIMIT>       at most N matches [default: 200]
       --meta                also match anywhere in the JSON metadata of messages (keys and technical values too)
       --word                whole words only

@@ -24,11 +24,10 @@ use std::path::Path;
 use rusqlite::Connection;
 use serde_json::Value;
 
-pub use chats::Chat;
+pub use chats::{Chat, Named, choose};
 pub use contacts::{Contact, Extras, Grep};
 pub use context::Key;
 pub use files::{Attachments, CopyFiles, Found};
-pub use fold::fold;
 pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, not_ahead, parse_cursor, parse_since};
 pub use members::MemberChange;
 pub use message::{Author, Hit, Query};

@@ -1,6 +1,6 @@
 // The address book (spec 022 User Story 12): the records of `contacts`, found by a part of the name or the phone,
 // each opening the card of the person, and what is shown as a file (`/contacts.vcf`, `/contacts.csv`).
-import { call, el, face, mainPane, showError } from "/assets/app.js";
+import { call, el, face, goTo, mainPane, showError } from "/assets/app.js";
 import { setCurrent } from "/assets/chats.js";
 import { t } from "/assets/i18n.js";
 import { openPerson } from "/assets/people.js";
@@ -30,7 +30,7 @@ async function find(grep) {
 /// Shows the address book in the main pane.
 export function openContacts() {
   setCurrent(null);
-  window.history.replaceState(null, "", "#contacts");
+  goTo("#contacts");
   document.body.classList.add("in-chat");
   const grep = el("input", { type: "search", autocomplete: "off", class: "contacts-find", placeholder: t("contacts_find"), "aria-label": t("contacts_find") });
   const all = el("input", { type: "checkbox" });

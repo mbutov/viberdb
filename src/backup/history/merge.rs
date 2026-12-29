@@ -84,6 +84,20 @@ pub enum Forget {
 }
 
 impl Forget {
+    /// The policy for the manifest: a history built under another one still holds what the owner deleted. Empty when
+    /// everything stays.
+    pub fn describe(&self) -> String {
+        match self {
+            Forget::Nothing => String::new(),
+            Forget::All => "none".into(),
+            Forget::Chats(chats) => {
+                let mut ids: Vec<i64> = chats.iter().copied().collect();
+                ids.sort_unstable();
+                ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
+            }
+        }
+    }
+
     fn applies(&self, chat: i64) -> bool {
         match self {
             Forget::Nothing => false,

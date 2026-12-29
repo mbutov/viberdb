@@ -20,33 +20,19 @@ pub fn esc(s: &str) -> String {
     out
 }
 
-/// Text of a message: escaped, line breaks kept, `http(s)://` words as links that open only on a click.
+/// Text of a message: escaped, line breaks kept, web addresses as links that open only on a click.
 pub fn text(s: &str) -> String {
+    let lines = |s: &str| esc(s).replace('\n', "<br>");
     let mut out = String::new();
-    for (i, line) in s.split('\n').enumerate() {
-        if i > 0 {
-            out.push_str("<br>");
-        }
-        for (j, word) in line.split(' ').enumerate() {
-            if j > 0 {
-                out.push(' ');
-            }
-            if is_web_link(word) {
-                let w = esc(word);
-                out.push_str(&format!("<a href=\"{w}\" rel=\"noreferrer noopener\">{w}</a>"));
-            } else {
-                out.push_str(&esc(word));
-            }
-        }
+    let mut at = 0;
+    for r in crate::base::url::urls(s) {
+        let url = esc(&s[r.clone()]);
+        out.push_str(&lines(&s[at..r.start]));
+        out.push_str(&format!("<a href=\"{url}\" rel=\"noreferrer noopener\">{url}</a>"));
+        at = r.end;
     }
+    out.push_str(&lines(&s[at..]));
     out
-}
-
-/// Whether a word is a link a page may show as one: `http://` or `https://` and nothing that ends the
-/// attribute.
-fn is_web_link(w: &str) -> bool {
-    let lower = w.to_ascii_lowercase();
-    (lower.starts_with("http://") || lower.starts_with("https://")) && w.len() > 8 && !w.chars().any(char::is_control)
 }
 
 /// A whole page: `css` is the relative path of `style.css`.
@@ -112,10 +98,7 @@ mod tests {
         let t = text("<img src=x onerror=alert(1)>\njavascript:alert(1) https://example.org/a?b=1&c=\"2\"");
         assert!(!t.contains("<img") && !t.contains("href=\"javascript"), "{t}");
         assert!(t.contains("<br>"));
-        assert!(
-            t.contains("<a href=\"https://example.org/a?b=1&amp;c=&quot;2&quot;\" rel=\"noreferrer noopener\">"),
-            "{t}"
-        );
+        assert!(t.contains("<a href=\"https://example.org/a?b=1&amp;c=\" rel=\"noreferrer noopener\">"), "{t}");
     }
 
     #[test]

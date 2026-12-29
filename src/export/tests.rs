@@ -257,7 +257,7 @@ fn forget_rewrites_the_chat_of_an_export_without_the_messages() {
         n
     };
     assert!(holding("alert(1)") >= 2, "messages.jsonl and a page");
-    let pick = |_: i64, _: &str, m: &Message| m.token.as_i64() == Some(1000);
+    let pick = |_: i64, m: &Message| m.token.as_i64() == Some(1000);
     let dry = forget(&out, &pick, true, "2026-12-25 12:00:00").unwrap();
     assert_eq!((dry.len(), dry[0].messages), (1, 1));
     assert!(holding("alert(1)") >= 2, "--dry-run changes nothing");

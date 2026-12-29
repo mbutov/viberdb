@@ -169,6 +169,8 @@ pub type Writer = Box<dyn FnOnce(&mut dyn Write) -> io::Result<()> + Send>;
 pub enum Body {
     Bytes(Vec<u8>),
     Stream(Writer),
+    /// so many bytes written by a function
+    Sized(u64, Writer),
 }
 
 impl Response {
@@ -220,6 +222,13 @@ impl Response {
                     out.write_all(&b)?;
                 }
             }
+            Body::Sized(n, f) => {
+                head.push_str(&format!("Content-Length: {n}\r\n\r\n"));
+                out.write_all(head.as_bytes())?;
+                if !head_only {
+                    f(out)?;
+                }
+            }
             Body::Stream(f) => {
                 head.push_str("Transfer-Encoding: chunked\r\n\r\n");
                 out.write_all(head.as_bytes())?;
@@ -256,6 +265,7 @@ fn reason(status: u16) -> &'static str {
     match status {
         200 => "OK",
         204 => "No Content",
+        206 => "Partial Content",
         303 => "See Other",
         400 => "Bad Request",
         403 => "Forbidden",
@@ -263,6 +273,7 @@ fn reason(status: u16) -> &'static str {
         405 => "Method Not Allowed",
         411 => "Length Required",
         413 => "Content Too Large",
+        416 => "Range Not Satisfiable",
         431 => "Request Header Fields Too Large",
         500 => "Internal Server Error",
         503 => "Service Unavailable",

@@ -390,7 +390,7 @@ mod tests {
     fn text(r: &Response) -> String {
         match &r.body {
             super::super::http::Body::Bytes(b) => String::from_utf8_lossy(b).into_owned(),
-            super::super::http::Body::Stream(_) => String::new(),
+            super::super::http::Body::Stream(_) | super::super::http::Body::Sized(..) => String::new(),
         }
     }
 

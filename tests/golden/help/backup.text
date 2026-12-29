@@ -7,7 +7,7 @@ Arguments:
 
 Options:
       --no-files          only the history, no files of messages, thumbnails or avatars
-      --force             take a non-empty directory that is not a backup yet (its other files are left alone)
+      --force             take a non-empty directory that is not a backup yet (its other files are left alone); go on when the history of the copy is missing or damaged
       --check             check the copy against its manifest instead of updating it
       --repair            with --check: remove extra files and copy missing or damaged ones again from the machine
       --add <SOURCE>      merge a source into the copy (repeatable): another backup copy, a profile copy or a plain file (with --account); what it has and the copy lacks is added, nothing is marked deleted for its absence

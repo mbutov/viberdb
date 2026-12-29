@@ -1,7 +1,7 @@
 // Is the history safe? (spec 022 User Story 5): the backup copy - when it was updated, how many messages and
 // messages deleted in Viber it keeps - and whether the backup service runs, on the first screen.
 import { el } from "/assets/app.js";
-import { t } from "/assets/i18n.js";
+import { t, tn } from "/assets/i18n.js";
 
 const DAY = 24 * 3600 * 1000;
 
@@ -21,8 +21,8 @@ export function showState(state) {
   if (copy && copy.accounts) {
     parts.push(el("p", {}, t("copy_updated") + " " + (copy.updated || "-") + " (" + copy.backup + ")"));
     for (const a of copy.accounts) {
-      parts.push(el("p", { class: "account" }, (a.nick || a.id) + ": " + a.messages + " " + t("messages_n") + ", "
-        + a.deleted + " " + t("kept_deleted") + ", " + a.files + " " + t("files_n")));
+      parts.push(el("p", { class: "account" }, (a.nick || a.id) + ": " + tn(a.messages, "messages_n") + ", "
+        + a.deleted + " " + t("kept_deleted") + ", " + tn(a.files, "files_n")));
     }
     if (live && live.last_event && when(live.last_event) - when(copy.updated) > DAY) parts.push(el("p", { class: "warn" }, t("copy_behind")));
   } else {

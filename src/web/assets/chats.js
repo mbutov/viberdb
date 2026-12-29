@@ -1,6 +1,6 @@
 // The list of chats (spec 022 User Story 1): the records of `chats`, newest first, filtered by name or phone.
 import { call, el, face, mainPane, showError } from "/assets/app.js";
-import { t } from "/assets/i18n.js";
+import { fold, t, tn } from "/assets/i18n.js";
 import { exportOf, openChat } from "/assets/messages.js";
 
 let chats = [];
@@ -39,7 +39,10 @@ export async function loadChats(go = current === null) {
 export function openWanted() {
   const wanted = /^#chat=(-?\d+)$/.exec(window.location.hash);
   if (!wanted) return false;
-  if (wanted[1] === current) return true;
+  if (wanted[1] === current) {
+    document.body.classList.add("in-chat");
+    return true;
+  }
   const chat = chatById(wanted[1]);
   const all = document.getElementById("chat-all");
   if (chat) openChat(chat);
@@ -49,6 +52,20 @@ export function openWanted() {
     loadChats(true);
   }
   return true;
+}
+
+/// Opens the open chat anew (the language changed); whether there is one.
+export function reopenChat() {
+  const chat = current !== null && chatById(current);
+  if (chat) openChat(chat);
+  return Boolean(chat);
+}
+
+/// Shows the first view: "Back" from the first chat or search opened.
+export function goHome() {
+  setCurrent(null);
+  document.body.classList.remove("in-chat");
+  mainPane().append(home);
 }
 
 /// The chat record of an id.
@@ -80,12 +97,24 @@ export function setCurrent(id) {
   for (const b of document.querySelectorAll(".chat")) b.setAttribute("aria-current", b.dataset.id === current ? "true" : "false");
 }
 
+/// Whether the text `q` typed as a phone is a part of `phone`, or the whole number in its local form: the last
+/// digits decide, the prefixes 80, 8 and 0 fall away (as `PhoneQuery` of viberdb compares).
+function phoneFits(q, phone) {
+  const digits = q.replace(/\D/g, "");
+  const number = phone.replace(/\D/g, "");
+  if (!/^[\d +().-]+$/.test(q) || digits.length < 3 || !number) return false;
+  if (number.includes(digits)) return true;
+  const tails = [digits, ...["80", "8", "0"].filter((p) => digits.startsWith(p)).map((p) => digits.slice(p.length))];
+  return tails.some((d) => {
+    const n = Math.min(9, d.length, number.length);
+    return d.length >= 7 && n >= 7 && d.slice(-n) === number.slice(-n);
+  });
+}
+
 function render() {
   const list = document.getElementById("chat-list");
-  const q = document.getElementById("chat-filter").value.trim().toLowerCase();
-  const digits = q.replace(/\D/g, "");
-  const shown = chats.filter((c) => !q || String(c.name).toLowerCase().includes(q)
-    || (digits.length >= 3 && String(c.phones || "").replace(/\D/g, "").includes(digits)));
+  const q = fold(document.getElementById("chat-filter").value.trim());
+  const shown = chats.filter((c) => !q || fold(c.name).includes(q) || String(c.phones || "").split(" ").some((p) => phoneFits(q, p)));
   list.replaceChildren(...shown.map(row));
   setCurrent(current);
 }
@@ -123,7 +152,7 @@ function row(c) {
       el("span", { class: "chat-name" }, c.name || "-"),
       el("span", { class: "chat-preview" }, c.preview || (c.preview_type ? "[" + previewType(c.preview_type) + "]" : "")),
       el("span", { class: "chat-meta" },
-        el("span", {}, t("kind_" + c.kind) + ", " + c.messages + " " + t("messages_n")),
+        el("span", {}, t("kind_" + c.kind) + ", " + tn(c.messages, "messages_n")),
         el("span", {}, (c.last || "").slice(0, 16)))));
 }
 
@@ -142,8 +171,7 @@ function pick() {
     if (open) {
       openChat(open);
     } else {
-      document.body.classList.remove("in-chat");
-      mainPane().append(home);
+      goHome();
     }
     return;
   }

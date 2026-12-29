@@ -8,8 +8,8 @@ Arguments:
 Options:
       --type <TYPE>        only these types: photo, video, voice, file (comma separated or repeated) [possible values: photo, video, voice, file]
       --from <CONTACT|me>  only files of this sender: a contact (id, name, part of the name, phone) or me
-      --since <TIME>       
-      --until <TIME>       
+      --since <TIME>       from this time: YYYY-MM-DD[ HH:MM], local time
+      --until <TIME>       up to this time, not included (a date: the days before it)
       --copy-to <DIR>      copy found files as DIR/YYYY-MM/<time>_<sender>.<ext> (without a chat: DIR/<chat id>/YYYY-MM/...)
       --missing            list only attachments not found on disk
       --found              list only attachments found on disk (the file or its thumbnail)

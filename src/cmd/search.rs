@@ -9,11 +9,10 @@ use clap::{Args, ValueEnum};
 use serde_json::Value;
 
 use super::chats::Kind;
-use super::{Ctx, Status, render, time_arg};
+use super::{Ctx, Status, render, time_arg, type_set};
 use crate::base::error::{Result, fail};
 use crate::history::{Author, Data, Hit, Key, Matcher, Mode, Query};
 use crate::out::{Row, Sink};
-use crate::viber::codes::{TYPE_NAMES, TypeSet};
 
 #[derive(Args)]
 pub struct Params {
@@ -34,8 +33,10 @@ pub struct Params {
     /// only messages deleted in Viber (type deleted, or marked in a backup copy)
     #[arg(long)]
     pub deleted: bool,
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// at most N matches
@@ -109,25 +110,11 @@ impl Params {
         given(&self.chat)
             || self.kind.is_some()
             || given(&self.from)
-            || !self.types.is_empty()
+            || self.types.iter().any(|t| !t.trim().is_empty())
             || self.deleted
             || given(&self.since)
             || given(&self.until)
     }
-}
-
-/// `--type`: the codes of the names; an unknown name or `reaction` fails with the list.
-fn types(names: &[String]) -> Result<Option<TypeSet>> {
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let mut set = TypeSet::default();
-    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
-        if !set.add(n) {
-            return fail(format!("unknown type '{n}'; types: {}", TYPE_NAMES.join(", ")));
-        }
-    }
-    Ok(Some(set))
 }
 
 /// `--chat` and `--kind`: the chats to look in, None for all.
@@ -154,7 +141,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.text().is_none() && p.mode() != Mode::Substring {
         return fail("--word, --regex, --forms and --fuzzy need TEXT");
     }
-    let types = types(&p.types)?;
+    let types = type_set(&p.types)?;
     let matcher = p.text().map(|t| Matcher::new(t, p.mode(), p.meta)).transpose()?;
     let o = ctx.open(sink)?;
     let ids = chats(&o.data, p)?;

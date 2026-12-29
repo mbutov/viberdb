@@ -2,13 +2,14 @@
 //! streamed, and the avatars a backup copy kept; a path never comes from the request.
 
 use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::http::{Request, Response};
+use super::http::{Body, Request, Response};
 use super::{Server, api};
 use crate::cmd::web_files::{self, Kept};
 use crate::mcp::sink::Page;
@@ -59,12 +60,51 @@ fn sniff(path: &Path) -> &'static str {
     }
 }
 
-/// Streams a file, of the type its extension tells or of `image`.
-fn send(path: &Path, name: &str, image: Option<&'static str>) -> Response {
-    let Ok(mut f) = File::open(path) else { return Response::text(404, "not found") };
+/// The first and the last byte a `Range` header asks of a file of `size` bytes. None for the whole file (several
+/// ranges, or one that cannot be read, are answered so: RFC 9110 14.2); an error when it is past the end.
+fn range(header: &str, size: u64) -> Result<Option<(u64, u64)>, ()> {
+    let Some((from, to)) = header.trim().strip_prefix("bytes=").and_then(|r| r.split_once('-')) else {
+        return Ok(None);
+    };
+    let (from, to) = (from.trim(), to.trim());
+    let end = size.saturating_sub(1);
+    let asked = match (from.parse::<u64>(), to.parse::<u64>()) {
+        (Ok(a), Ok(b)) if a <= b => (a, b.min(end)),
+        (Ok(a), Err(_)) if to.is_empty() => (a, end),
+        // the last N bytes
+        (Err(_), Ok(n)) if from.is_empty() => (if n == 0 { size } else { size.saturating_sub(n) }, end),
+        _ => return Ok(None),
+    };
+    if asked.0 >= size { Err(()) } else { Ok(Some(asked)) }
+}
+
+/// Sends a file, of the type its extension tells or of `image`; the part of it `Range` asks for: a player seeks by
+/// it, and finds the index of a video at its end.
+fn send(req: &Request, path: &Path, name: &str, image: Option<&'static str>) -> Response {
+    let opened = File::open(path).and_then(|f| f.metadata().map(|m| (f, m.len())));
+    let Ok((mut f, size)) = opened else { return Response::text(404, "not found") };
     let (content_type, inline) = image.map_or_else(|| kind(path), |t| (t, true));
-    Response::stream(content_type, move |w| std::io::copy(&mut f, w).map(|_| ()))
-        .with("Content-Disposition", &disposition(inline, name))
+    // `If-Range` names a version of the file, and none is given: the whole file then
+    let header = req.header("range").filter(|_| req.header("if-range").is_none());
+    let Ok(part) = header.map_or(Ok(None), |h| range(h, size)) else {
+        return Response::text(416, "no such range").with("Content-Range", &format!("bytes */{size}"));
+    };
+    let (from, len) = part.map_or((0, size), |(a, b)| (a, b - a + 1));
+    let body = Body::Sized(
+        len,
+        Box::new(move |w| {
+            f.seek(SeekFrom::Start(from))?;
+            std::io::copy(&mut f.take(len), w).map(|_| ())
+        }),
+    );
+    let headers = vec![("Content-Type".into(), content_type.into())];
+    let r = Response { status: if part.is_some() { 206 } else { 200 }, headers, body }
+        .with("Accept-Ranges", "bytes")
+        .with("Content-Disposition", &disposition(inline, name));
+    match part {
+        Some((a, b)) => r.with("Content-Range", &format!("bytes {a}-{b}/{size}")),
+        None => r,
+    }
 }
 
 pub(super) fn page() -> Page {
@@ -81,7 +121,7 @@ pub fn message(server: &Server, req: &Request) -> Response {
     let token = q.get("token").map_or("", String::as_str);
     let thumb = q.get("thumb").is_some_and(|t| t == "1");
     match web_files::message_file(&server.ctx(), &mut page(), (chat, ts, token), thumb) {
-        Ok(Some((path, name))) => send(&path, &name, None),
+        Ok(Some((path, name))) => send(req, &path, &name, None),
         Ok(None) => Response::text(404, "not found"),
         Err(e) => Response::text(500, &e.to_string()),
     }
@@ -121,8 +161,8 @@ const AVATAR_CACHE: &str = "private, max-age=600";
 
 /// `GET /avatar/chat/<id>`, `GET /avatar/contact/<id>`; with `?n=N`, the N-th avatar the backup copy kept. The
 /// browser keeps the answer for a while, but not another device of the network mode, nor an error.
-pub fn avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
-    let r = find_avatar(server, rest, n);
+pub fn avatar(server: &Server, req: &Request, rest: &str, n: Option<&String>) -> Response {
+    let r = find_avatar(server, req, rest, n);
     if server.is_network() || !matches!(r.status, 200 | 404) {
         return r;
     }
@@ -130,7 +170,7 @@ pub fn avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
     r.with("Cache-Control", AVATAR_CACHE).with("Vary", "Cookie")
 }
 
-fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
+fn find_avatar(server: &Server, req: &Request, rest: &str, n: Option<&String>) -> Response {
     let Some((what, id)) = avatar_of(rest) else { return Response::text(404, "not found") };
     let found = match n {
         Some(n) => {
@@ -140,7 +180,7 @@ fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
         None => shown(server, what, id).map(|found| found.map(|(path, _)| path)),
     };
     match found {
-        Ok(Some(path)) => send(&path, &format!("{what}-{id}"), Some(sniff(&path))),
+        Ok(Some(path)) => send(req, &path, &format!("{what}-{id}"), Some(sniff(&path))),
         Ok(None) => Response::text(404, "not found"),
         Err(e) => Response::text(500, &e),
     }
@@ -182,6 +222,26 @@ mod tests {
         assert_eq!(kind(Path::new("a.svg")), ("application/octet-stream", false));
         assert_eq!(kind(Path::new("a.html")), ("application/octet-stream", false));
         assert_eq!(kind(Path::new("noext")), ("application/octet-stream", false));
+    }
+
+    #[test]
+    fn the_range_of_a_file() {
+        for (header, want) in [
+            ("bytes=0-", Ok(Some((0, 99)))),
+            ("bytes=10-19", Ok(Some((10, 19)))),
+            ("bytes=90-500", Ok(Some((90, 99)))),
+            ("bytes=-10", Ok(Some((90, 99)))),
+            ("bytes=-500", Ok(Some((0, 99)))),
+            ("bytes=100-", Err(())),
+            ("bytes=-0", Err(())),
+            ("bytes=5-1", Ok(None)),
+            ("bytes=0-1,5-6", Ok(None)),
+            ("lines=0-1", Ok(None)),
+            ("bytes=-", Ok(None)),
+        ] {
+            assert_eq!(range(header, 100), want, "{header}");
+        }
+        assert_eq!(range("bytes=0-", 0), Err(()));
     }
 
     #[test]

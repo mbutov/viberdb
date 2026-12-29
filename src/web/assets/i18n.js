@@ -6,11 +6,11 @@ const TEXTS = {
     all_chats: "also chats without messages", chats: "Chats", welcome_title: "Your Viber history",
     welcome_text: "Choose a chat on the left or search all messages above. Nothing here is sent anywhere: the server runs on this computer and only reads.",
     back: "Back", loading: "Loading...", older: "Older messages", newer: "Newer messages", jump_down: "New messages below",
-    messages_n: "messages", members_n: "members", edited: "edited", forwarded: "forwarded",
+    messages_n: "messages", messages_n_1: "message", members_n: "members", members_n_1: "member", edited: "edited", forwarded: "forwarded",
     deleted_in_viber: "deleted in Viber", deleted_for: "for", deleted_message: "The message was deleted",
     file_missing: "The file is not on this computer", open_file: "Open", sticker: "Sticker", call: "Call",
     call_in: "incoming", call_out: "outgoing", duration: "duration", pin: "Pinned a message", service: "Service message",
-    reaction_by: "reaction:", no_results: "Nothing found", more_results: "More results", results: "results",
+    reaction_by: "reaction:", no_results: "Nothing found", more_results: "More results", results_cut: "Shown {shown} of {total}. The filter \"at most\" sets how many are shown.", results: "results",
     error: "Something went wrong:", search_error: "The search could not run:", me: "me",
     kind_direct: "direct", kind_group: "group", kind_community: "community", unknown_type: "message",
     f_chat: "chat", f_kind: "kind", f_from: "from", f_type: "types", f_deleted: "deleted only", f_since: "since",
@@ -34,7 +34,7 @@ const TEXTS = {
     update_npm: "Update it with npm:", update_confirm: "Download viberdb {new}, check its sha256 and replace this program? The page reloads when the new version runs.",
     outcome_connected: "connected", outcome_not_connected: "not connected", outcome_answered_elsewhere: "answered on another device",
     state_title: "Your backup copy", copy_updated: "The copy was updated", kept_deleted: "deleted in Viber and kept here",
-    files_n: "files", copy_behind: "The copy is more than a day behind Viber.", no_copy: "There is no backup copy yet. Keep one up to date with:",
+    files_n: "files", files_n_1: "file", copy_behind: "The copy is more than a day behind Viber.", no_copy: "There is no backup copy yet. Keep one up to date with:",
     service_running: "The backup service is running.", service_stopped: "The backup service is not running. Start it with:",
     export: "Export", download: "Download the archive",
     pt_photo: "photo", pt_video: "video", pt_sticker: "sticker", pt_location: "location", pt_voice: "voice message",
@@ -55,11 +55,11 @@ const TEXTS = {
     all_chats: "и чаты без сообщений", chats: "Чаты", welcome_title: "Ваша история Viber",
     welcome_text: "Выберите чат слева или найдите сообщения поиском сверху. Отсюда ничего никуда не уходит: сервер работает на этом компьютере и только читает.",
     back: "Назад", loading: "Загрузка...", older: "Раньше", newer: "Позже", jump_down: "Новые сообщения внизу",
-    messages_n: "сообщ.", members_n: "участн.", edited: "изменено", forwarded: "переслано",
+    messages_n: "сообщ.", messages_n_1: "сообщ.", members_n: "участн.", members_n_1: "участн.", edited: "изменено", forwarded: "переслано",
     deleted_in_viber: "удалено в Viber", deleted_for: "для", deleted_message: "Сообщение удалено",
     file_missing: "Файла нет на этом компьютере", open_file: "Открыть", sticker: "Стикер", call: "Звонок",
     call_in: "входящий", call_out: "исходящий", duration: "длительность", pin: "Закрепил сообщение", service: "Служебное сообщение",
-    reaction_by: "реакция:", no_results: "Ничего не найдено", more_results: "Ещё", results: "найдено",
+    reaction_by: "реакция:", no_results: "Ничего не найдено", more_results: "Ещё", results_cut: "Показано {shown} из {total}. Сколько показывать, задаёт фильтр \"не больше\".", results: "найдено",
     error: "Что-то пошло не так:", search_error: "Поиск не выполнен:", me: "я",
     kind_direct: "личный", kind_group: "группа", kind_community: "сообщество", unknown_type: "сообщение",
     f_chat: "чат", f_kind: "вид", f_from: "автор", f_type: "типы", f_deleted: "только удалённые", f_since: "с",
@@ -83,7 +83,7 @@ const TEXTS = {
     update_npm: "Обновите через npm:", update_confirm: "Скачать viberdb {new}, проверить sha256 и заменить эту программу? Страница перезагрузится, когда запустится новая версия.",
     outcome_connected: "состоялся", outcome_not_connected: "не состоялся", outcome_answered_elsewhere: "принят на другом устройстве",
     state_title: "Ваша резервная копия", copy_updated: "Копия обновлена", kept_deleted: "удалённых в Viber сохранено",
-    files_n: "файлов", copy_behind: "Копия отстаёт от Viber больше чем на сутки.", no_copy: "Резервной копии пока нет. Поддерживать её можно так:",
+    files_n: "файлов", files_n_1: "файл", copy_behind: "Копия отстаёт от Viber больше чем на сутки.", no_copy: "Резервной копии пока нет. Поддерживать её можно так:",
     service_running: "Служба бэкапа работает.", service_stopped: "Служба бэкапа не работает. Запустить:",
     export: "Выгрузить", download: "Скачать архив",
     pt_photo: "фото", pt_video: "видео", pt_sticker: "стикер", pt_location: "место", pt_voice: "голосовое",
@@ -113,6 +113,19 @@ let lang = chosen
 export function t(key, vars = {}) {
   const text = (TEXTS[lang] && TEXTS[lang][key]) || TEXTS.en[key] || key;
   return text.replace(/\{(\w+)\}/g, (all, name) => (name in vars ? String(vars[name]) : all));
+}
+
+/// "N messages": the number with the word of `key`, of `key_1` for one.
+export function tn(n, key) {
+  return n + " " + t(Number(n) === 1 ? key + "_1" : key);
+}
+
+/// A text as it is compared, the case and "ё" folded; as long as it was.
+export function fold(text) {
+  return String(text).replace(/./gsu, (c) => {
+    const low = c.toLowerCase();
+    return low.length === c.length ? low.replace("ё", "е") : c;
+  });
 }
 
 export function language() {

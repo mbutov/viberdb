@@ -128,14 +128,14 @@ const tabs = (globalThis.viberdbTabs = []);
 export async function openTab({ server = new Server(), browser = new Browser(), language = "en", also = {} } = {}) {
   const n = tabs.length;
   const document = documentOf(html);
-  const tab = { server, browser, document, timers: [], on: {}, closed: false };
+  const tab = { server, browser, document, timers: [], on: {}, entries: [""], closed: false };
   const location = { hash: "", href: "http://viberdb/", reload() {} };
   tab.names = {
     document,
     Node,
     CSS: { escape: (s) => s.replace(/[^\w-]/g, "\\$&") },
     location,
-    window: { location, addEventListener: (type, f) => { tab.on[type] = f; }, history: { replaceState: (_s, _t, hash) => { location.hash = hash; } } },
+    window: { location, addEventListener: (type, f) => { tab.on[type] = f; }, history: { pushState: (_s, _t, hash) => { tab.entries.push(location.hash = hash); } } },
     navigator: { language, languages: [language], locks: browser.locksOf(tab) },
     BroadcastChannel: browser.channelOf(tab),
     fetch: async (url, { body } = {}) => {

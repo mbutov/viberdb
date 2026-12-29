@@ -9,11 +9,10 @@ use serde_json::{Map, Value};
 
 use super::chats::Kind;
 use super::render::chars;
-use super::{Ctx, Status, time_arg};
+use super::{Ctx, Status, time_arg, type_set};
 use crate::base::error::{Result, fail};
 use crate::history::{Author, Chat, Data, Message, Query, ts_local};
 use crate::out::{Row, Sink};
-use crate::viber::codes::{TYPE_NAMES, TypeSet};
 
 #[derive(Args)]
 pub struct Params {
@@ -35,8 +34,10 @@ pub struct Params {
     /// only messages deleted in Viber (type deleted, or marked in a backup copy)
     #[arg(long)]
     pub deleted: bool,
+    /// from this time: YYYY-MM-DD[ HH:MM], local time
     #[arg(long, value_name = "TIME")]
     pub since: Option<String>,
+    /// up to this time, not included (a date: the days before it)
     #[arg(long, value_name = "TIME")]
     pub until: Option<String>,
     /// the order of chat, author and type rows (periods, hours and days keep their time order)
@@ -106,6 +107,10 @@ impl Count {
                 None => self.no_size += 1,
             }
         }
+        // a message Viber recorded without a time is counted, but it is not of 1970
+        if ts <= 0 {
+            return;
+        }
         self.first = Some(self.first.map_or(ts, |f| f.min(ts)));
         self.last = Some(self.last.map_or(ts, |l| l.max(ts)));
     }
@@ -142,8 +147,12 @@ fn date_of(time: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(time.get(..10)?, "%Y-%m-%d").ok()
 }
 
-/// The key of a message in a dimension: sortable in time order for periods, hours and days.
+/// The key of a message in a dimension: sortable in time order for periods, hours and days; the period of a message
+/// without a time is empty.
 fn key(m: &Message, dim: Dim) -> String {
+    if m.ts_ms() <= 0 && matches!(dim, Dim::Year | Dim::Month | Dim::Week | Dim::Day) {
+        return String::new();
+    }
     let date = date_of(&m.time);
     match dim {
         Dim::Chat => m.chat_id.to_string(),
@@ -248,6 +257,7 @@ impl Names<'_> {
             Dim::Chat => d["chat"].as_str().unwrap_or_default().to_string(),
             Dim::From => d["contact"].as_str().unwrap_or_default().to_string(),
             Dim::Weekday => d["weekday_name"].as_str().unwrap_or_default().to_string(),
+            _ if key.is_empty() => "(no time)".to_string(),
             _ => key.to_string(),
         }
     }
@@ -270,19 +280,6 @@ fn chats(data: &Data, p: &Params) -> Result<Option<Vec<i64>>> {
     }))
 }
 
-fn types(names: &[String]) -> Result<Option<TypeSet>> {
-    if names.is_empty() {
-        return Ok(None);
-    }
-    let mut set = TypeSet::default();
-    for n in names.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
-        if !set.add(n) {
-            return fail(format!("unknown type '{n}'; types: {}", TYPE_NAMES.join(", ")));
-        }
-    }
-    Ok(Some(set))
-}
-
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.by.len() > 2 {
         return fail("--by takes one or two dimensions");
@@ -292,7 +289,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let ids = chats(data, p)?;
     let from: Option<Author> =
         p.from.as_deref().filter(|f| !f.is_empty()).map(|f| data.resolve_author(f)).transpose()?;
-    let types = types(&p.types)?;
+    let types = type_set(&p.types)?;
     let (since, until) = (time_arg(p.since.as_deref())?, time_arg(p.until.as_deref())?);
     let q = Query {
         chat_ids: ids.as_deref(),
