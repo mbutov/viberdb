@@ -214,6 +214,7 @@ pub fn build_forgetting(
             std::fs::copy(old, &source).map_err(|e| format!("{}: {e}", source.display()))?;
             let c = Connection::open(&source)?;
             c.execute_batch(TABLES)?;
+            sql::link_likes(&c)?;
             crate::viber::migrate::to_83(&c)?;
             mark_translated(&c, history)?;
         }
@@ -331,11 +332,13 @@ pub fn add_source_filtered(
             std::fs::copy(source, &attached).map_err(|e| format!("{}: {e}", attached.display()))?;
             let c = Connection::open(&attached)?;
             c.execute_batch(TABLES)?;
+            sql::link_likes(&c)?;
             crate::viber::migrate::to_83(&c)?;
             mark_translated(&c, theirs)?;
         }
         Meeting::HistoryUp => {
             // the source is newer: the history being built goes up to it, the source stays as it is
+            sql::link_likes(&con)?;
             crate::viber::migrate::to_83(&con)?;
             mark_translated(&con, mine)?;
         }

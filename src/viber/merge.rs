@@ -167,6 +167,25 @@ pub const EVENT_IDS: &str = "select EventID from main.Events";
 pub const OLD_LIKES: &str = "select e.EventID, m.Body from old.Events e left join old.Messages m on m.EventID = e.EventID \
      where e.Type = 3";
 
+/// 27.x: gives every like of `main` without a row of LikeRelation its row, from the text of the like (the token of
+/// the liked message). A like carried over comes without one, and so did those of the copies made before; Viber
+/// and the translation to 83 find a like only by that row. The rowids are negative, made of the EventID: Viber
+/// never gives such, and they stay the same from run to run.
+pub fn link_likes(con: &Connection) -> Result<()> {
+    let cols = columns(con, "main", "LikeRelation")?;
+    if !["LikeEventID", "MessageToken"].iter().all(|c| cols.iter().any(|x| x == c)) {
+        return Ok(());
+    }
+    con.execute_batch(
+        "insert or ignore into main.LikeRelation (rowid, LikeEventID, MessageToken)
+         select case when e.EventID > 0 then -2 * e.EventID else 2 * e.EventID - 1 end, e.EventID, cast(m.Body as integer)
+           from main.Events e join main.Messages m on m.EventID = e.EventID
+          where e.Type = 3 and cast(m.Body as integer) <> 0
+            and e.EventID not in (select LikeEventID from main.LikeRelation where LikeEventID is not null)",
+    )?;
+    Ok(())
+}
+
 /// 29.x: whether `db` has the table of reactions.
 pub fn has_reactions(con: &Connection, db: &str) -> Result<bool> {
     Ok(!columns(con, db, "Reactions")?.is_empty())

@@ -42,6 +42,8 @@ fn make(path: &Path, split: bool, h: &Hist) {
              create table Messages(EventID INTEGER PRIMARY KEY, Type INT, Body TEXT, Info TEXT, PayloadPath TEXT,
                                    ThumbnailPath TEXT);
              create table Calls(EventID INTEGER PRIMARY KEY, Type INTEGER, Duration INTEGER, Status INTEGER);
+             create table LikeRelation(MessageToken INTEGER NOT NULL, LikeEventID INTEGER NOT NULL,
+                                       primary key(MessageToken, LikeEventID));
              create trigger remove_event after delete on Events begin
                  delete from Messages where EventID = old.EventID; end;",
         )
@@ -110,6 +112,7 @@ fn make(path: &Path, split: bool, h: &Hist) {
                 rusqlite::params![id, liked.to_string()],
             )
             .unwrap();
+            con.execute("insert into LikeRelation values (?1, ?2)", [liked, id]).unwrap();
         } else {
             con.execute(
                 "insert into Reactions values (?1, ?2, ?3, ?4, ?5, ?6, '1')",
@@ -606,6 +609,45 @@ fn reactions_of_a_source_come_with_its_messages_only() {
         assert!(likes.iter().any(|t| t.contains("110") || t.contains("from the laptop")), "{name}: {likes:?}");
         assert_eq!(likes.len(), 2, "{name}: the profile's one and the source's on its own message: {likes:?}");
     });
+}
+
+/// The likes of a history of 27.x as (EventID, the token by its row of `LikeRelation`).
+fn links(path: &Path) -> Vec<(i64, Option<i64>)> {
+    let con = Connection::open(path).unwrap();
+    let mut st = con
+        .prepare(
+            "select e.EventID, l.MessageToken from Events e left join LikeRelation l on l.LikeEventID = e.EventID
+              where e.Type = 3 order by 1",
+        )
+        .unwrap();
+    st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+}
+
+#[test]
+fn a_like_carried_over_keeps_its_link_to_the_message() {
+    let reactions = |path: &Path| records(path, 10, true).iter().filter(|m| field(m, "type") == "reaction").count();
+    let mut other = first();
+    other.messages.push((10, 6, 0, 10, 2, 110, 1, "from the laptop"));
+    other.reactions.push((53, 7, 10, 1, 203, 110));
+    let source = run(true, None, &other);
+    let copy = run(true, None, &first());
+    add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+    let linked = links(&copy.history);
+    assert_eq!(linked.len(), 3);
+    assert!(linked.contains(&(53, Some(110))) && linked.iter().all(|(_, token)| token.is_some()), "{linked:?}");
+    // a copy made before lost the links: the next update gives them back, in place and in a new file
+    let con = Connection::open(&copy.history).unwrap();
+    con.execute("delete from LikeRelation where LikeEventID = 53", []).unwrap();
+    drop(con);
+    let next = run(true, Some(&copy.history), &first());
+    assert_eq!(links(&next.history), linked);
+    let broken = copy.history.with_extension("broken.db");
+    std::fs::copy(&copy.history, &broken).unwrap();
+    in_place(true, &copy.history, &first(), NOW, &[]).expect("in place");
+    assert_eq!(links(&copy.history), linked);
+    // and the translation to 83 finds them: the like of the source is among the reactions
+    let up = run(false, Some(&broken), &first());
+    assert_eq!(reactions(&up.history), 2);
 }
 
 #[test]
