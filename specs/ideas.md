@@ -6,6 +6,7 @@ before any code. Newest first.
 ## 2026-12-29: a history of a copy back into Viber
 
 Asked by the owner after their old histories were merged into the live profile by hand (scripts, 2026-12-29).
+Specified in [spec 023](023-restore-into-viber/spec.md), which waits for the owner's approval.
 
 A command, for example `viberdb --backup DIR restore -o viber.db --profile PROFILE`, makes of a copy a plain
 `viber.db` that Viber takes in place of its own. viberdb never writes into a Viber profile (the constitution), so
