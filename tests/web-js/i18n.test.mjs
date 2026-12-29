@@ -16,6 +16,15 @@ test("both languages have the same keys with the same values to fill in", async 
   }
 });
 
+test("for whom a message was deleted has a text of its own in both languages", async () => {
+  const { TEXTS } = await (await openTab({ also: { "i18n.js": "TEXTS" } })).module("i18n.js");
+  // the values of `deleted_for`
+  for (const who of ["me", "everyone"]) {
+    for (const lang of ["en", "ru"]) assert.ok(TEXTS[lang]["deleted_for_" + who], lang + " " + who);
+    assert.notEqual(TEXTS.ru["deleted_for_" + who], TEXTS.en["deleted_for_" + who]);
+  }
+});
+
 test("every key index.html names has a text, shown in the language of the browser", async () => {
   for (const language of ["en", "ru"]) {
     const tab = await openTab({ language: language === "ru" ? "ru-RU" : "en-US", also: { "i18n.js": "TEXTS" } });

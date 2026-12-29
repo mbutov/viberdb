@@ -3,6 +3,10 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.14.1 (not released yet)
+
+* The web interface in Russian: for whom a message was deleted in Viber ("for me", "for everyone") is in Russian too.
+
 ## 0.14.0
 
 * `viberdb --backup DIR restore -o FILE` makes a database for Viber of the profile and of what only the backup copy

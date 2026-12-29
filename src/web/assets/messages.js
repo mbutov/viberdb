@@ -387,6 +387,6 @@ function message(v, m) {
     m.reply_text ? el("div", { class: "quote" }, m.reply_text) : null,
     body(m),
     m.deleted_in_viber ? el("div", { class: "deleted" },
-      t("deleted_in_viber") + " " + m.deleted_in_viber + (m.deleted_for ? ", " + t("deleted_for") + " " + m.deleted_for : "")) : null,
+      t("deleted_in_viber") + " " + m.deleted_in_viber + (m.deleted_for ? ", " + t("deleted_for_" + m.deleted_for) : "")) : null,
     el("div", { class: "meta", title: m.time || "" }, meta.filter(Boolean).join(", ")));
 }
