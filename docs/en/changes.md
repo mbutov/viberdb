@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.13.3 (not released yet)
+## 0.13.3
 
 * The web interface over a backup copy (`web --backup`, the service with `--web`): an edit, a mark of a deletion and a
   reaction taken back show in the open chat by themselves, as they do over a profile; before, the chat had to be
