@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.13.0 (not released yet)
+## 0.13.0
 
 * The web interface has the address book ("Address book" over the list of chats): a search by a name or a phone,
   the people of the address book or everyone Viber knows, and a download of what is found as vCard (with photos
