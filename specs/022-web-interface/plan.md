@@ -97,6 +97,8 @@ src/setup/service.rs      --web passed to the unit; the state of the service for
 tests/web.rs              the binary over raw TCP
 tests/architecture.rs     the layer `web`
 examples/demo-history.rs  writes the synthetic history to a file for checks by hand
+examples/demo-screenshot.rs, examples/demo/  the made-up profile of the pictures of the documentation
+examples/screenshots.mjs  makes the pictures of the documentation from it
 ```
 
 **Structure Decision**: one crate, a new layer `web/` beside `mcp/` (research R1); the pages as files under

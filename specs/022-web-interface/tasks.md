@@ -281,6 +281,9 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   paging past more than 1000 reactions in a row, the reactions of a page drawn once per message
 - [x] T066 [US4] Over a backup copy the messages shown are read again when the copy changes (`refreshShown`): edits,
   marks of deletions and reactions in place
+- [x] T067 [US11] `examples/screenshots.mjs`: every picture of the web interface in the documentation by one command
+  (FR-031), from a backup copy of the made-up profile of `examples/demo-screenshot.rs`, which has avatars, a photo, a
+  message deleted in Viber and an earlier avatar now; a picture of the address book
 
 ## Dependencies
 

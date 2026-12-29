@@ -547,6 +547,14 @@ tab with the modules of `src/web/assets/` as they are, a document of
 `index.html` and a server that answers from a list of messages; `dom.mjs` is
 the part of the DOM the pages use: a page that needs more of it adds it there.
 
+The pictures of the web interface (`docs/<lang>/assets/web*.png`) are made by one
+command, both languages, from made-up data that lives in the repository as code:
+`cargo build --example demo-screenshot --bin viberdb && node examples/screenshots.mjs`
+(an argument puts them into another directory to look at first). Make them anew when
+a change shows in them. `examples/demo-screenshot.rs` has the people, chats and messages and
+writes a whole Viber profile; `examples/demo/` has the avatars and the photo (`NAME.jpg`
+is `magick -background none NAME.svg -quality 85 NAME.jpg`); no databases are committed.
+
 Documentation for people is the site https://mbutov.github.io/viberdb/
 (`docs/en/`, `docs/ru/`, `zensical.en.toml`, `zensical.ru.toml`,
 `.github/workflows/site.yml`: the newest release at the root, master under

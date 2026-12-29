@@ -18,7 +18,7 @@ viberdb cannot send messages and never writes into the Viber profile.
 
 ## The history in the browser
 
-![The web interface of viberdb: the chats on the left, a family group on the right (made-up data)](assets/web.png)
+![The web interface of viberdb: the chats on the left, a family group with a photo and a message deleted in Viber on the right (made-up data)](assets/web.png)
 
 `viberdb web` shows the history in the browser: the chats, the messages with their replies, reactions, calls
 and files, a search over every chat, the card of a person, the export of a chat, and with a backup copy the
@@ -556,6 +556,8 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   updated, its messages, the messages deleted in Viber it keeps, its files, and whether the service runs.
 
 ![The card of a person in the web interface (made-up data)](assets/web-card.png)
+
+![The address book in the web interface: the search, the vCard and CSV files (made-up data)](assets/web-contacts.png)
 
 ![The export of several chats: the ticked chats, the period, the archive (made-up data)](assets/web-several.png)
 
