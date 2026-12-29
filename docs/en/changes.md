@@ -3,6 +3,15 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.13.4 (not released yet)
+
+* The web interface over a backup copy (`web --backup`, the service with `--web`): an edit, a mark of a deletion and a
+  reaction taken back show in the open chat by themselves, as they do over a profile; before, the chat had to be
+  opened again.
+* `backup`, also `--follow` and the service: an update no longer writes temporary files (74 MB each time on a history
+  of 180 000 messages) and takes a third less of the processor. The first update after the upgrade looks at the whole
+  history once.
+
 ## 0.13.3
 
 * The web interface: "Cancel the export" stops an export that is being prepared or downloaded.

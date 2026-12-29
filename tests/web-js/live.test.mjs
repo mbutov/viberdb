@@ -93,6 +93,49 @@ test("with a backup copy one tab waits for a change and all load what is new", a
   for (const tab of tabs) assert.deepEqual(shown(tab), ["1", "2"]);
 });
 
+test("with a backup copy an edit, a deletion, a reaction taken back and a message gone show in the open chat", async () => {
+  const server = new Server();
+  server.source = "backup";
+  const reaction = message(8, { type: "reaction", text: "reaction to message 2", sender: "Alice" });
+  server.history = [message(1), message(2), message(3), message(4), reaction];
+  const { tabs } = await tabsOn(server, 2);
+  const change = async (at) => {
+    server.held.state.shift().answer({ info: null, copy: null, changed: at });
+    await settle();
+  };
+  const node = (tab, n) => tab.feed().querySelector(`[data-key="t${n}"]`);
+  await change(100);
+  const same = tabs.map((tab) => node(tab, 1));
+  assert.ok(tabs.every((tab) => node(tab, 2).querySelector(".reactor")));
+  server.history = [message(1), message(2, { text: "new text", edited: true }),
+    message(3, { deleted_in_viber: "2026-01-01 11:00:00", deleted_for: "me" }), message(5)];
+  await change(200);
+  for (const [i, tab] of tabs.entries()) {
+    assert.deepEqual(shown(tab), ["1", "2", "3", "5"]);
+    assert.match(node(tab, 2).textContent, /new text.*edited/);
+    assert.equal(node(tab, 2).querySelector(".reactor"), null);
+    assert.match(node(tab, 3).querySelector(".deleted").textContent, /11:00:00/);
+    assert.equal(node(tab, 1), same[i], "what did not change stays, a voice message goes on playing");
+  }
+  // while a page of older messages loads, the change waits for it
+  server.history = Array.from({ length: 150 }, (_, i) => message(100 + i));
+  const tab = await openChatTab(server, new Browser());
+  let go;
+  server.gate = (a) => (a.until ? new Promise((ok) => { go = ok; }) : null);
+  tab.feed().scrollTop = 0;
+  tab.feed().fire("scroll");
+  await settle();
+  server.history = server.history.map((m) => (m.token === "249" ? { ...m, text: "changed" } : m));
+  const js = await tab.module("messages.js");
+  await js.refreshShown();
+  assert.doesNotMatch(node(tab, 249).textContent, /changed/);
+  server.gate = null;
+  go();
+  await settle();
+  assert.match(node(tab, 249).textContent, /changed/);
+  assert.equal(shown(tab).length, 150);
+});
+
 test("a tab opened later notices the first change it hears of", async () => {
   const server = new Server();
   server.source = "backup";

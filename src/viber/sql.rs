@@ -263,6 +263,8 @@ pub const CHAT_MEMBERS: &str = "select count(*) from ChatRelation where ChatID =
 /// `without`: a condition on `ChatID` that leaves out chats (spec 021: those the filter of a copy skips),
 /// for the messages, chats and members; empty for every chat.
 ///
+/// The rows come in no order: the fingerprint does not depend on it, and sorting every text goes to the disk.
+///
 /// Left out as well (#288): the counters of comments under a post of a channel (`UNCOUNTED`), and the contacts
 /// nothing in the history names (`SHOWN_CONTACTS`), which Viber adds and removes on its own.
 pub fn content(layout: Layout, reactions_of: Option<i64>, without: &str) -> Vec<String> {
@@ -272,10 +274,10 @@ pub fn content(layout: Layout, reactions_of: Option<i64>, without: &str) -> Vec<
                   {info}, e.PayloadPath, e.ThumbnailPath, e.flag, e.cflag";
     let hashed = hashed.replace("{info}", UNCOUNTED);
     vec![
-        format!("select {hashed} from {} e{} order by e.etype, e.EventID", messages(layout, reactions_of), w("e.")),
-        format!("select * from ({}){} order by 1", chat_rows(layout), w("")),
-        format!("select * from ({MEMBERS}){} order by 1, 2", w("")),
-        format!("select * from ({CONTACTS}) where {} order by 1", shown_contacts(layout)),
+        format!("select {hashed} from {} e{}", messages(layout, reactions_of), w("e.")),
+        format!("select * from ({}){}", chat_rows(layout), w("")),
+        format!("select * from ({MEMBERS}){}", w("")),
+        format!("select * from ({CONTACTS}) where {}", shown_contacts(layout)),
     ]
 }
 
@@ -292,4 +294,31 @@ pub fn shown_contacts(layout: Layout) -> String {
         "ContactID in (select ContactID from Contact where coalesce(Name, '') <> '' or coalesce(Number, '') <> '' \
          union select ContactID from Events union select ContactID from ChatRelation{reactions})"
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Sorting every message wrote 74 MB of temporary files at each update of a backup copy.
+    #[test]
+    fn the_content_of_a_history_is_read_without_sorting() {
+        for reactions_table in [false, true] {
+            let generation = if reactions_table { Generation::V29 } else { Generation::V27 };
+            let layout = Layout {
+                generation,
+                reactions_table,
+                chat_flags: true,
+                chat_kind: true,
+                message_flag: true,
+                client_flag: true,
+                calls_table: true,
+                sticker_column: true,
+                call_duration: true,
+            };
+            for q in content(layout, Some(1), "not in (1)") {
+                assert!(!q.to_lowercase().contains("order by"), "{q}");
+            }
+        }
+    }
 }

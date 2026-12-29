@@ -66,7 +66,7 @@ export async function openChat(chat, at = null) {
     feed);
   // reactions: by the token of the message they are about, each once (a reaction comes with the page of its own
   // time, maybe before its message is loaded)
-  const v = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: false, busy: false, late: false };
+  const v = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: false, busy: false, late: false, stale: false };
   view = v;
   try {
     if (at) {
@@ -106,6 +106,7 @@ async function older() {
   // it in the list too); the ones already shown are skipped
   v.atStart = !await load(v, { until: at(first, 1) }, "start");
   v.feed.scrollTop += v.feed.scrollHeight - before;
+  if (v.stale) await refreshShown();
 }
 
 async function newer() {
@@ -113,6 +114,7 @@ async function newer() {
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
   if (!last) return;
   v.atEnd = !await loadEnd(v, { since: at(last, 0) });
+  if (v.stale) await refreshShown();
 }
 
 /// The exact time of a message for `since`/`until` (`@` and its ms, plus `more`); its local time when a record
@@ -230,6 +232,59 @@ export async function refreshNewer() {
   if (last) v.atEnd = !more;
   else v.atStart = !more;
   if (near) v.feed.scrollTop = v.feed.scrollHeight;
+}
+
+/// Reads the messages shown again (a backup copy changed): an edit, a mark of a deletion or another reaction shows in
+/// its place, a message or a reaction that left the copy goes. While a page is loading, after it.
+export async function refreshShown() {
+  const v = view;
+  if (!v || !v.order.length) return;
+  v.stale = v.busy;
+  if (v.stale) return;
+  const since = v.items.get(v.order[0]).m;
+  const last = v.items.get(v.order[v.order.length - 1]).m;
+  const asked = new Set(v.order);
+  const args = { chat: String(v.chat.id), reactions: true, since: at(since, 0), ...(v.atEnd ? {} : { until: at(last, 1) }) };
+  const now = new Map();
+  v.busy = true;
+  try {
+    for (let offset = 0; offset !== undefined;) {
+      const d = await call("messages", { ...args, page: MAX_PAGE, offset });
+      for (const m of d.records) now.set(key(m), m);
+      offset = d.next?.offset;
+    }
+  } finally {
+    v.busy = false;
+  }
+  if (v !== view) return;
+  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
+  for (const k of refreshReactions(v, now, since.ts, v.atEnd ? Infinity : last.ts)) showUnder(v, k);
+  for (const k of asked) {
+    const m = now.get(k);
+    if (!m) {
+      v.items.get(k).node.remove();
+      v.items.delete(k);
+    } else if (JSON.stringify(m) !== JSON.stringify(v.items.get(k).m)) replace(v, k, m);
+  }
+  v.order = v.order.filter((k) => v.items.has(k));
+  emptyLine(v);
+  days(v);
+  if (near) v.feed.scrollTop = v.feed.scrollHeight;
+}
+
+/// Takes the reactions of the time `from`..`to` as they are in `now`; the tokens of the messages whose reactions
+/// changed.
+function refreshReactions(v, now, from, to) {
+  const changed = new Set();
+  for (const [target, known] of v.reactions) {
+    for (const [k, r] of known) {
+      if (r.ts < from || r.ts > to || now.has(k)) continue;
+      known.delete(k);
+      changed.add(target);
+    }
+  }
+  for (const r of now.values()) if (r.type === "reaction") changed.add(keepReaction(v, r));
+  return changed;
 }
 
 /// Adds a message that came while the chat is open (live updates).

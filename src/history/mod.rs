@@ -130,9 +130,9 @@ impl Data {
         let mut queries = sql::content(self.layout, reactions.then_some(self.self_id), &without);
         let chats = crate::viber::merge::chats(&self.con, "main")?;
         let where_ = if without.is_empty() { String::new() } else { format!(" where ChatID {without}") };
-        queries.push(format!("select * from ({chats}){where_} order by 1"));
+        queries.push(format!("select * from ({chats}){where_}"));
         queries.push(format!(
-            "select * from ({}) where {} order by 1",
+            "select * from ({}) where {}",
             crate::viber::merge::contacts(&self.con, "main")?,
             sql::shown_contacts(self.layout)
         ));
@@ -140,14 +140,24 @@ impl Data {
             let mut st = self.con.prepare(&query)?;
             let columns = st.column_count();
             let mut rows = st.query([])?;
+            // the sum of the hashes of the rows: the same in any order
+            let (mut n, mut sum) = (0u64, [0u64; 4]);
             while let Some(r) = rows.next()? {
+                let mut row = Sha256::new();
                 for i in 0..columns {
-                    h.update(sqlite::json(r.get_ref(i)?).to_string().as_bytes());
-                    h.update([0x1f]);
+                    row.update(sqlite::json(r.get_ref(i)?).to_string().as_bytes());
+                    row.update([0x1f]);
                 }
-                h.update([0x1e]);
+                n += 1;
+                let row: [u8; 32] = row.finalize().into();
+                for (s, part) in sum.iter_mut().zip(row.as_chunks::<8>().0) {
+                    *s = s.wrapping_add(u64::from_be_bytes(*part));
+                }
             }
-            h.update([0x1d]);
+            h.update(n.to_be_bytes());
+            for s in sum {
+                h.update(s.to_be_bytes());
+            }
         }
         Ok(crate::base::hash::hex(&h.finalize()))
     }
