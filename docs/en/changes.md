@@ -11,6 +11,8 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * The card of a person: the phone is a `tel:` link, "Download the vCard" gives the contact with the photo, and the
   avatar now is no longer shown a second time among those of the backup copy: only the earlier ones are, each
   picture once. `backup` does not keep the same picture again when Viber downloads it again.
+* The web interface shows the last avatar of the backup copy where Viber has no file of it any more (letters were
+  shown before); the card says that it is the last one saved, and when.
 * `contacts --id ID -o FILE --all-known` writes the owner too when the choice is them alone.
 
 ## 0.12.2

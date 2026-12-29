@@ -11,7 +11,7 @@ class Book extends Server {
   }));
 
   async answer(url, body) {
-    if (url.startsWith("/api/avatars/")) return { avatars: this.avatars };
+    if (url.startsWith("/api/avatars/")) return { avatars: this.avatars, saved: this.saved };
     const { id, grep, offset = 0 } = body ? JSON.parse(body) : {};
     if (url === "/api/call/contacts") {
       if (this.gate) await this.gate(grep);
@@ -95,4 +95,12 @@ test("the card has the phone as a link, the vCard and only the earlier avatars",
   d = await card(0);
   assert.equal(d.querySelectorAll("a").length, 0, "no phone, no file");
   assert.match(d.textContent, /Earlier avatars in the backup copy: 1/);
+  assert.doesNotMatch(d.textContent, /last avatar saved/);
+  // Viber has none now: the big one is the last of the copy
+  server.saved = "2026-12-02 10:00:00";
+  server.avatars = [];
+  d = await card(1);
+  assert.match(d.textContent, /The last avatar saved, of 2026-12-02/);
+  d.querySelector(".big-photo").fire("click");
+  assert.match(tab.document.getElementById("photo").textContent, /The last avatar saved, of 2026-12-02 10:00:00/);
 });
