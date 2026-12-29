@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.13.2 (not released yet)
+## 0.13.2
 
 * `backup`: a message, chat or contact the profile does not have (taken from another source with `--add`, or kept
   after it was deleted in Viber) keeps what Viber stores beside it: the state of its files and its metadata. What
