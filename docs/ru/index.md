@@ -926,6 +926,8 @@ viberdb --backup /backup/viber restore -o for-viber.db      # сначала в�
 * Файлов сообщений в базе нет: `missing_files` - сколько у добавленных сообщений файлов, которых нет на этом
   компьютере.
 * Копия может быть от более старого Viber, чем профиль, но не от более нового: сначала обновите Viber.
+* Проверено с Windows Viber 29.11 (2026-12-29): он принял файл, показал чаты по порядку, отправил новое сообщение и
+  не отправил заново ничего старого. В Viber 27.x и старше не проверено: там особенно берегите копию из шага 3.
 * Вывод: записи с `what`, `count` (`messages`, `reactions`, `chats`, `contacts`, `left_deleted`,
   `left_deleted_everyone`, `left_community`, `unread`, `missing_files`), а для пары чатов - `joined`, `split` или
   `same_name` с `chats` и `name`.

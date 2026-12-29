@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.14.0 (not released yet)
+## 0.14.0
 
 * `viberdb --backup DIR restore -o FILE` makes a database for Viber of the profile and of what only the backup copy
   has: the history comes back into a Viber installed anew. `--dry-run` prints the counts; `--with-deleted`, `--chat`,

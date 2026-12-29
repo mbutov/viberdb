@@ -11,6 +11,6 @@
 - [x] T007 tests on 27.x and 29.x, a run of the program on a synthetic profile
 - [x] T008 SC-004: the merge of 2026-12-29 repeated
 - [x] T009 docs (en, ru), `llms.txt`, `llms.ru.txt`, AGENTS.md, the skill, `changes.md`
-- [ ] T010 live, a test account: Viber 29.x opens the file, shows the messages in order, sends and receives, sends nothing old again (SC-002)
+- [x] T010 live, a test account, Windows Viber 29.11 (2026-12-29): it took and encrypted the file, showed the chats in order, sent a new message; all 155 events of the file stayed, nothing old was sent again (SC-002)
 - [ ] T011 the same on Viber 27.x (SC-002)
-- [ ] T012 live: after `--join-chats` a new message lands in the one chat (SC-003)
+- [ ] T012 live: after `--join-chats` a new message lands in the one chat (SC-003): an own message does (29.11, 2026-12-29); one from the other person is left
