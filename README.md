@@ -18,7 +18,7 @@ it cannot send messages and never writes into the Viber profile.
 
 ## The history in the browser
 
-![The web interface of viberdb: the chats on the left, a family group on the right (made-up data)](docs/en/assets/web.png)
+![The web interface of viberdb: the chats on the left, a family group with a photo and a message deleted in Viber on the right (made-up data)](docs/en/assets/web.png)
 
 `viberdb web` shows the history in the browser: the chats, the messages with their replies, reactions, calls
 and files, a search over every chat, the card of a person, the export of a chat, and with a backup copy the
