@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.13.1 (not released yet)
+## 0.13.1
 
 * `backup --add` (Viber 27 and older): a reaction taken from another source keeps its link to the message. The
   commands showed such reactions, but Viber did not when the history was put back into it, and they were lost
