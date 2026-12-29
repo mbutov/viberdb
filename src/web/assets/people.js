@@ -87,7 +87,8 @@ async function first(tool, args) {
 }
 
 /// The big photo of a card (a person or a group) with the earlier avatars the backup copy kept under it, newest first;
-/// a click on the big one or on a kept one shows it in its full size, with the others a step away.
+/// the big one is the last one kept, and says so, when Viber has none now. A click on the big one or on a kept one
+/// shows it in its full size, with the others a step away.
 async function photos(what, id, name) {
   const big = face(what, id, name);
   big.classList.add("big");
@@ -100,7 +101,11 @@ async function photos(what, id, name) {
   const box = el("div", { class: "photos" }, open);
   try {
     const r = await fetch("/api/avatars/" + what + "/" + encodeURIComponent(id));
-    const kept = r.ok ? (await r.json()).avatars || [] : [];
+    const { avatars: kept = [], saved } = r.ok ? await r.json() : {};
+    if (saved) {
+      all[0].caption = t("avatar_saved", { date: saved });
+      box.append(el("div", { class: "kept-title" }, t("avatar_saved", { date: String(saved).slice(0, 10) })));
+    }
     if (kept.length) {
       const strip = el("div", { class: "kept" });
       for (const a of kept.slice().reverse()) {

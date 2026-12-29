@@ -512,6 +512,37 @@ fn the_web_interface_shows_the_avatars_the_copy_kept() {
     assert_eq!(web_get(host, "/api/avatars/contact/2", "").0, 403, "nothing without the session");
 }
 
+/// Viber often has no file of an avatar any more: the last one the copy of the config kept is shown, and named so.
+#[test]
+fn the_last_avatar_kept_stands_for_one_viber_has_no_more() {
+    let v = with_files();
+    let alice = v.profile.join(PHONE).join("Avatars").join("av-alice");
+    v.backup(&[]);
+    fs::write(&alice, "alice, newer").unwrap();
+    v.backup(&[]);
+    let dir = v.backup_dir();
+    fs::write(v.dir.path().join("config.toml"), format!("[backup]\ndir = {:?}\n", dir.to_str().unwrap())).unwrap();
+    let (_web, host, cookie) = web_of(&v, &["--profile", v.profile.to_str().unwrap()]);
+    let list = || -> Value {
+        let (status, _, body) = web_get(&host, "/api/avatars/contact/2", &cookie);
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let earlier =
+        |l: &Value| l["avatars"].as_array().unwrap().iter().map(|a| a["n"].as_i64().unwrap()).collect::<Vec<_>>();
+    let now = list();
+    assert_eq!((earlier(&now), now.get("saved")), (vec![1], None), "the profile has it");
+    fs::remove_file(&alice).unwrap();
+    for path in ["/avatar/contact/2", "/avatar/chat/10"] {
+        let (status, _, body) = web_get(&host, path, &cookie);
+        assert!(status == 200 && body.contains("alice, newer"), "{path}: {status}: {body}");
+    }
+    let saved = list();
+    assert_eq!(earlier(&saved), [1], "the one shown is not repeated");
+    assert!(saved["saved"].as_str().is_some_and(|t| t.len() >= 10), "{saved}");
+    assert_eq!(web_get(&host, "/avatar/contact/3", &cookie).0, 404, "never had one");
+}
+
 /// The same picture downloaded again (another time of its file) is not kept twice, and the copy of the avatar the
 /// profile has now is no earlier one.
 #[test]

@@ -228,6 +228,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   card; `tests/web-js/contacts.test.mjs`
 - [x] T063 [US10] `web_files::earlier`: the avatar now and repeated pictures are not among the kept ones;
   `backup/files.rs`: the same picture downloaded again is not kept twice
+- [x] T064 [US10] `src/web/files.rs` (`shown`), `people.js`: without an avatar in the profile the last one the copy
+  kept is shown, and named so; `tests/backup.rs`, `tests/web-js/contacts.test.mjs`
 
 ## Phase 9d: User Story 10 - Who is this person? (P2; the owner's request of 2026-12-28)
 

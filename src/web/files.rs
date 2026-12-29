@@ -2,7 +2,7 @@
 //! streamed, and the avatars a backup copy kept; a path never comes from the request.
 
 use std::fs::File;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
@@ -104,6 +104,17 @@ fn kept(server: &Server, what: &str, id: i64) -> Result<Vec<Kept>, String> {
     }
 }
 
+/// The avatar of a chat or contact, and whether it is the last one the copy of the config kept: Viber often has no
+/// file of an avatar on the disk any more. A copy that cannot be read gives none.
+fn shown(server: &Server, what: &str, id: i64) -> Result<Option<(PathBuf, bool)>, String> {
+    if let Some(path) = web_files::avatar(&server.ctx(), &mut page(), what, id).map_err(|e| e.to_string())? {
+        return Ok(Some((path, false)));
+    }
+    let Some((source, false)) = api::copy_source(&server.api.source) else { return Ok(None) };
+    let saved = web_files::avatar(&crate::cmd::Ctx { source, cancel: None }, &mut page(), what, id);
+    Ok(saved.ok().flatten().map(|path| (path, true)))
+}
+
 /// How long the browser may keep an avatar, and the answer that there is none: the pages show the same faces
 /// again and again, and a new avatar may appear a few minutes late.
 const AVATAR_CACHE: &str = "private, max-age=600";
@@ -126,7 +137,7 @@ fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
             let Ok(n) = n.parse::<usize>() else { return Response::text(404, "not found") };
             kept(server, what, id).map(|list| n.checked_sub(1).and_then(|i| list.into_iter().nth(i)).map(|k| k.path))
         }
-        None => web_files::avatar(&server.ctx(), &mut page(), what, id).map_err(|e| e.to_string()),
+        None => shown(server, what, id).map(|found| found.map(|(path, _)| path)),
     };
     match found {
         Ok(Some(path)) => send(&path, &format!("{what}-{id}"), Some(sniff(&path))),
@@ -137,17 +148,25 @@ fn find_avatar(server: &Server, rest: &str, n: Option<&String>) -> Response {
 
 /// `GET /api/avatars/chat/<id>`, `GET /api/avatars/contact/<id>`: the avatars the backup copy kept besides the one
 /// `/avatar/...` gives, each picture once, oldest first, as `{"avatars": [{"n", "added"}]}` (`n` for
-/// `/avatar/...?n=`).
+/// `/avatar/...?n=`); with `"saved"`, the time `/avatar/...` was added, when it is the last one kept and not one
+/// Viber has now.
 pub fn kept_list(server: &Server, rest: &str) -> Response {
     let Some((what, id)) = avatar_of(rest) else { return Response::text(404, "not found") };
     match kept(server, what, id) {
         Ok(list) => {
-            let now = web_files::avatar(&server.ctx(), &mut page(), what, id).ok().flatten();
-            let avatars: Vec<Value> = web_files::earlier(&list, now.as_deref())
+            let now = shown(server, what, id).ok().flatten();
+            let path = now.as_ref().map(|(path, _)| path.as_path());
+            let avatars: Vec<Value> = web_files::earlier(&list, path)
                 .into_iter()
                 .map(|i| json!({"n": i + 1, "added": list[i].added}))
                 .collect();
-            Response::json(200, &json!({ "avatars": avatars }))
+            let mut answer = json!({ "avatars": avatars });
+            if let Some((path, true)) = &now
+                && let Some(k) = list.iter().find(|k| k.path == *path)
+            {
+                answer["saved"] = json!(k.added);
+            }
+            Response::json(200, &answer)
         }
         Err(e) => Response::text(500, &e),
     }
