@@ -31,12 +31,13 @@ viberdb decrypt -o viber-plain.db     # a plain SQLite copy for other tools
 ```
 
 A copy from another machine needs that machine's id (`--machine-id`): see
-[profiles and copies](index.md#profiles-and-copies).
+[how to decrypt viber.db](decrypt-viber-db.md).
 
 ## How do I export Viber Desktop chats?
 
 `viberdb export "Alice" -o ./alice` writes the chat as HTML pages that open in any browser, with the
-received files and the messages as JSON Lines. See [export of chats](index.md#export-of-chats).
+received files and the messages as JSON Lines. See
+[how to export Viber chats](export-viber-chats.md).
 
 ## How do I back up the Viber Desktop history?
 
@@ -76,7 +77,7 @@ An agent with a terminal (Claude Code, Codex, Gemini CLI) needs only the skill:
 viberdb itself. Applications without a terminal (Claude Desktop, Cursor, VS Code) need the MCP
 server: `viberdb install --mcp claude-desktop` or `viberdb.mcpb` of a release. One of them is
 enough, not both. See [working with an agent](index.md#working-with-an-agent) and
-[MCP server](index.md#mcp-server).
+[Viber MCP server](viber-mcp-server.md).
 
 ## Which Viber versions does it read?
 

@@ -74,6 +74,8 @@ vscode, cursor, claude-code). The server is `io.github.mbutov/viberdb` in the MC
 
 - [Home](https://mbutov.github.io/viberdb/) - installation, commands, backup copy, working with an agent, the MCP server,
   profiles from other machines, privacy
+- [Decrypt viber.db](https://mbutov.github.io/viberdb/decrypt-viber-db/), [export Viber chats](https://mbutov.github.io/viberdb/export-viber-chats/),
+  [Viber MCP server](https://mbutov.github.io/viberdb/viber-mcp-server/) - step by step
 - [Versions](https://mbutov.github.io/viberdb/changes/) - the history of versions
 - [Keys](https://mbutov.github.io/viberdb/keys/) - the key of `viber.db` and where it comes from
 - [Database](https://mbutov.github.io/viberdb/schema/) - the tables of the Viber database

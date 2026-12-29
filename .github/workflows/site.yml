@@ -57,6 +57,16 @@ jobs:
               (cd "$1" && uv run --no-project --with zensical==0.1.5 zensical build --strict -f "zensical.ci.$lang.toml")
               mkdir -p "$3/$sub"
               cp -r "$1/local/out/$lang/." "$3/$sub"
+              # the sitemap says when the source of each page last changed
+              for f in "$1/docs/$lang/"*.md; do
+                page=$(basename "$f" .md)/
+                [ "$page" != index/ ] || page=
+                day=$(git -C "$1" log -1 --format=%cs -- "docs/$lang/$(basename "$f")")
+                sed -i "s|<loc>$2$sub$page</loc>|&<lastmod>$day</lastmod>|" "$3/${sub}sitemap.xml"
+              done
+              if [ "$(grep -c '<loc>' "$3/${sub}sitemap.xml")" != "$(grep -c '<lastmod>' "$3/${sub}sitemap.xml")" ]; then
+                echo "::error::a page of ${sub}sitemap.xml has no date"; exit 1
+              fi
             done
             # for agents: llms.txt and the documentation in one file, in each language (the pages of
             # llms-full.txt are those of src/setup/bundle.rs PAGES); a release before 0.7.0 has no Russian
