@@ -8,6 +8,7 @@ mod carry;
 mod in_place;
 mod merge;
 mod messages;
+pub mod restore;
 mod sides;
 #[cfg(test)]
 mod tests;
@@ -114,16 +115,27 @@ fn ids(con: &Connection, sql: &str) -> Result<HashSet<i64>> {
 struct Ids {
     used: HashSet<i64>,
     next: i64,
+    /// a file for Viber (spec 023): only new ids, each above the last one, as Viber gives them
+    above: bool,
 }
 
 impl Ids {
     fn new(used: HashSet<i64>) -> Ids {
         let next = used.iter().copied().min().unwrap_or(0).min(0) - 1;
-        Ids { used, next }
+        Ids { used, next, above: false }
     }
 
-    /// `own` when it is free, else a new negative id.
+    /// Ids after `last`, the last one Viber gave.
+    fn above(last: i64) -> Ids {
+        Ids { used: HashSet::new(), next: last, above: true }
+    }
+
+    /// `own` when it is free, else a new negative id; always the next one of `above`.
     fn take(&mut self, own: i64) -> i64 {
+        if self.above {
+            self.next += 1;
+            return self.next;
+        }
         let id = if self.used.contains(&own) {
             while self.used.contains(&self.next) {
                 self.next -= 1;

@@ -132,6 +132,11 @@ SQLite SEE, and viberdb decrypts it with its own code (no Viber needed).
   (`ViberdbOrigin.Source`, recorded by `--add`) and `--files-only`
   (`dropped_files` in the manifest); emptied chats leave whole
   (`history::remove_chats`).
+* `restore -o FILE --backup DIR` - a database for Viber (spec 023, `cmd/restore.rs`,
+  `backup/history/restore/`, SQL in `viber/restore.rs`): the database of the
+  profile in memory with its triggers, plus what only the copy has, with ids
+  above Viber's counters; `guard.rs` proves the rows of the profile did not
+  change, `pairs.rs` finds and joins split chats. Never writes into a profile.
 * `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - `llms.txt` (or the
   pages of the database, `docs/en/{schema,codes,queries,versions}.md`; or
   `llms-full.txt`, or one section of it) from the binary; `--lang ru` - the same in

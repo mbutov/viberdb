@@ -2444,3 +2444,67 @@ fn diff_shows_what_changed_since_the_backup() {
     // two sources: the copy against itself
     assert!(v.live(&["--format", "json", "diff", dir.to_str().unwrap(), dir.to_str().unwrap()]).is_empty());
 }
+
+#[test]
+fn restore_makes_a_database_for_viber_and_changes_nothing_else() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    // Viber was installed anew: only the last message is there, under other ids
+    v.replace(&HISTORY.replace(
+        "(1, 1765000000000, 0, 10, 2, 1000, 1, 'Привет', null, '', ''),
+        (2, 1765000060000, 0, 10, 2, 1001, 1, 'hi', null, '', ''),
+        (3, 1765000120000, 1, 10, 1, 1002,",
+        "(1, 1765000120000, 1, 10, 1, 1002,",
+    ));
+    let (profile, copy) = (snapshot(&v.profile), snapshot(&v.backup_dir()));
+    let dir = v.backup_dir();
+    let dir = dir.to_str().unwrap();
+    let out = v.dir.path().join("for-viber.db");
+    let out_text = out.to_str().unwrap();
+    let restore = |more: &[&str]| v.run(&[&["--backup", dir, "--format", "json", "restore"], more].concat());
+    let counts = |text: &str| -> BTreeMap<String, i64> {
+        let rows = text.lines().map(|l| serde_json::from_str::<Value>(l).unwrap());
+        rows.map(|r| (r["what"].as_str().unwrap().to_string(), r["count"].as_i64().unwrap())).collect()
+    };
+
+    let (rc, dry, err) = restore(&["--dry-run", "-o", out_text]);
+    assert_eq!((rc, counts(&dry)["messages"]), (0, 2), "{err}");
+    assert!(err.contains("no file was written") && !out.exists(), "{err}");
+    let (rc, text, err) = restore(&["-o", out_text]);
+    assert_eq!((rc, &text), (0, &dry), "{err}");
+    assert!(err.contains("Quit Viber") && err.contains(out_text) && err.contains("To go back"), "{err}");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&out).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+    let texts = |args: &[&str]| -> Vec<String> {
+        let rows = v.live(&[args, &["--format", "json", "messages", "10"]].concat());
+        rows.iter().map(|r| r["text"].as_str().unwrap().to_string()).collect()
+    };
+    let (rc, plain, err) = v.bare(&["--plain", out_text, "--format", "json", "messages", "10"]);
+    assert_eq!((rc, plain.lines().count()), (0, 3), "{err}");
+
+    // refused, and nothing appears
+    let (rc, _, err) = restore(&["-o", out_text]);
+    assert!(rc == 1 && err.contains("exists already"), "{err}");
+    let inside = v.profile.join(PHONE).join("new.db");
+    let (rc, _, err) = restore(&["-o", inside.to_str().unwrap()]);
+    assert!(rc == 1 && err.contains("inside the Viber profile"), "{err}");
+    let (rc, _, err) = restore(&["-o", v.backup_dir().join("new.db").to_str().unwrap()]);
+    assert!(rc == 1 && err.contains("inside the backup copy"), "{err}");
+    let (rc, _, err) = v.run(&["restore", "-o", v.dir.path().join("x.db").to_str().unwrap()]);
+    assert!(rc == 1 && err.contains("--backup DIR restore"), "{err}");
+    let (rc, _, err) = restore(&["--chat", "Nobody", "--dry-run"]);
+    assert_eq!(rc, 1, "{err}");
+    assert_eq!((snapshot(&v.profile), snapshot(&v.backup_dir())), (profile, copy));
+
+    // in place, as the steps say: the history is whole and a second run adds nothing
+    let account = v.profile.join(PHONE);
+    let _ = fs::remove_file(account.join("viber.db-wal"));
+    let _ = fs::remove_file(account.join("viber.db-shm"));
+    fs::copy(&out, account.join("viber.db")).unwrap();
+    assert_eq!(texts(&[]), ["Привет", "hi", "ПРИВЕТ всем"]);
+    let (rc, text, err) = restore(&["--dry-run"]);
+    assert_eq!((rc, counts(&text)["messages"]), (0, 0), "{err}");
+}

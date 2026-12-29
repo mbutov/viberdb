@@ -8,5 +8,6 @@ pub mod codes;
 pub mod merge;
 pub mod migrate;
 pub mod readme;
+pub mod restore;
 pub mod schema;
 pub mod sql;

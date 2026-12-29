@@ -333,7 +333,7 @@ pub const OLD_INDEXES: &str = "select sql from old.sqlite_master where type = 'i
 pub const EVENT_TOKENS: &str = "select Token from main.Events where Token is not null";
 
 /// The tables of `main` with the column `col`.
-fn tables_with(con: &Connection, col: &str) -> Result<Vec<String>> {
+pub(super) fn tables_with(con: &Connection, col: &str) -> Result<Vec<String>> {
     let mut st = con.prepare(
         "select m.name from main.sqlite_master m where m.type = 'table'
            and exists (select 1 from pragma_table_info(m.name) p where p.name = ?1) order by m.name",

@@ -65,6 +65,19 @@ pub fn in_memory(cache: &Cache) -> Result<rusqlite::Connection> {
     Ok(con)
 }
 
+/// Writes the database `con` holds in memory into the new file `out`, private to the user; it gets its name when
+/// it is whole.
+pub fn write_out(con: &mut rusqlite::Connection, out: &Path) -> Result<()> {
+    let dir = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let mut part = tempfile::Builder::new().prefix(".viberdb-").suffix(".part").tempfile_in(dir).at(dir)?;
+    let _interrupt = crate::base::interrupt::RemoveOnInterrupt::new(part.path());
+    paths::chmod(part.path(), 0o600).at(part.path())?;
+    let bytes = con.serialize(rusqlite::MAIN_DB)?;
+    io::Write::write_all(part.as_file_mut(), &bytes).at(part.path())?;
+    part.as_file().sync_all().at(part.path())?;
+    persist(part.into_temp_path(), out)
+}
+
 /// The fingerprint of the cache of an account, taken under its lock (no sync changes it meanwhile).
 pub fn fingerprint(cache: &Cache) -> Result<String> {
     let _lock = lock_account(cache)?;

@@ -168,6 +168,11 @@ Data goes to stdout, diagnostics to stderr; exit code 1 on errors.
   `info --backup` lists them), `--files-only` (the files go, the messages stay); a chat chosen whole or left
   without messages leaves with its record. `[backup] keep_own_deletions = "none"` (or
   `forget_own_deletions_in`) in `config.toml` lets what the owner deleted leave the copy by itself.
+- `restore -o FILE --backup DIR [--dry-run] [--with-deleted] [--join-chats] [--chat CHAT]... [--since TIME]
+  [--until TIME]` - a database for Viber: that of the profile with what only the backup copy has (a Viber
+  installed anew gets its history back). Records with `what` and `count`; the steps to put FILE in place are on
+  stderr. Run it only when the user asks; show them `--dry-run` first. viberdb does not change the Viber profile, and
+  neither do you: the user replaces `viber.db`, unless they told you to do it.
 - `docs [schema] [--full] [--section TITLE] [--lang en|ru]` - this text (or the database for `sql` in
   full: tables, codes, query samples, Viber versions and schemas; or the whole documentation, or one
   section of it, for example `--section "Message types"`) from the binary, without network;
