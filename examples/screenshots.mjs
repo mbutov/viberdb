@@ -68,7 +68,14 @@ async function browser(dir, lang) {
   };
   await send("Emulation.setDeviceMetricsOverride", { width: WIDTH, height: HEIGHT, deviceScaleFactor: 1, mobile: false });
   const closed = new Promise((r) => chrome.on("exit", r));
-  return { send, run, close: () => { ws.close(); chrome.kill(); return closed; } };
+  // asked to close, Chrome ends its other processes too, which write into `dir`; killed, it leaves them for a while
+  const close = async () => {
+    send("Browser.close");
+    const timer = setTimeout(() => chrome.kill("SIGKILL"), 5000);
+    await closed;
+    clearTimeout(timer);
+  };
+  return { send, run, close };
 }
 
 /// The link of a `viberdb web` started on the copy `copy`.
@@ -116,7 +123,7 @@ async function pictures(lang, out) {
   } finally {
     web?.close();
     await chrome?.close();
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 20 });
   }
 }
 
