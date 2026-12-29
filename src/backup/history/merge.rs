@@ -430,6 +430,7 @@ pub(super) fn merge(
         Mode::Source => mark_from_source(con, &fates, source)?,
     }
     drop_maps(con)?;
+    sql::link_likes(con)?;
     let dropped = fates.iter().filter(|f| matches!(f.fate, Fate::Dropped) && f.token != 0).map(|f| f.token).collect();
     Ok(Merged { new_messages, carried, apart, dropped })
 }

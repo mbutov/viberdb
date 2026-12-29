@@ -101,3 +101,6 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
   deletion marks 59 before and after (none for an absence); the likes of the work computer, all on common
   messages, stay as the profile has them (FR-026), the 181 reactions of the 930 messages of the laptop come
   with them; `backup --check` clean; the next run from the 27.3 profile writes nothing.
+- [x] T018 A like of 27.x carried over came without its row of `LikeRelation` (`viber::merge::link_likes`): Viber,
+  when the history was put back into it, and the translation to 83 lost it. Copies made before get the rows at
+  the next update that writes. Found 2026-12-29 on the owner's copy (7 499 likes of a source)

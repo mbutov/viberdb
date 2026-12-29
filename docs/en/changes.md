@@ -3,6 +3,13 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.13.1 (not released yet)
+
+* `backup --add` (Viber 27 and older): a reaction taken from another source keeps its link to the message. The
+  commands showed such reactions, but Viber did not when the history was put back into it, and they were lost
+  when the copy went up to the database of Viber 29. The next update of a copy
+  that finds something new repairs the links.
+
 ## 0.13.0
 
 * The web interface has the address book ("Address book" over the list of chats): a search by a name or a phone,
