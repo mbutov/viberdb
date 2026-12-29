@@ -4,27 +4,27 @@ use crate::history::{Data, Query};
 use crate::viber::codes::{CALL, COMMUNITY, DELETED_FOR_EVERYONE, PIN};
 use serde_json::{Map, Value};
 
-const T0: i64 = 1_765_000_000_000;
-const MIN: i64 = 60_000;
-const NOW: i64 = 1_766_000_000_000;
+pub(super) const T0: i64 = 1_765_000_000_000;
+pub(super) const MIN: i64 = 60_000;
+pub(super) const NOW: i64 = 1_766_000_000_000;
 
 /// A message: id, minute, direction, chat, contact, token, code, body.
-type Row = (i64, i64, i64, i64, i64, i64, i64, &'static str);
+pub(super) type Row = (i64, i64, i64, i64, i64, i64, i64, &'static str);
 
 /// A history: contacts (id, name, number, mid), chats (id, name, token, flags, PGType), members,
 /// messages (id, minute, direction, chat, contact, token, code, body), reactions (id, minute, chat,
 /// contact, token, liked token).
 #[derive(Clone, Default)]
-struct Hist {
-    contacts: Vec<(i64, &'static str, &'static str, &'static str)>,
-    chats: Vec<(i64, &'static str, i64, i64, i64)>,
-    members: Vec<(i64, i64)>,
-    messages: Vec<Row>,
-    reactions: Vec<(i64, i64, i64, i64, i64, i64)>,
+pub(super) struct Hist {
+    pub(super) contacts: Vec<(i64, &'static str, &'static str, &'static str)>,
+    pub(super) chats: Vec<(i64, &'static str, i64, i64, i64)>,
+    pub(super) members: Vec<(i64, i64)>,
+    pub(super) messages: Vec<Row>,
+    pub(super) reactions: Vec<(i64, i64, i64, i64, i64, i64)>,
 }
 
 #[allow(clippy::too_many_lines, reason = "one scenario checked step by step")]
-fn make(path: &Path, split: bool, h: &Hist) {
+pub(super) fn make(path: &Path, split: bool, h: &Hist) {
     let con = Connection::open(path).unwrap();
     con.execute_batch(
         "create table Contact(ContactID INTEGER PRIMARY KEY, Name TEXT, ClientName TEXT, Number TEXT, MID TEXT);
@@ -152,7 +152,7 @@ fn make_sides(con: &Connection, h: &Hist) {
 
 /// The owner (1) and Alice (2) in a direct chat (10), Bob (3) with them in a group (20), a community
 /// (30) with a pin and four posts.
-fn first() -> Hist {
+pub(super) fn first() -> Hist {
     Hist {
         contacts: vec![
             (1, "Me", "+375000000001", "mid-me"),
@@ -177,16 +177,16 @@ fn first() -> Hist {
     }
 }
 
-struct Run {
+pub(super) struct Run {
     _dir: tempfile::TempDir,
-    history: PathBuf,
+    pub(super) history: PathBuf,
     built: Built,
 }
 
 use std::path::PathBuf;
 
 /// Builds the history of `profile` with `previous` (a history built the same way) carried over.
-fn run(split: bool, previous: Option<&Path>, profile: &Hist) -> Run {
+pub(super) fn run(split: bool, previous: Option<&Path>, profile: &Hist) -> Run {
     let dir = tempfile::tempdir().unwrap();
     let history = dir.path().join("history.db");
     make(&history, split, profile);
@@ -194,7 +194,7 @@ fn run(split: bool, previous: Option<&Path>, profile: &Hist) -> Run {
     Run { _dir: dir, history, built }
 }
 
-fn records(path: &Path, chat: i64, reactions: bool) -> Vec<Map<String, Value>> {
+pub(super) fn records(path: &Path, chat: i64, reactions: bool) -> Vec<Map<String, Value>> {
     let data = Data::open(path, Some("375000000001")).unwrap();
     let mut out = Vec::new();
     data.messages(&Query { chat_ids: Some(&[chat]), reactions, ..Default::default() }, |m| {
@@ -217,7 +217,7 @@ fn pairs(v: &[(&str, &str)]) -> Vec<(String, String)> {
     v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
 }
 
-fn both(check: impl Fn(bool, &str)) {
+pub(super) fn both(check: impl Fn(bool, &str)) {
     for (split, name) in [(true, "27.x"), (false, "29.x")] {
         check(split, name);
     }
@@ -816,7 +816,7 @@ fn a_newer_source_takes_the_history_up() {
 
 /// Makes the event `id` of the history at `path` an edit of the message `of` (Info.edit.token), as Viber
 /// writes one: an event of its own with the new text, the message itself showing it too.
-fn edit(path: &Path, split: bool, id: i64, of: i64) {
+pub(super) fn edit(path: &Path, split: bool, id: i64, of: i64) {
     let table = if split { "Messages" } else { "Events" };
     let info = format!(r#"{{"edit":{{"token":{of}}}}}"#);
     Connection::open(path)

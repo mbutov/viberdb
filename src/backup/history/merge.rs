@@ -18,7 +18,7 @@ use crate::viber::schema::Generation;
 
 /// Old chat -> the one chat of the new history that has messages of it (by token): a chat the sides do not
 /// name alike (one knows the person by the phone, the other by the Viber id) is found by its messages.
-fn by_tokens(mine: &[Msg], theirs: &[Msg]) -> HashMap<i64, i64> {
+pub(super) fn by_tokens(mine: &[Msg], theirs: &[Msg]) -> HashMap<i64, i64> {
     let at: HashMap<i64, i64> = mine.iter().filter(|m| m.token != 0).map(|m| (m.token, m.chat)).collect();
     let mut seen: HashMap<i64, HashSet<i64>> = HashMap::new();
     for m in theirs.iter().filter(|m| m.token != 0) {
@@ -289,9 +289,10 @@ fn pick(con: &Connection, lay: Generation, fates: &[Fated], event_ids: &mut Ids)
         fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_)) && f.token != 0).map(|f| f.token).collect();
     let mut picked = Picked::default();
     if lay == Generation::V27 {
-        picked.events = pick_likes(con, &carried, event_ids)?;
+        picked.events = pick_likes(con, &carried, &HashSet::new(), event_ids)?;
     } else {
-        picked.reactions = pick_reactions(con, &carried)?;
+        let used = if sql::has_reactions(con, "main")? { ids(con, sql::REACTION_IDS)? } else { HashSet::new() };
+        picked.reactions = pick_reactions(con, &carried, &mut Ids::new(used))?;
     }
     for f in fates {
         match f.fate {
@@ -308,14 +309,20 @@ fn pick(con: &Connection, lay: Generation, fates: &[Fated], event_ids: &mut Ids)
     Ok(picked)
 }
 
-/// 27.x: the like events of the previous history on the messages carried over (`carried`: their tokens).
-fn pick_likes(con: &Connection, carried: &HashSet<i64>, event_ids: &mut Ids) -> Result<BTreeMap<i64, i64>> {
+/// 27.x: the like events of the previous history on the messages carried over (`carried`: their tokens),
+/// without those of `known`.
+pub(super) fn pick_likes(
+    con: &Connection,
+    carried: &HashSet<i64>,
+    known: &HashSet<i64>,
+    event_ids: &mut Ids,
+) -> Result<BTreeMap<i64, i64>> {
     let mut st = con.prepare(sql::OLD_LIKES)?;
     let likes: Vec<(i64, String)> =
         st.query_map([], |r| Ok((r.get(0)?, sqlite::text(r.get_ref(1)?))))?.collect::<rusqlite::Result<_>>()?;
     let mut picked = BTreeMap::new();
     for (id, target) in likes {
-        if target.trim().parse::<i64>().is_ok_and(|t| carried.contains(&t)) {
+        if !known.contains(&id) && target.trim().parse::<i64>().is_ok_and(|t| carried.contains(&t)) {
             picked.insert(id, event_ids.take(id));
         }
     }
@@ -323,12 +330,15 @@ fn pick_likes(con: &Connection, carried: &HashSet<i64>, event_ids: &mut Ids) -> 
 }
 
 /// 29.x: the reactions of the previous history on the messages carried over (`carried`: their tokens).
-fn pick_reactions(con: &Connection, carried: &HashSet<i64>) -> Result<BTreeMap<i64, i64>> {
+pub(super) fn pick_reactions(
+    con: &Connection,
+    carried: &HashSet<i64>,
+    reaction_ids: &mut Ids,
+) -> Result<BTreeMap<i64, i64>> {
     let mut picked = BTreeMap::new();
     if !sql::has_reactions(con, "old")? || !sql::has_reactions(con, "main")? {
         return Ok(picked);
     }
-    let mut reaction_ids = Ids::new(ids(con, sql::REACTION_IDS)?);
     let mut st = con.prepare(sql::OLD_REACTIONS)?;
     let rows: Vec<(i64, i64)> = st
         .query_map([], |r| Ok((r.get(0)?, sqlite::json(r.get_ref(1)?).as_i64().unwrap_or(0))))?

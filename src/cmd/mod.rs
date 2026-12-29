@@ -23,6 +23,7 @@ mod links;
 mod members;
 mod messages;
 mod render;
+mod restore;
 mod search;
 mod sql;
 mod stats;
@@ -85,6 +86,8 @@ pub enum Command {
     Diff(diff::Params),
     /// remove chosen messages from a backup copy and the deletion journal of the cache, leaving no byte of them
     Forget(forget::Params),
+    /// make a database for Viber of the profile and what only a backup copy (--backup DIR) has; Viber is not changed
+    Restore(restore::Params),
     /// print the documentation for agents (llms.txt) from the binary
     Docs(docs::Params),
     /// copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
@@ -135,6 +138,11 @@ pub fn accepts(name: &str) -> Accepts {
             let args = Some("diff takes its sources as arguments: OLD [NEW], not --backup or --plain");
             Accepts { source: true, plain: args, backup: args, mcp: Some("diff compares sources given as arguments") }
         }
+        "restore" => Accepts {
+            plain: Some("restore fills the database of a Viber profile; it does not take --plain"),
+            mcp: writes,
+            ..all
+        },
         "docs" => Accepts { source: false, plain: None, backup: None, mcp: None },
         _ => Accepts { source: false, plain: None, backup: None, mcp: writes },
     }
@@ -162,6 +170,7 @@ impl Command {
             Command::Export(_) => "export",
             Command::Diff(_) => "diff",
             Command::Forget(_) => "forget",
+            Command::Restore(_) => "restore",
             Command::Docs(_) => "docs",
             Command::Install(_) => "install",
             Command::Upgrade(_) => "upgrade",
@@ -220,6 +229,7 @@ impl Command {
             Command::Export(p) => export::run(ctx, p, sink),
             Command::Diff(p) => diff::run(ctx, p, sink),
             Command::Forget(p) => forget::run(ctx, p, sink),
+            Command::Restore(p) => restore::run(ctx, p, sink),
             Command::Docs(p) => docs::run(p, sink),
             Command::Install(p) => install::run(p, sink),
             Command::Upgrade(p) => install::upgrade(p, sink),

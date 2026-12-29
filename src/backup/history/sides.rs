@@ -132,13 +132,23 @@ impl Mapping {
 
 /// `by_tokens`: old chat -> the one new chat that has messages of it, for a chat its key does not find.
 pub(super) fn map_sides(old: &Side, new: &Side, by_tokens: &HashMap<i64, i64>) -> Mapping {
+    let free = (Ids::new(new.contacts.keys().copied().collect()), Ids::new(new.chats.keys().copied().collect()));
+    map_sides_with(old, new, by_tokens, free)
+}
+
+/// `map_sides` with the ids to give to the contacts and the chats carried over.
+pub(super) fn map_sides_with(
+    old: &Side,
+    new: &Side,
+    by_tokens: &HashMap<i64, i64>,
+    (mut contact_ids, mut chat_ids): (Ids, Ids),
+) -> Mapping {
     let mut m = Mapping {
         contacts: BTreeMap::new(),
         kept_contacts: BTreeMap::new(),
         chats: BTreeMap::new(),
         kept_chats: BTreeMap::new(),
     };
-    let mut contact_ids = Ids::new(new.contacts.keys().copied().collect());
     for (&id, keys) in &old.contacts {
         // the same person by any of the keys (each is unique in Viber), else the same id without keys
         let found = match keys.is_empty() {
@@ -158,7 +168,6 @@ pub(super) fn map_sides(old: &Side, new: &Side, by_tokens: &HashMap<i64, i64>) -
             index.entry(key).or_insert(*id);
         }
     }
-    let mut chat_ids = Ids::new(new.chats.keys().copied().collect());
     for (&id, key) in &old.chats {
         let key = match key {
             ChatKey::Direct(c) => ChatKey::Direct(m.contacts.get(c).copied().unwrap_or(*c)),

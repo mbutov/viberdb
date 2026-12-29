@@ -34,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::Duration;
 
-pub use self::copy::{copy_to, fingerprint, in_memory};
+pub use self::copy::{copy_to, fingerprint, in_memory, write_out};
 pub use self::meta::Meta;
 pub use self::report::{Lag, Sync, SyncReport};
 use crate::base::error::{IoContext, Result};

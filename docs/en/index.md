@@ -878,8 +878,8 @@ not open by itself):
 Only a file made from a profile fits here. **Do not put a history of a backup copy** (`history-N.db` of
 `backup`, or `viberdb --backup DIR decrypt -o FILE`) **into Viber**: it has no triggers of Viber, so Viber would leave the
 rows of deleted messages behind; it has tables of viberdb that Viber does not know; the messages carried
-over from other sources may have ids below zero, which Viber never gives. The copy is for reading with
-viberdb. There is no command yet that turns a copy into a file for Viber.
+over from other sources may have ids below zero, which Viber never gives. To bring its history back use
+`restore`, below.
 
 Checked with Windows Viber 29.9.2 on an activated profile (2026-12-24): the history was kept and the
 file was encrypted with the machine-id key on the first start. Checked from another machine and an
@@ -888,6 +888,38 @@ profile of Viber 29.11 of the same account: Viber updated it to schema 86 and en
 of the Windows machine, every message was there. Received files are not in the database: copy
 `ViberDownloads` too. Not checked: a database of a newer Viber put under an older one (an older Viber
 does not update a newer schema; do not do it). Keep the copy from step 3 until the history looks right.
+
+### Bringing the history of a backup copy back into Viber
+
+After Viber was installed anew it has only a part of the history, the backup copy has all of it.
+`viberdb --backup DIR restore -o FILE` makes a database for Viber: that of the profile, every row of it as it
+is, and the messages, chats, contacts and reactions only the copy has. The profile and the copy are not
+changed; you put FILE in place yourself.
+
+```bash
+viberdb --backup /backup/viber restore --dry-run            # what would be added and what is left out
+viberdb --backup /backup/viber restore -o for-viber.db      # quit Viber first
+```
+
+1. Look at the counts of `--dry-run`.
+2. Quit Viber (from the tray icon) and run the command with `-o`: what Viber writes later is not in the file.
+3. Do what it prints: a safe copy of `viber.db`, `viber.db-wal` and `viber.db-shm` of the account, then the file
+   in their place as `viber.db`. To go back, put the safe copy back.
+
+* Left out: the messages you deleted in Viber (`--with-deleted` takes them), those deleted for everyone, and the
+  posts of communities and channels Viber has (it loads them itself).
+* `--chat CHAT` (repeatable), `--since`, `--until` - only a part of the copy.
+* Viber may keep one person as two contacts, by the phone and by the Viber id, with a chat each. `restore` prints
+  such pairs; `--join-chats` joins those the copy proves to be one person. The same name alone is no proof: such
+  pairs are only printed.
+* What was added is read and is not sent again. The history comes back on this computer only, Viber does not pass
+  it to the phone.
+* The files of messages are not in the database: `missing_files` counts the added messages whose file is not on this
+  computer.
+* The copy may be of an older Viber than the profile, not of a newer one: update Viber first.
+* Output: records with `what`, `count` (`messages`, `reactions`, `chats`, `contacts`, `left_deleted`,
+  `left_deleted_everyone`, `left_community`, `unread`, `missing_files`) and for a pair of chats `joined`, `split` or
+  `same_name` with `chats` and `name`.
 
 ## Privacy
 

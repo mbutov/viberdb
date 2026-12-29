@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-29
 
-**Status**: Approved (2026-12-29)
+**Status**: Approved and implemented (2026-12-29); the live checks SC-002 and SC-003 are open
 
 **Input**: The owner had old histories merged into their live Viber by hand (scripts, 2026-12-29) and asked for the return of a copy's history into Viber as an idea to specify.
 
@@ -23,7 +23,7 @@
 - Viber takes a plain `viber.db` in place of its own and encrypts it at the first start (checked with 29.9.2 and 29.11, see "Moving the history into another Viber" in the documentation).
 - A history of a copy does not fit as it is: no triggers of Viber, tables of viberdb, ids below zero.
 - One person may be two contacts without a common key; that gave 10 split chats.
-- Viber gives ids with AUTOINCREMENT (`sqlite_sequence`); the order of messages in a chat depends on `TimeStamp` and `SortOrder`. How exactly each version sorts is to be checked live before the plan.
+- Viber gives ids with AUTOINCREMENT (`sqlite_sequence`); it sorts a chat by `SortOrder`, `TimeStamp` (its index), and `SortOrder` equals `Token` in all of 182 930 events of a real history of schema 69: a message brought back with its own values is in its place.
 - An older Viber does not open the schema of a newer one.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -73,7 +73,7 @@ With `--join-chats` the two one-to-one chats of the same person become one.
 ### Edge Cases
 
 - The schema of the copy is newer than that of the profile: an error that asks to update Viber first. An older one is taken up as in `backup`.
-- Viber runs, or writes after the file was made: messages that came later would be missing from the file. The steps say to quit Viber first; `restore` warns when the journal of the profile is not empty.
+- Viber runs, or writes after the file was made: messages that came later would be missing from the file. The steps say to quit Viber first; `restore` warns when Viber wrote into its journal within the last two minutes (the journal stays after Viber quits, so its presence says nothing).
 - The profile is of another account than the copy: an error.
 - `-o` names an existing file or a path inside a Viber profile: an error.
 - A copy of several accounts: the account of the profile is taken.
@@ -85,12 +85,12 @@ With `--join-chats` the two one-to-one chats of the same person become one.
 ### Functional Requirements
 
 - **FR-001**: `restore` MUST take the copy from `--backup DIR` and the profile from `--profile` (or the default one), and write a plain database to `-o FILE`, accessible only to the owner. It MUST NOT write into the profile or the copy.
-- **FR-002**: The base of the file MUST be the database of the profile with its schema, triggers, settings, read marks and pending uploads; no row of it is changed or removed, except by `--join-chats` for the joined contacts and chats, and the counters of ids.
+- **FR-002**: The base of the file MUST be the database of the profile with its schema, triggers, settings, read marks and pending uploads; no row of it is changed or removed, except the counters of ids, the read mark of a chat that got messages (FR-007), and by `--join-chats` the joined contacts and chats.
 - **FR-003**: Contacts and chats MUST be matched by the rules of the merge of sources (spec 004), messages by token.
 - **FR-004**: Added rows MUST get new positive ids above the counters of the profile, and the order values that put them in their place by time.
 - **FR-005**: The file MUST have no tables or marks of viberdb.
 - **FR-006**: Messages the owner deleted MUST stay out, unless `--with-deleted` is given; posts of communities the profile has MUST stay out.
-- **FR-007**: Added messages MUST NOT be shown as unread, and MUST NOT be put into a queue of sending.
+- **FR-007**: Added messages MUST NOT be shown as unread (where the profile has unread messages of its own in the chat, its read mark stays and the command prints how many added ones are after it), and MUST NOT be put into a queue of sending.
 - **FR-008**: Before the file gets its name, `restore` MUST check it: integrity, foreign keys not worse than in the profile, every row of the profile present, no message twice. When a check fails, no file is given.
 - **FR-009**: The command MUST print the counts of User Story 2 (also as JSON and TSV) and the steps to put the file in place, the safe copy of the profile first and the way back.
 - **FR-010**: It MUST NOT be a tool of the MCP server; the agent documentation MUST say that an agent runs it only when the owner asks, and does not replace the file in the profile unless told to.

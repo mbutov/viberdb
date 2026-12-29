@@ -24,7 +24,7 @@ fn temp_map<'a>(con: &Connection, name: &str, pairs: impl IntoIterator<Item = (&
 
 /// The temporary map of ids that picks the rows of a table carried over: the contacts and chats the
 /// profile does not have, the messages and reactions picked.
-fn picks(of: Id) -> &'static str {
+pub(super) fn picks(of: Id) -> &'static str {
     match of {
         Id::Contact => "vdb_kept_contacts",
         Id::Chat => "vdb_kept_chats",
@@ -46,7 +46,7 @@ fn translates(of: Id) -> &'static str {
 /// Copies the rows of `old.<table>` whose key is in its pick map into `main.<table>`, with the key set to
 /// the new id and the columns referring to other rows translated through their maps; only the columns
 /// both tables have.
-fn carry(con: &Connection, t: &Table, pick: &str) -> Result<usize> {
+pub(super) fn carry(con: &Connection, t: &Table, pick: &str) -> Result<usize> {
     let Table { name: table, key, refs, unique, ignore, nameless, .. } = *t;
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
@@ -83,15 +83,20 @@ fn carry(con: &Connection, t: &Table, pick: &str) -> Result<usize> {
     Ok(con.execute(&sql, [])?)
 }
 
-/// The maps of ids as temporary tables (dropped by `drop_maps`), the rows the previous content replaces
-/// deleted, then the rows of every table carried over.
-pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked: &Picked) -> Result<()> {
+/// The maps of ids as temporary tables (dropped by `drop_maps`).
+pub(super) fn temp_maps(con: &Connection, map: &Mapping, picked: &Picked) -> Result<()> {
     temp_map(con, "vdb_contacts", &map.contacts)?;
     temp_map(con, "vdb_chats", &map.chats)?;
     temp_map(con, "vdb_kept_contacts", &map.kept_contacts)?;
     temp_map(con, "vdb_kept_chats", &map.kept_chats)?;
     temp_map(con, "vdb_events", &picked.events)?;
-    temp_map(con, "vdb_reactions", &picked.reactions)?;
+    temp_map(con, "vdb_reactions", &picked.reactions)
+}
+
+/// The maps of ids as temporary tables, the rows the previous content replaces deleted, then the rows of every
+/// table carried over.
+pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked: &Picked) -> Result<()> {
+    temp_maps(con, map, picked)?;
     for id in &picked.replaced {
         for delete in sql::delete_message(lay) {
             con.execute(delete, [id])?;

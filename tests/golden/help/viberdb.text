@@ -21,6 +21,7 @@ Commands:
   export       write chats into DIR as pages a browser opens without viberdb, with their files and JSON Lines
   diff         what changed from one source to another: new messages, edits, deletions with the content kept
   forget       remove chosen messages from a backup copy and the deletion journal of the cache, leaving no byte of them
+  restore      make a database for Viber of the profile and what only a backup copy (--backup DIR) has; Viber is not changed
   docs         print the documentation for agents (llms.txt) from the binary
   install      copy this binary into ~/.local/bin (or DIR) to run it as `viberdb`, with its files
   upgrade      replace this binary with the newest release (sha256-checked)
