@@ -81,6 +81,28 @@ fn the_site_has_the_same_pages_and_headings_in_both_languages() {
     }
 }
 
+/// Every page is in `docs --full` and in the llms-full.txt of the site, but those that repeat others in short.
+#[test]
+fn the_whole_documentation_has_every_page() {
+    const REPEAT: [&str; 3] = ["decrypt-viber-db", "export-viber-chats", "viber-mcp-server"];
+    let site = include_str!("../.github/workflows/site.yml");
+    let listed = site.lines().find_map(|l| l.trim().strip_prefix("for f in index ")).expect("the list of site.yml");
+    for lang in ["en", "ru"] {
+        let out = Command::new(BIN).args(["docs", "--full", "--lang", lang]).output().unwrap();
+        let full = String::from_utf8(out.stdout).unwrap();
+        for page in pages(lang) {
+            let name = page.trim_end_matches(".md");
+            if REPEAT.contains(&name) {
+                continue;
+            }
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs").join(lang).join(&page);
+            let text = std::fs::read_to_string(path).unwrap();
+            assert!(full.contains(text.trim_end()), "docs --full --lang {lang} has no {page}");
+            assert!(name == "index" || listed.split([' ', ';']).any(|w| w == name), "site.yml does not list {name}");
+        }
+    }
+}
+
 #[test]
 fn llms_txt_has_the_same_headings_in_both_languages() {
     assert_eq!(
