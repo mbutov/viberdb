@@ -178,6 +178,16 @@ export class Element extends Node {
     this.#listeners.set(type, [...(this.#listeners.get(type) || []), f]);
   }
 
+  /// The fields of a form.
+  get elements() {
+    return [...this.below()].filter((e) => ["INPUT", "SELECT", "BUTTON"].includes(e.tagName));
+  }
+
+  /// The fields of the tests hold nothing the browser would refuse.
+  checkValidity() {
+    return true;
+  }
+
   /// Runs the listeners of an event on this element and the ones above it.
   fire(type) {
     const e = { type, target: this, preventDefault() {} };

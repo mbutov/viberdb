@@ -129,14 +129,27 @@ function node(v, m) {
 }
 
 /// A page of the records of the chat: the first `size` of a time (`since`), else the last ones. A full page without
-/// a new message (only reactions, or many messages of one time) is asked again larger, or the paging would end there.
+/// a new message (only reactions, or many messages of one time) is asked again larger, then from where it ended, or
+/// the paging would end there; the records of every page asked are given, in their order.
 async function page(v, args, size) {
-  const cut = args.since ? {} : { last: size };
-  const d = await call("messages", { chat: String(v.chat.id), reactions: true, page: size, ...cut, ...args });
-  const full = d.records.length >= size;
-  const some = d.records.some((m) => m.type !== "reaction" && !v.items.has(key(m)));
-  if (full && !some && size < MAX_PAGE) return page(v, args, Math.min(size * 4, MAX_PAGE));
-  return { records: d.records, more: full && some };
+  const down = Boolean(args.since);
+  let passed = [];
+  for (;;) {
+    const d = await call("messages", { chat: String(v.chat.id), reactions: true, page: size, ...(down ? {} : { last: size }), ...args });
+    const full = d.records.length >= size;
+    const some = d.records.some((m) => m.type !== "reaction" && !v.items.has(key(m)));
+    if (full && !some && size < MAX_PAGE) {
+      size = Math.min(size * 4, MAX_PAGE);
+      continue;
+    }
+    const records = down ? [...passed, ...d.records] : [...d.records, ...passed];
+    if (!full || some) return { records, more: full };
+    const edge = down ? { since: at(d.records[d.records.length - 1], 0) } : { until: at(d.records[0], 1) };
+    // a whole page of one time: there is no way past it
+    if (edge.since === args.since && edge.until === args.until) return { records, more: false };
+    passed = records;
+    args = { ...args, ...edge };
+  }
 }
 
 /// Loads a page into the view `v` (the owner may open another chat meanwhile) and puts the new messages at the
@@ -163,7 +176,7 @@ async function load(v, args, where, size = PAGE) {
       v.order.push(...fresh.map(key));
       v.feed.append(...nodes);
     }
-    for (const r of reactions) addReaction(v, r);
+    for (const target of new Set(reactions.map((r) => keepReaction(v, r)))) showUnder(v, target);
     emptyLine(v);
     days(v);
     return d.more;
@@ -224,7 +237,7 @@ export function appendLive(m) {
   const v = view;
   if (!v || String(m.chat_id) !== String(v.chat.id)) return false;
   if (m.type === "reaction") {
-    addReaction(v, m);
+    showUnder(v, keepReaction(v, m));
     return true;
   }
   const k = key(m);
@@ -260,16 +273,20 @@ export function appendLive(m) {
   return true;
 }
 
-/// Keeps a reaction (once: a page asked again brings it again) and shows it under its message when that is
-/// loaded, now or later.
-function addReaction(v, r) {
+/// Keeps a reaction (once: a page asked again brings it again); the token of its message, null when nothing changed.
+function keepReaction(v, r) {
   const target = reactionTarget(r);
-  if (!target) return;
+  if (!target) return null;
   const known = v.reactions.get(target) || new Map();
-  if (known.has(key(r))) return;
+  if (known.has(key(r))) return null;
   known.set(key(r), r);
   v.reactions.set(target, known);
-  const item = v.items.get("t" + target);
+  return target;
+}
+
+/// Shows the reactions known under their message when that is loaded, now or later.
+function showUnder(v, target) {
+  const item = target && v.items.get("t" + target);
   if (item) showReactions(v, item.node, target);
 }
 

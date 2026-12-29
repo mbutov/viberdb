@@ -1479,6 +1479,16 @@ fn follow_options() {
     assert!(rc == 1 && err.contains("cannot be used with"), "{err}");
 }
 
+/// A source merged by a version that took less from it is merged once more, and only once.
+fn a_source_an_older_version_took_less_from(v: &Viber, src: &str) {
+    let manifest = v.backup_dir().join("viberdb-backup.json");
+    let text = fs::read_to_string(&manifest).unwrap();
+    assert!(text.contains("|sides"), "{text}");
+    fs::write(&manifest, text.replace("|sides", "")).unwrap();
+    assert!(v.backup(&["--add", src])[1]["bytes"].as_i64() > Some(0));
+    assert_eq!(v.backup(&["--add", src])[1]["bytes"].as_i64(), Some(0));
+}
+
 #[test]
 fn an_account_only_a_source_has_gets_its_own_history() {
     // the other machine had two accounts; this profile has the first one only (spec 004 FR-004)
@@ -1510,6 +1520,8 @@ fn an_account_only_a_source_has_gets_its_own_history() {
     v.backup(&[]);
     assert_eq!(fs::read(v.backup_dir().join(entry(&v.manifest())["history"].as_str().unwrap())).unwrap(), before);
     assert_eq!(check(&v, false), (0, vec![]));
+
+    a_source_an_older_version_took_less_from(&v, src);
 
     // no profile on the machine (FR-024): the sources alone, with a warning; without --add it fails
     let empty = v.dir.path().join("no-profile");

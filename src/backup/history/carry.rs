@@ -46,8 +46,8 @@ fn translates(of: Id) -> &'static str {
 /// Copies the rows of `old.<table>` whose key is in its pick map into `main.<table>`, with the key set to
 /// the new id and the columns referring to other rows translated through their maps; only the columns
 /// both tables have.
-fn carry(con: &Connection, t: &Table) -> Result<usize> {
-    let Table { name: table, key, of, refs, unique, ignore, nameless } = *t;
+fn carry(con: &Connection, t: &Table, pick: &str) -> Result<usize> {
+    let Table { name: table, key, refs, unique, ignore, nameless, .. } = *t;
     let theirs = columns(con, "old", table)?;
     let cols: Vec<String> = columns(con, "main", table)?.into_iter().filter(|c| theirs.contains(c)).collect();
     if cols.is_empty() {
@@ -78,7 +78,7 @@ fn carry(con: &Connection, t: &Table) -> Result<usize> {
         if ignore { "or ignore " } else { "" },
         names.join(", "),
         exprs.join(", "),
-        picks(of)
+        pick
     );
     Ok(con.execute(&sql, [])?)
 }
@@ -98,9 +98,9 @@ pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked
         }
     }
     for t in sql::carried(lay) {
-        carry(con, &t)?;
+        carry(con, &t, picks(t.of))?;
     }
-    for insert in sql::carry_metadata(con, "temp.vdb_kept_chats", "temp.vdb_kept_contacts")? {
+    for insert in sql::carry_metadata(con, "temp.vdb_kept_chats", "temp.vdb_contacts")? {
         con.execute(&insert, [])?;
     }
     // what only the other history knows of a contact both have (004 FR-027)
@@ -110,6 +110,21 @@ pub(super) fn copy_rows(con: &Connection, lay: Generation, map: &Mapping, picked
         con.execute(&update, [])?;
     }
     con.execute_batch("drop table temp.vdb_found_contacts")?;
+    Ok(())
+}
+
+/// The side tables of the messages of `known` (id in `old`, id in the history), which the history got from a source
+/// without them (004 FR-028): a message that has rows in a table keeps them.
+pub(super) fn fill_sides(con: &Connection, lay: Generation, known: &[(i64, i64)]) -> Result<()> {
+    for t in sql::carried(lay).iter().filter(|t| t.nameless) {
+        if columns(con, "main", t.name)?.is_empty() {
+            continue;
+        }
+        let has = super::ids(con, &format!("select \"{}\" from main.\"{}\"", t.key, t.name))?;
+        temp_map(con, "vdb_known", known.iter().filter(|(_, n)| !has.contains(n)).map(|(o, n)| (o, n)))?;
+        carry(con, t, "vdb_known")?;
+    }
+    con.execute_batch("drop table if exists temp.vdb_known")?;
     Ok(())
 }
 

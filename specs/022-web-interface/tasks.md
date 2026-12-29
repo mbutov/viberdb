@@ -277,6 +277,8 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   through the page against 0.42 s by the command. Linux live updates on the laptop left): the laptop (Linux, profile, live updates in the test chat), the VM
   (Windows, profile), the work machine (`--backup`, the service state, `backup --follow --web` for a day), the
   Mac mini (macOS, a copy of ...851); the times of SC-001 and SC-002 noted here, counts only
+- [x] T065 [US6] "Cancel the export" (`/api/export/<id>/stop`); [US1] the address opened by `hashchange` (FR-023), the
+  paging past more than 1000 reactions in a row, the reactions of a page drawn once per message
 
 ## Dependencies
 

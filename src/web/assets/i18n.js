@@ -47,7 +47,7 @@ const TEXTS = {
     export_messages: "Preparing the export: chat {chat} of {chats}, messages {done} of {of}, files {files}...",
     export_pages: "Preparing the export: chat {chat} of {chats}, writing the pages of {of} messages, files {files}...",
     export_download: "The archive is being downloaded: files {done} of {of}...", export_done: "The archive is downloaded.",
-    export_stopped: "The export was stopped.", export_failed: "The export failed:", export_lost: "the server does not answer",
+    export_stopped: "The export was stopped.", export_cancel: "Cancel the export", export_failed: "The export failed:", export_lost: "the server does not answer",
     updating: "Updating...", restarting: "Updated to {new}; starting it...", update_failed: "The update failed:",
   },
   ru: {
@@ -96,7 +96,7 @@ const TEXTS = {
     export_messages: "Выгрузка готовится: чат {chat} из {chats}, сообщений {done} из {of}, файлов {files}...",
     export_pages: "Выгрузка готовится: чат {chat} из {chats}, пишутся страницы, сообщений {of}, файлов {files}...",
     export_download: "Архив скачивается: файлов {done} из {of}...", export_done: "Архив скачан.",
-    export_stopped: "Выгрузка остановлена.", export_failed: "Выгрузить не удалось:", export_lost: "сервер не отвечает",
+    export_stopped: "Выгрузка остановлена.", export_cancel: "Отменить выгрузку", export_failed: "Выгрузить не удалось:", export_lost: "сервер не отвечает",
     updating: "Обновление...", restarting: "Обновлено до {new}; запускается...", update_failed: "Обновить не удалось:",
   },
 };

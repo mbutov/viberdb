@@ -1,6 +1,6 @@
 {
   "name": "viberdb",
-  "version": "0.13.2",
+  "version": "0.13.3",
   "description": "Read the history of Viber Desktop from the command line and from agents (MCP server): search, export, backup. Read only, offline.",
   "keywords": ["viber", "viber-desktop", "history", "export", "backup", "mcp", "mcp-server", "cli"],
   "license": "MIT",
@@ -19,9 +19,9 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@viberdb/darwin-arm64": "0.13.2",
-    "@viberdb/linux-x64": "0.13.2",
-    "@viberdb/win32-x64": "0.13.2"
+    "@viberdb/darwin-arm64": "0.13.3",
+    "@viberdb/linux-x64": "0.13.3",
+    "@viberdb/win32-x64": "0.13.3"
   },
   "publishConfig": {
     "access": "public"

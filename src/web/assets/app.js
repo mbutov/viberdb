@@ -1,7 +1,7 @@
 // The web interface of viberdb (spec 022). The history goes into the page only as text: elements are made
 // with the DOM API and filled with textContent, never parsed as markup (FR-014).
 import { setLanguage, language, t } from "/assets/i18n.js";
-import { loadChats } from "/assets/chats.js";
+import { loadChats, openWanted } from "/assets/chats.js";
 import { openContacts } from "/assets/contacts.js";
 import { startSearch } from "/assets/search.js";
 import { follow } from "/assets/live.js";
@@ -145,6 +145,13 @@ function init() {
   loadAbout();
   loadState();
   setInterval(loadAbout, 3600 * 1000);
+  openAddress();
+  // the address changed by the owner, a bookmark or a link: the page itself changes it without this event
+  window.addEventListener("hashchange", () => openWanted() || openAddress());
+}
+
+/// Opens the address book or the search the address names; a chat opens with the list of chats.
+function openAddress() {
   if (window.location.hash === "#contacts") openContacts();
   const wanted = /^#search=(.*)$/.exec(window.location.hash);
   if (wanted) {

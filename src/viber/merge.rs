@@ -109,7 +109,8 @@ pub fn nameless_rowid(table: &str) -> String {
 }
 
 /// Statements that carry over what Viber keeps by the token of a chat or of a contact (004 FR-028), of the chats
-/// of `chats` and the contacts of `contacts`, temporary tables with the column `old`; a value `main` has stays.
+/// of `chats` and the contacts of `contacts`, temporary tables with the column `old`; a value `main` has stays. A
+/// contact both histories have gets what only the other one knows, as with its names (FR-027).
 /// The token of a direct chat is a key of the other person.
 pub fn carry_metadata(con: &Connection, chats: &str, contacts: &str) -> Result<Vec<String>> {
     let theirs = columns(con, "old", "Contact")?;
@@ -127,7 +128,8 @@ pub fn carry_metadata(con: &Connection, chats: &str, contacts: &str) -> Result<V
         if has_column(con, "main", table, token)? && has_column(con, "old", table, token)? && !tokens.is_empty() {
             out.push(format!(
                 "insert or ignore into main.{table} (rowid, {token}, Type, Value)
-                 select {}, o.{token}, o.Type, o.Value from old.{table} o where o.{token} in ({})",
+                 select {}, o.{token}, o.Type, o.Value from old.{table} o where o.{token} in ({})
+                    and not exists (select 1 from main.{table} m where m.{token} = o.{token} and m.Type = o.Type)",
                 nameless_rowid(table),
                 tokens.join(" union ")
             ));

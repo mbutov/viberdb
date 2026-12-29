@@ -66,7 +66,7 @@ pub struct AccountEntry {
     pub schema_changes: Vec<Kept>,
     pub unsupported: Vec<Kept>,
     pub files: Vec<FileEntry>,
-    /// the sources added with `backup --add` (spec 004): `<path>|<size>|<mtime>` of the history taken
+    /// the sources added with `backup --add` (spec 004): `<path>|<size>|<mtime>|<what was taken>` of the history taken
     /// from each, so that the same source again changes nothing (FR-015)
     pub sources: Vec<String>,
     /// the chat filter the history was built under (spec 021, `ChatFilter::describe`); empty for none, and then
