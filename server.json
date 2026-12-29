@@ -8,13 +8,13 @@
     "url": "https://github.com/mbutov/viberdb",
     "source": "github"
   },
-  "version": "0.13.4",
+  "version": "0.13.3",
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "viberdb",
-      "version": "0.13.4",
+      "version": "0.13.3",
       "packageArguments": [
         {
           "type": "positional",
