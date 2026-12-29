@@ -74,9 +74,9 @@ fn the_site_has_the_same_pages_and_headings_in_both_languages() {
         );
     }
     for lang in ["en", "ru"] {
-        let index = std::fs::read_to_string(root.join(lang).join("index.md")).unwrap();
+        let usage = std::fs::read_to_string(root.join(lang).join("usage.md")).unwrap();
         for c in commands() {
-            assert!(index.contains(&format!("`{c}")), "docs/{lang}/index.md does not mention the command {c}");
+            assert!(usage.contains(&format!("`{c}")), "docs/{lang}/usage.md does not mention the command {c}");
         }
     }
 }

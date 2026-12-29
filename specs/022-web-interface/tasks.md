@@ -262,7 +262,7 @@ of the service. A plain copy is not followed (it does not change, `events` does 
 
 ## Phase 10: Polish and cross-cutting
 
-- [ ] T036 [P] `docs/en/web.md`, `docs/ru/web.md` (a page "Web interface": start, safety, the network mode,
+- [x] T036 [P] `docs/en/web.md`, `docs/ru/web.md` (a page "Web interface": start, safety, the network mode,
   the service), links from `index.md`, `docs/{en,ru}/changes.md`, `llms.txt`, `llms.ru.txt`, the skill
   (`skills/viberdb/SKILL.md`: an agent starts `web` only when the owner asks), `AGENTS.md` (the layer in
   detail)

@@ -243,7 +243,13 @@ Viber их записал. Курсор - `EVENT.REACTION.DELETION` (три чи
 
 ## Документация
 
-- [Документация](https://mbutov.github.io/viberdb/ru/): установка, команды, профили и копии с других машин (также [на английском](https://mbutov.github.io/viberdb/))
+- [Документация](https://mbutov.github.io/viberdb/ru/): главная, приватность, если что-то не так (также [на английском](https://mbutov.github.io/viberdb/))
+- [Установка](https://mbutov.github.io/viberdb/ru/install/): все системы, новые версии
+- [Как пользоваться](https://mbutov.github.io/viberdb/ru/usage/): команды с примерами
+- [Веб-интерфейс](https://mbutov.github.io/viberdb/ru/web/): история в браузере
+- [Резервная копия](https://mbutov.github.io/viberdb/ru/backup/): копия, служба, объединение, `forget`, `restore`
+- [Профили и копии](https://mbutov.github.io/viberdb/ru/profiles/): другой аккаунт или машина, перенос истории
+- [Работа с агентом](https://mbutov.github.io/viberdb/ru/agents/): правила, скилл, сервер MCP
 - [Ключи](https://mbutov.github.io/viberdb/ru/keys/): как вычисляется ключ в каждой системе
 - [База](https://mbutov.github.io/viberdb/ru/schema/): таблицы базы Viber для `sql`
 - [Коды](https://mbutov.github.io/viberdb/ru/codes/): типы сообщений, состояния, флаги, роли, звонки, реакции

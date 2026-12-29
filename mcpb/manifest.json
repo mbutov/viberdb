@@ -10,7 +10,7 @@
     "url": "https://github.com/mbutov"
   },
   "homepage": "https://mbutov.github.io/viberdb/",
-  "documentation": "https://mbutov.github.io/viberdb/#working-with-an-agent",
+  "documentation": "https://mbutov.github.io/viberdb/agents/",
   "support": "https://github.com/mbutov/viberdb/issues",
   "repository": {
     "type": "git",
