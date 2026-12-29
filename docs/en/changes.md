@@ -3,9 +3,10 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.14.1 (not released yet)
+## 0.14.1
 
 * The web interface in Russian: for whom a message was deleted in Viber ("for me", "for everyone") is in Russian too.
+* The documentation has new pictures of the web interface, the address book among them.
 
 ## 0.14.0
 
