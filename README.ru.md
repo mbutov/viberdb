@@ -74,6 +74,8 @@ vscode, cursor, claude-code). В реестре MCP сервер называе�
 
 - [Главная](https://mbutov.github.io/viberdb/ru/) - установка, команды, резервная копия, работа с агентом, сервер MCP,
   профили с других машин, приватность
+- [Расшифровать viber.db](https://mbutov.github.io/viberdb/ru/decrypt-viber-db/), [выгрузить чаты Viber](https://mbutov.github.io/viberdb/ru/export-viber-chats/),
+  [MCP-сервер для Viber](https://mbutov.github.io/viberdb/ru/viber-mcp-server/) - по шагам
 - [Версии](https://mbutov.github.io/viberdb/ru/changes/) - история версий
 - [Ключи](https://mbutov.github.io/viberdb/ru/keys/) - ключ `viber.db` и откуда он берётся
 - [База](https://mbutov.github.io/viberdb/ru/schema/) - таблицы базы Viber

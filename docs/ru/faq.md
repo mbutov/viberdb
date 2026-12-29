@@ -31,12 +31,13 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 ```
 
 Копии с другой машины нужен её идентификатор (`--machine-id`): см.
-[профили и копии](index.md#профили-и-копии).
+[как расшифровать viber.db](decrypt-viber-db.md).
 
 ## Как выгрузить чаты Viber Desktop?
 
 `viberdb export "Алиса" -o ./alice` пишет чат HTML-страницами, которые открываются в любом браузере, с
-полученными файлами и сообщениями в JSON Lines. См. [выгрузку чатов](index.md#выгрузка-чатов).
+полученными файлами и сообщениями в JSON Lines. См.
+[как выгрузить чаты Viber](export-viber-chats.md).
 
 ## Как сделать резервную копию истории Viber Desktop?
 
@@ -75,7 +76,7 @@ viberdb decrypt -o viber-plain.db     # обычная копия SQLite для 
 `npx skills add mbutov/viberdb`, и агент сам вызывает команды viberdb. Приложениям без терминала (Claude
 Desktop, Cursor, VS Code) нужен сервер MCP: `viberdb install --mcp claude-desktop` или `viberdb.mcpb` из
 выпуска. Ставить и то и другое не нужно. См. [работу с агентом](index.md#работа-с-агентом) и
-[сервер MCP](index.md#сервер-mcp).
+[MCP-сервер для Viber](viber-mcp-server.md).
 
 ## Какие версии Viber читаются?
 
