@@ -3,10 +3,11 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.14.2 (not released yet)
+## 0.14.2
 
 * The documentation is split into pages: installation, usage, web interface, backup copy, profiles, agents;
   `viberdb docs --full` and `docs --section` have them all.
+* The table of commands names `forget` and `restore` too.
 
 ## 0.14.1
 
