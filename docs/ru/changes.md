@@ -3,7 +3,7 @@
 Релизы: <https://github.com/mbutov/viberdb/releases>. Числа в скобках - запросы на слияние и задачи
 [репозитория](https://github.com/mbutov/viberdb).
 
-## 0.14.0 (ещё не выпущена)
+## 0.14.0
 
 * `viberdb --backup DIR restore -o FILE` делает для Viber базу из базы профиля и того, что есть только в резервной
   копии: история возвращается в установленный заново Viber. `--dry-run` показывает числа; `--with-deleted`, `--chat`,

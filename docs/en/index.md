@@ -917,6 +917,8 @@ viberdb --backup /backup/viber restore -o for-viber.db      # quit Viber first
 * The files of messages are not in the database: `missing_files` counts the added messages whose file is not on this
   computer.
 * The copy may be of an older Viber than the profile, not of a newer one: update Viber first.
+* Checked with Windows Viber 29.11 (2026-12-29): it took the file, showed the chats in order, sent a new message and
+  sent nothing old again. Not checked in Viber 27.x and older: there keep the safe copy of step 3 with special care.
 * Output: records with `what`, `count` (`messages`, `reactions`, `chats`, `contacts`, `left_deleted`,
   `left_deleted_everyone`, `left_community`, `unread`, `missing_files`) and for a pair of chats `joined`, `split` or
   `same_name` with `chats` and `name`.
