@@ -4,18 +4,18 @@
 
 **Created**: 2026-12-29
 
-**Status**: Draft (waits for the owner's approval)
+**Status**: Approved (2026-12-29)
 
 **Input**: The owner had old histories merged into their live Viber by hand (scripts, 2026-12-29) and asked for the return of a copy's history into Viber as an idea to specify.
 
 ## Clarifications
 
-### Open questions (for the owner; the text below follows the recommended answers)
+### Session 2026-12-29 (the owner approved the proposed answers)
 
-- Q1: The messages the owner deleted in Viber: leave them out unless `--with-deleted` is given? Recommended: yes. A message deleted for everyone comes back in no case: Viber has its row.
-- Q2: The two one-to-one chats of one person (one known by the phone, one by the Viber id): join them by themselves when the match is certain, or only with `--join-chats`? Recommended: only report the pairs, join with `--join-chats`: a wrong join cannot be taken apart in Viber.
-- Q3: Posts of communities and channels Viber already has: leave them out? Recommended: yes, as in the merge by hand; Viber loads them from its server by itself.
-- Q4: Should viberdb also put the file into the profile? Recommended: no. The constitution (I) forbids writing into a profile; the command prints the steps.
+- Q: The messages the owner deleted in Viber: leave them out unless `--with-deleted` is given? -> A: Yes. A message deleted for everyone comes back in no case: Viber has its row.
+- Q: The two one-to-one chats of one person (one known by the phone, one by the Viber id): join them by themselves when the match is certain, or only with `--join-chats`? -> A: Only report the pairs, join with `--join-chats`: a wrong join cannot be taken apart in Viber.
+- Q: Posts of communities and channels Viber already has: leave them out? -> A: Yes, as in the merge by hand; Viber loads them from its server by itself.
+- Q: Should viberdb also put the file into the profile? -> A: No. The constitution (I) forbids writing into a profile; the command prints the steps.
 
 ## Research
 
