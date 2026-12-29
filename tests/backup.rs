@@ -1998,6 +1998,49 @@ fn forget_refuses_an_empty_filter_and_an_unknown_chat() {
 }
 
 #[test]
+fn forget_a_chat_of_one_account_of_several() {
+    let v = Viber::new();
+    let config = rusqlite::Connection::open(v.profile.join("config.db")).unwrap();
+    config.execute(&format!("insert into Accounts values ('{OTHER}', 'Work', {TIMESTAMP}, 0)"), []).unwrap();
+    sample::write_live(&v.profile.join(OTHER), &v.enc_db, None);
+    v.backup(&[]);
+    let out = v.dir.path().join("export");
+    let out = out.to_str().unwrap();
+    let (rc, _, err) = v.run(&["--account", OTHER, "export", "--output", out, "10"]);
+    assert_eq!(rc, 0, "{err}");
+    let before = snapshot(&v.backup_dir());
+    // chat 10 is another chat in each account
+    let refused: [(&[&str], &str); 5] = [
+        (
+            &["--chat", "10"],
+            "'10' is a chat in several accounts (375000000001, 375000000009); choose one with --account",
+        ),
+        (&["--chat", "Alice", "--dry-run"], "is a chat in several accounts"),
+        (&["--chat", "10", "--account", "1"], "account 1 is not in the backup"),
+        (&["--chat", "10", "--account", ""], "--account is empty; nothing was removed"),
+        (&["--chat", "10", "--account", PHONE, "--export", out], "is an export of another account"),
+    ];
+    for (args, why) in refused {
+        let (rc, rows, err) = forget(&v, args);
+        assert_eq!((rc, rows.len()), (1, 0), "{args:?}: {rows:?}");
+        assert!(err.contains(why), "{args:?}: {err}");
+    }
+    assert_eq!(snapshot(&v.backup_dir()), before);
+    let phone = format!("+{OTHER}");
+    let (rc, rows, err) = forget(&v, &["--chat", "10", "--account", &phone, "--export", out]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(removed(&rows, "history") > 0 && removed(&rows, "export chat 10") > 0, "{rows:?}");
+    assert!(rows.iter().all(|r| r["account"] != PHONE), "{rows:?}");
+    let chats = |account: &str| v.on_copy(&["--account", account, "--format", "json", "chats"]).len();
+    assert_eq!((chats(PHONE), chats(OTHER)), (2, 1));
+    // now one account has it: no need to name the account
+    let (rc, rows, err) = forget(&v, &["--chat", "10"]);
+    assert_eq!(rc, 0, "{err}");
+    assert!(rows.iter().any(|r| r["account"] == PHONE && r["place"] == "history"), "{rows:?}");
+    assert_eq!((chats(PHONE), chats(OTHER)), (1, 1));
+}
+
+#[test]
 fn forget_in_an_export_takes_the_chat_named_and_no_other() {
     let v = Viber::new();
     v.backup(&[]);

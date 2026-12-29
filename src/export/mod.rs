@@ -360,6 +360,11 @@ pub struct Forgotten {
     pub files: usize,
 }
 
+/// The account of the export at `dir`; empty when it does not say.
+pub fn account_of(dir: &Path) -> Result<String> {
+    Ok(dir::marker_of(dir)?.1.account.trim_start_matches('+').to_string())
+}
+
 /// The id of the chat `spec` names in the export at `dir`, by the rules of `Data::resolve_chat` (an export has no
 /// phones of its chats); None when it has no such chat.
 pub fn find_chat(dir: &Path, spec: &str) -> Result<Option<i64>> {

@@ -219,7 +219,7 @@ impl Command {
             Command::Backup(p) => backup::run(ctx, p, sink),
             Command::Export(p) => export::run(ctx, p, sink),
             Command::Diff(p) => diff::run(ctx, p, sink),
-            Command::Forget(p) => forget::run(p, sink),
+            Command::Forget(p) => forget::run(ctx, p, sink),
             Command::Docs(p) => docs::run(p, sink),
             Command::Install(p) => install::run(p, sink),
             Command::Upgrade(p) => install::upgrade(p, sink),

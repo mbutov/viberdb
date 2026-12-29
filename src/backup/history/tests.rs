@@ -872,6 +872,30 @@ fn a_later_edit_of_a_source_wins_on_a_message_only_sources_had() {
 }
 
 #[test]
+fn an_edit_is_not_a_message_of_its_own_in_the_counts() {
+    // the counts of the manifest and of the report are those of the commands
+    both(|split, name| {
+        let mut h = first();
+        let shown = records(&run(split, None, &h).history, 10, false).len();
+        let plain = run(split, None, &h).built;
+        h.messages.push((11, 8, 0, 10, 2, 111, 1, "hi, edited"));
+        h.messages.push((12, 9, 0, 10, 2, 112, 1, "an edit whose message is not here"));
+        let source = run(split, None, &h);
+        edit(&source.history, split, 11, 101);
+        edit(&source.history, split, 12, 999);
+        let held = holding(&source.history).unwrap();
+        assert_eq!(held.messages, plain.messages + 1, "{name}");
+        assert_eq!(records(&source.history, 10, false).len(), shown + 1, "{name}: as the reading shows");
+        let copy = run(split, None, &first());
+        let added = add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!((added.messages, added.total), (1, plain.messages + 1), "{name}");
+        // the edit itself is in the copy: the message is edited there
+        let con = Connection::open(&copy.history).unwrap();
+        assert_eq!(count(&con, "select count(*) from Events where Token = 111").unwrap(), 1, "{name}");
+    });
+}
+
+#[test]
 fn what_the_owner_deleted_leaves_the_copy_where_the_policy_says() {
     // spec 020: Alice's "hi" deleted for everyone by her, the owner's own "hello" deleted for everyone by the
     // owner, Alice's "secret" deleted for the owner (the row is gone)

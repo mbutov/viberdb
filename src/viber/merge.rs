@@ -150,23 +150,28 @@ pub fn carry_metadata(con: &Connection, chats: &str, contacts: &str) -> Result<V
     Ok(out)
 }
 
-/// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code); on 27.x the calls too,
+/// The messages of `db` as (EventID, Token, ChatID, TimeStamp, Direction, code, the token of the message an
+/// edit changes or null); on 27.x the calls too,
 /// as messages of type CALL (as on 29.x and in the reading, spec 016 FR-011).
 pub fn messages(con: &Connection, generation: Generation, db: &str) -> Result<String> {
     Ok(match generation {
-        Generation::V29 => format!("select EventID, Token, ChatID, TimeStamp, Direction, MessageType from {db}.Events"),
+        Generation::V29 => format!(
+            "select EventID, Token, ChatID, TimeStamp, Direction, MessageType, {} from {db}.Events",
+            super::sql::edit_token("Info")
+        ),
         Generation::V27 => {
             let calls = if has_column(con, db, "Calls", "EventID")? {
                 format!(
-                    " union all select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, {CALL} from {db}.Events e \
+                    " union all select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, {CALL}, null from {db}.Events e \
                      join {db}.Calls c on c.EventID = e.EventID where e.Type = {EVENT_CALL}"
                 )
             } else {
                 String::new()
             };
             format!(
-                "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type from {db}.Events e \
-                 join {db}.Messages m on m.EventID = e.EventID where e.Type = {EVENT_MESSAGE}{calls}"
+                "select e.EventID, e.Token, e.ChatID, e.TimeStamp, e.Direction, m.Type, {} from {db}.Events e \
+                 join {db}.Messages m on m.EventID = e.EventID where e.Type = {EVENT_MESSAGE}{calls}",
+                super::sql::edit_token("m.Info")
             )
         }
     })

@@ -1,10 +1,10 @@
 //! `forget DIR`: chosen messages leave a backup copy and the deletion journal of the cache (spec 020 US2).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use clap::Args;
 
-use super::{Status, time_arg};
+use super::{Ctx, Status, time_arg};
 use crate::backup;
 use crate::base::error::{Result, fail};
 use crate::base::json::plain;
@@ -17,7 +17,8 @@ pub struct Params {
     /// the backup copy (made by `viberdb backup DIR`)
     #[arg(value_name = "DIR", required_unless_present = "exports")]
     pub dir: Option<String>,
-    /// a chat: id, name, part of the name or phone of a direct chat (repeatable)
+    /// a chat: id, name, part of the name or phone of a direct chat (repeatable); with several accounts in the copy
+    /// that have it, name one with --account
     #[arg(long, value_name = "CHAT")]
     pub chat: Vec<String>,
     /// from this time: YYYY-MM-DD[ HH:MM], local time
@@ -57,42 +58,63 @@ pub struct Params {
 }
 
 /// A filter given without a value (a variable of a script that is not set) would choose everything.
-fn check_values(p: &Params) -> Result<()> {
+fn check_values(p: &Params, account: Option<&String>) -> Result<()> {
     let lists = [("--chat", &p.chat), ("--origin", &p.origins)];
-    let times = [("--since", &p.since), ("--until", &p.until)];
+    let one = [("--since", p.since.as_ref()), ("--until", p.until.as_ref()), ("--account", account)];
     let empty = |s: &String| s.trim().is_empty();
     let list = lists.iter().find(|(_, l)| l.iter().any(empty)).map(|(o, _)| *o);
-    match list.or_else(|| times.iter().find(|(_, t)| t.as_ref().is_some_and(empty)).map(|(o, _)| *o)) {
+    match list.or_else(|| one.iter().find(|(_, t)| t.is_some_and(empty)).map(|(o, _)| *o)) {
         Some(option) => fail(format!("{option} is empty; nothing was removed")),
         None => Ok(()),
     }
 }
 
-/// The chats of `--chat` in each export of `--export`. A name neither the copy nor an export has, or that means
-/// several chats, is an error before anything is removed.
-fn chats_in_exports(p: &Params) -> Result<Vec<HashSet<i64>>> {
-    let mut left: Vec<&str> = p.chat.iter().map(String::as_str).collect();
+/// The chats of `--chat` in each export of `--export`. A name neither the copy nor an export has, that means
+/// several chats, or that several accounts have (an id is a number of its own in each), is an error before
+/// anything is removed.
+fn chats_in_exports(p: &Params, account: Option<&str>) -> Result<Vec<HashSet<i64>>> {
+    let mut holders = vec![BTreeSet::new(); p.chat.len()];
     if let Some(d) = &p.dir {
-        left = backup::forget::lacking(&abspath(expand_user(d)), &left)?;
+        holders = backup::forget::holders(&abspath(expand_user(d)), account, &p.chat)?;
     }
     let mut out = Vec::new();
     for e in &p.exports {
         let dir = abspath(expand_user(e));
+        let of = crate::export::account_of(&dir)?;
+        if let Some(a) = account.filter(|a| !of.is_empty() && of != *a) {
+            return fail(format!("{} is an export of another account, not of {a}; nothing was removed", dir.display()));
+        }
         let mut ids = HashSet::new();
-        for c in &p.chat {
+        for (c, found) in p.chat.iter().zip(&mut holders) {
             if let Some(id) = crate::export::find_chat(&dir, c)? {
                 ids.insert(id);
-                left.retain(|l| l != c);
+                found.insert(of.clone());
             }
         }
         out.push(ids);
     }
-    match left.first() {
-        Some(c) if p.dir.is_none() => {
+    for (c, found) in p.chat.iter().zip(&holders) {
+        check_holders(c, found, p.dir.is_some())?;
+    }
+    Ok(out)
+}
+
+/// One account has the chat `c`; `copy`: a backup copy was looked at, not only exports.
+fn check_holders(c: &str, found: &BTreeSet<String>, copy: bool) -> Result<()> {
+    // an export that does not say its account is of no other one
+    let accounts: Vec<&str> = found.iter().map(String::as_str).filter(|a| !a.is_empty()).collect();
+    if accounts.len() > 1 {
+        let list = accounts.join(", ");
+        return fail(format!(
+            "'{c}' is a chat in several accounts ({list}); choose one with --account; nothing was removed"
+        ));
+    }
+    match (found.is_empty(), copy) {
+        (false, _) => Ok(()),
+        (true, true) => fail(format!("no chat matches '{c}'; see `viberdb --backup DIR chats`; nothing was removed")),
+        (true, false) => {
             fail(format!("no chat matches '{c}' (an export knows its chats by id and name); nothing was removed"))
         }
-        Some(c) => fail(format!("no chat matches '{c}'; see `viberdb --backup DIR chats`; nothing was removed")),
-        None => Ok(out),
     }
 }
 
@@ -122,14 +144,17 @@ fn check_given(p: &Params) -> Result<()> {
     Ok(())
 }
 
-pub fn run(p: &Params, sink: &mut dyn Sink) -> Result<Status> {
-    check_values(p)?;
+pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    let account = ctx.source.account.as_ref();
+    check_values(p, account)?;
+    let account = account.map(|a| a.trim().trim_start_matches('+'));
     check_given(p)?;
-    let in_exports = chats_in_exports(p)?;
+    let in_exports = chats_in_exports(p, account)?;
     let (cfg, _) = crate::base::config::load();
     let config = backup::filter::ChatFilter::of_config(&cfg);
     let origins: Vec<String> = p.origins.iter().map(|o| crate::base::paths::show(&abspath(expand_user(o)))).collect();
     let filter = backup::forget::Filter {
+        account,
         chats: &p.chat,
         since: time_arg(p.since.as_deref())?,
         until: time_arg(p.until.as_deref())?,

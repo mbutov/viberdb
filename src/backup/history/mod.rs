@@ -7,6 +7,7 @@
 mod carry;
 mod in_place;
 mod merge;
+mod messages;
 mod sides;
 #[cfg(test)]
 mod tests;
@@ -18,11 +19,12 @@ use rusqlite::Connection;
 
 pub use self::in_place::update;
 pub use self::merge::Forget;
-use self::merge::{Mode, Skip, load_messages, merge};
+use self::merge::{Mode, Skip, merge};
+use self::messages::count_messages;
 use crate::base::error::Result;
 use crate::base::sqlite;
 use crate::viber::merge as sql;
-use crate::viber::schema::{Generation, columns, family, version as schema_version, viber_version};
+use crate::viber::schema::{columns, family, version as schema_version, viber_version};
 
 /// Version of the rules that build a history; a history of other rules is built again.
 pub const FORMAT: i64 = 1;
@@ -198,7 +200,7 @@ pub fn build_forgetting(
     let con = Connection::open(work)?;
     prepare(&con, skip)?;
     let mut dropped = Vec::new();
-    let mut new_messages = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
+    let mut new_messages = count_messages(&con, "main")?;
     if let Some(old) = old {
         let profile = schema_version(&con, "main");
         let history = describe(old)?.0;
@@ -288,7 +290,7 @@ pub fn start_from_source(part: &Path, source: Option<&str>) -> Result<Built> {
 /// What the history of `con` holds; no message is new.
 fn holds(con: &Connection) -> Result<Built> {
     Ok(Built {
-        messages: count_of(load_messages(con, Generation::of(con, "main")?, "main")?.len()),
+        messages: count_messages(con, "main")?,
         new_messages: 0,
         deleted: count(con, "select count(*) from ViberdbDeleted")?,
         schema: schema_version(con, "main"),
@@ -362,7 +364,7 @@ pub fn add_source_filtered(
     if attached != source {
         let _ = std::fs::remove_file(&attached);
     }
-    let total = count_of(load_messages(&con, Generation::of(&con, "main")?, "main")?.len());
+    let total = count_messages(&con, "main")?;
     Ok(Added { messages, total, apart, schema: schema_version(&con, "main") })
 }
 

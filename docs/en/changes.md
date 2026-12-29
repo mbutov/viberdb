@@ -23,6 +23,10 @@ issues of [the repository](https://github.com/mbutov/viberdb).
   and a chat that neither the copy nor the export has, or a name of several chats: before, it did nothing and said
   nothing. `forget --export --chat` takes the chat named, by the rules of the other commands, and not every chat with
   that text in its name.
+* `forget --account PHONE`: only this account of the copy. A `--chat` that several accounts of the copy have is an
+  error that names them: before, the chat with that id left every account, though it is another chat in each.
+* `backup` and `info --backup` count messages as `stats` and `chats` do: an edit is not a message of its own. The
+  number in the copy goes down once by the number of edits; nothing leaves the copy.
 * `backup` stops when the history of the copy is missing or damaged, instead of starting a new one without the messages
   deleted in Viber; `--force` goes on. A history changed by another program is taken with a line on stderr.
 * `events`, `watch` and the web interface no longer miss a deletion next to a message whose metadata is empty.

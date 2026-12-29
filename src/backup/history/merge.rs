@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use rusqlite::Connection;
 
 use super::carry::{carry_viberdb_tables, copy_rows, drop_maps, fill_sides};
+use super::messages::{Key, Msg, Tokens, load_messages};
 use super::sides::{Side, load_side, map_sides, record_member_changes};
 use super::{Ids, count_of, has_table, ids};
 use crate::base::error::Result;
@@ -14,30 +15,6 @@ use crate::history::Period;
 use crate::viber::codes::{DELETED_FOR_EVERYONE, PIN};
 use crate::viber::merge as sql;
 use crate::viber::schema::Generation;
-
-/// A message as the history compares it.
-#[derive(Clone, Debug)]
-pub(super) struct Msg {
-    id: i64,
-    token: i64,
-    chat: i64,
-    ts: i64,
-    direction: i64,
-    code: Option<i64>,
-}
-
-impl Msg {
-    /// Messages are the same by token; without one by chat, time and direction (spec 012 FR-003).
-    fn key(&self, chat: i64) -> Key {
-        if self.token != 0 { Key::Token(self.token) } else { Key::Place(chat, self.ts, self.direction) }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-enum Key {
-    Token(i64),
-    Place(i64, i64, i64),
-}
 
 /// Old chat -> the one chat of the new history that has messages of it (by token): a chat the sides do not
 /// name alike (one knows the person by the phone, the other by the Viber id) is found by its messages.
@@ -50,24 +27,6 @@ fn by_tokens(mine: &[Msg], theirs: &[Msg]) -> HashMap<i64, i64> {
         }
     }
     seen.into_iter().filter(|(_, c)| c.len() == 1).filter_map(|(o, c)| c.into_iter().next().map(|n| (o, n))).collect()
-}
-
-pub(super) fn load_messages(con: &Connection, layout: Generation, db: &str) -> Result<Vec<Msg>> {
-    let mut st = con.prepare(&sql::messages(con, layout, db)?)?;
-    let mut rows = st.query([])?;
-    let mut out = Vec::new();
-    while let Some(r) = rows.next()? {
-        let int = |i: usize| -> rusqlite::Result<Option<i64>> { Ok(sqlite::json(r.get_ref(i)?).as_i64()) };
-        out.push(Msg {
-            id: int(0)?.unwrap_or(0),
-            token: int(1)?.unwrap_or(0),
-            chat: int(2)?.unwrap_or(0),
-            ts: int(3)?.unwrap_or(0),
-            direction: int(4)?.unwrap_or(0),
-            code: int(5)?,
-        });
-    }
-    Ok(out)
 }
 
 /// A mark "deleted in Viber": when it was noticed (ms) and for whom.
@@ -436,7 +395,8 @@ pub(super) fn merge(
         map.kept_chats.retain(|o, _| !left_out.contains(o));
     }
     let before: HashSet<Key> = theirs.iter().map(|m| m.key(map.chat(m.chat))).collect();
-    let new_messages = count_of(mine.iter().filter(|m| !before.contains(&m.key(m.chat))).count());
+    let tokens = Tokens::of(mine.iter().chain(&theirs));
+    let new_messages = count_of(mine.iter().filter(|m| tokens.shows(m) && !before.contains(&m.key(m.chat))).count());
 
     let judge = Judge::new(con, &mine, &new, (now_ms, mode, forget.clone()), skipped.clone())?;
     let mut event_ids = Ids::new(ids(con, sql::EVENT_IDS)?);
@@ -450,7 +410,8 @@ pub(super) fn merge(
         fill_sides(con, lay, &known)?;
     }
     carry_viberdb_tables(con, &fates, &picked)?;
-    let carried = count_of(fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_))).count());
+    let brought = |(f, m): &(&Fated, &Msg)| matches!(f.fate, Fate::CarriedOver(_)) && tokens.shows(m);
+    let carried = count_of(fates.iter().zip(&theirs).filter(brought).count());
     match mode {
         Mode::Previous => record_member_changes(con, &old, &new, &map, (now_ms, &skipped))?,
         Mode::Source => mark_from_source(con, &fates, source)?,

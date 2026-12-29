@@ -682,7 +682,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   (`messages.jsonl`, the pages written anew, the copied files), and DIR of the copy may be left out then.
   A message still in Viber comes back at the next `backup` unless it is deleted there too. An empty value, a
   chat that is nowhere or a name of several chats is an error, and nothing is removed. An export knows its chats
-  by id and name, not by phone.
+  by id and name, not by phone. In a copy of several accounts the filters apply to every account, `--account PHONE`
+  leaves one; a `--chat` that several accounts have (the same id is another chat in each) needs it.
 
   More filters, for the copy only (not with `--export`): `--kind KIND` (repeatable) - the chats of a kind;
   `--excluded` - the chats the chat filter of `config.toml` does not take (what got in before it);

@@ -4,7 +4,7 @@
 //! (US4): chats chosen by kind or by the chat filter, a chat whose last message goes leaves with its record,
 //! members and icon, messages chosen by their source, and the files alone.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -21,6 +21,8 @@ use crate::viber::schema::Generation;
 
 /// Which messages to forget: all the filters given must hold (at least one is given).
 pub struct Filter<'a> {
+    /// only this account of the copy; None: every one
+    pub account: Option<&'a str>,
     /// chats by id, name, part of a name or phone, as the reading commands take them
     pub chats: &'a [String],
     /// epoch ms
@@ -65,6 +67,10 @@ impl Filter<'_> {
 }
 
 impl Filter<'_> {
+    fn takes(&self, e: &AccountEntry) -> bool {
+        self.account.is_none_or(|a| e.id == a)
+    }
+
     /// A filter on messages, not on whole chats: then a chat leaves only when its last message goes.
     fn by_message(&self) -> bool {
         self.since.is_some()
@@ -79,7 +85,7 @@ impl Filter<'_> {
     fn chats_of(&self, data: &Data) -> Result<Option<HashSet<i64>>> {
         let mut sets: Vec<HashSet<i64>> = Vec::new();
         if !self.chats.is_empty() {
-            // a chat this history does not have: nothing of it here (`lacking` told of one no history has)
+            // a chat this history does not have: nothing of it here (`holders` told of one no history has)
             let mut ids = HashSet::new();
             for c in self.chats {
                 ids.extend(data.find_chat(c)?.map(|c| c.id));
@@ -196,26 +202,33 @@ fn row(account: &str, place: &str, removed: usize) -> Map<String, Value> {
     r
 }
 
-/// Which of `chats` no history of the copy in `dir` has; a name that means several chats of one is an error.
-pub fn lacking<'a>(dir: &Path, chats: &[&'a str]) -> Result<Vec<&'a str>> {
-    let mut left = chats.to_vec();
-    if left.is_empty() || !manifest::exists(dir) {
-        return Ok(left);
+/// The accounts of the copy in `dir` (only `account`, if given) that have each of `chats`, in their current or
+/// older histories; a name that means several chats of one is an error.
+pub fn holders(dir: &Path, account: Option<&str>, chats: &[String]) -> Result<Vec<BTreeSet<String>>> {
+    let mut out = vec![BTreeSet::new(); chats.len()];
+    if !manifest::exists(dir) {
+        return Ok(out);
     }
-    for entry in manifest::load(dir)?.accounts {
+    let accounts = manifest::load(dir)?.accounts;
+    if let Some(a) = account.filter(|a| accounts.iter().all(|e| e.id != *a)) {
+        let known: Vec<&str> = accounts.iter().map(|e| e.id.as_str()).collect();
+        return fail(format!("account {a} is not in the backup; it has: {}; nothing was removed", known.join(", ")));
+    }
+    if chats.is_empty() {
+        return Ok(out);
+    }
+    for entry in accounts.iter().filter(|e| account.is_none_or(|a| e.id == a)) {
         let histories = Some(&entry.history).filter(|h| !h.is_empty()).into_iter();
         for path in histories.chain(entry.schema_changes.iter().map(|k| &k.path)) {
             let data = Data::open(&manifest::path_in(dir, path), Some(&entry.id))?;
-            let mut still = Vec::new();
-            for c in left {
-                if data.find_chat(c)?.is_none() {
-                    still.push(c);
+            for (c, found) in chats.iter().zip(&mut out) {
+                if data.find_chat(c)?.is_some() {
+                    found.insert(entry.id.clone());
                 }
             }
-            left = still;
         }
     }
-    Ok(left)
+    Ok(out)
 }
 
 /// `forget` on the copy in `dir` (and the journals in `cache_dir`); with `dry_run` nothing changes.
@@ -226,7 +239,7 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
     let _lock = lock(dir)?;
     let mut m = manifest::load(dir)?;
     let (mut rows, mut notes, mut removals) = (Vec::new(), Vec::new(), Vec::new());
-    for entry in &mut m.accounts {
+    for entry in m.accounts.iter_mut().filter(|e| f.takes(e)) {
         super::in_place::roll_back(dir, entry);
         let (tokens, back) = forget_account(dir, entry, f, dry_run, (&mut rows, &mut removals))?;
         if !tokens.is_empty() && !f.files_only {
@@ -255,7 +268,9 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
                 .to_string(),
         );
     }
-    if !f.origins.is_empty() && m.accounts.iter().any(|e| !e.history.is_empty() && !records_sources(dir, e)) {
+    if !f.origins.is_empty()
+        && m.accounts.iter().any(|e| f.takes(e) && !e.history.is_empty() && !records_sources(dir, e))
+    {
         notes.push(
             "viberdb: this copy does not record which source brought a message (made before viberdb 0.11.0); \
              --from-sources takes every message no profile showed"
