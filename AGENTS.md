@@ -281,7 +281,8 @@ Layers in detail:
   temporary directory of the cache and lists the files of messages where they
   are; both streamed as a stored ZIP with ZIP64 when needed, the directory
   removed after the download; `GET /api/export/<id>`: how far it is, for the
-  page), `about.rs` (version, site,
+  page), `contacts.rs` (`/contacts.vcf`, `/contacts.csv`: the file of
+  `contacts -o`), `about.rs` (version, site,
   the newer release, `POST /api/upgrade`), `instance.rs` (one server per
   source: its record in `<cache>/web/`, checked by `/proof`, a one-time link
   from it by `/code`), `kept.rs` and `service.rs` (the

@@ -189,15 +189,31 @@ A click on the name of a direct chat, or on the author of a message in a group, 
 
 **Why this priority**: the owner's request of 2026-12-28 ("profiles of other users"); the commands know all this (`contacts`, `members`, `stats`, `calls`, `chats --member`) but the pages showed only a name.
 
-**Independent Test**: on a backup copy where a contact changed the avatar twice, the card shows three avatars with the times they were added and the facts of `contacts --id`; the members of a group are those of `members`, with `--all` and `--history` on request.
+**Independent Test**: on a backup copy where a contact changed the avatar twice, the card shows the avatar now and two earlier ones with the times they were added and the facts of `contacts --id`; the members of a group are those of `members`, with `--all` and `--history` on request.
 
 **Acceptance Scenarios**:
 
 1. **Given** a direct chat, **When** the owner clicks its name, **Then** the card of the other person opens with the facts of `contacts`, `stats --from`, `calls --with --summary` and `chats --member`.
-2. **Given** a backup copy (the source, or the copy of the config for a profile) with several avatars of the person, **When** the card is open, **Then** it shows them newest first with the time each was added; a click on the large photo or on a kept one shows it in its own size (no more than the window) with its size in pixels and a link to the file, and the arrows step to the newer and the older ones; the members of a group show the avatars of the group the same way.
+2. **Given** a backup copy (the source, or the copy of the config for a profile) with several avatars of the person, **When** the card is open, **Then** it shows the earlier ones (not the avatar now again, each picture once) newest first with the time each was added; a click on the large photo or on a kept one shows it in its own size (no more than the window) with its size in pixels and a link to the file, and the arrows step to the newer and the older ones; the members of a group show the avatars of the group the same way.
 3. **Given** a group, **When** the owner clicks its name, **Then** its members open (`members`), with "also former" (`--all`) and "joins and leaves" (`--history`); a click on a member opens the card, and its "Back" returns to the members as they were left (the toggles, the scroll).
 4. **Given** a message of a group, **When** the owner clicks its author, or a name of who reacted to a message, **Then** the card of that person opens.
 5. **Given** a person outside the address book, **When** any page shows them, **Then** their phone is shown (the owner's choice of 2026-12-28: the pages read as `--phones`).
+
+---
+
+### User Story 12 - The address book (Priority: P2; the owner's request of 2026-12-29)
+
+"Address book" over the list of chats opens the contacts: a search by a part of the name or the phone in any form, the people of the address book or everyone Viber knows, each opening the card; what is found downloads as vCard (with photos on request) or CSV. The card has the phone as a `tel:` link and the vCard of the person.
+
+**Why this priority**: the owner's request; `contacts -o` could do it only from the command line.
+
+**Independent Test**: the files of the page equal those of `contacts -o` with the same choice; a search shows the records of `contacts --grep`.
+
+**Acceptance Scenarios**:
+
+1. **Given** the address book open, **When** the owner types a part of a name or phone, **Then** the list and the files hold the people `contacts --grep` finds, of the address book only unless "everyone Viber knows" is on.
+2. **Given** people without a phone in the list, **When** it is shown, **Then** the page says how many of them the vCard will not have.
+3. **Given** the card of a person with a phone, **When** the owner clicks "Download the vCard", **Then** the browser gets the file of that person with the photo, also of one outside the address book.
 
 ---
 
@@ -268,7 +284,8 @@ Someone who does not live in a terminal hears of viberdb, or upgrades from 0.11,
 - **FR-030**: `install`, and `upgrade` of an installed viberdb, MUST end with how to open the history (the shortcut, `viberdb web`). The first command (not `install`, `upgrade`, `uninstall`, `docs`) run with stderr on a terminal MUST say once, in one line, that the history also opens in the browser; `install` and `upgrade` saying it count. The mark is `<cache>/web-told`, a file of its own (the update check rewrites `update.json` with what it read before its request); `uninstall` removes it with the cache.
 - **FR-031**: The README (en, ru) and the top of the home page of the site (en, ru) MUST show the web interface with a picture of synthetic data and how to start it (the download, the double click or `viberdb web`, the shortcut of `install`).
 - **FR-032**: The skill and `llms.txt` MUST tell an agent to start `viberdb web` and give the link when the user wants to look through the history themselves; the MCP server MUST have a tool `web` that starts the server of the source (or finds the running one), opens the browser unless asked not to, and answers with the link.
-- **FR-023**: The open chat and a search MUST have addresses (`#chat=ID`, `#search=TEXT`) that open them again (a bookmark, a reload).
+- **FR-033**: The pages MUST show the address book (User Story 12) from the records of `contacts`, and MUST give what is shown as the vCard or CSV file `contacts -o` writes with the same choice; the card of a person MUST have the phone as a `tel:` link and the vCard of the person.
+- **FR-023**: The open chat, a search and the address book MUST have addresses (`#chat=ID`, `#search=TEXT`, `#contacts`) that open them again (a bookmark, a reload).
 
 ### Key Entities
 

@@ -523,13 +523,17 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
   updates viberdb (sha256-checked, as `viberdb upgrade`) and the page comes back with the new version.
 - The pages show every phone, also of people outside your address book (as `--phones`).
 - A click on the name of a direct chat, or on an author in a group, opens the card of the person: the photo
-  and the avatars the backup copy kept of them (every new one is added, the old ones stay; a click on the
+  and the earlier avatars the backup copy kept of them (every new one is added, the old ones stay; a click on the
   big photo or a kept one shows it in full size, the arrows step through them), the names, the
   phone, the birthday, their messages, the calls, the chats with them. A click on the name of a group opens
   its members with their roles, also the former ones, and its joins and leaves, and the avatars of the group;
   "Back" in the card of a member returns to the members. A name under a message (who reacted) opens their
-  card too.
-- `#chat=ID` and `#search=TEXT` in the address open a chat or a search again.
+  card too. The phone of the card is a link for the program that makes calls; "Download the vCard" gives the
+  contact with the photo as a file for another address book.
+- "Address book" over the list of chats shows the people of your address book, or everyone Viber knows, with a
+  search by a name or a phone; "Download vCard" and "Download CSV" give the people found, as
+  [`contacts -o`](#address-book) writes them.
+- `#chat=ID`, `#search=TEXT` and `#contacts` in the address open a chat, a search or the address book again.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the
   download. A line under the header shows how far the export is, or why it failed. "Export several chats" over the list of chats puts ticks on the chats: the ticked ones go into

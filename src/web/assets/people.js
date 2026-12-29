@@ -3,6 +3,7 @@
 // the members of a group with their roles and its joins and leaves. Everything from the records of the
 // commands (`contacts`, `stats`, `calls`, `chats`, `members`) and `/api/avatars`.
 import { call, el, face, showError } from "/assets/app.js";
+import { fileOf } from "/assets/contacts.js";
 import { t } from "/assets/i18n.js";
 
 /// The dialog both views use, made once.
@@ -56,9 +57,15 @@ function goBack() {
   d.scrollTop = v.scroll;
 }
 
-/// A row "label: value" of a card; nothing for an empty value.
+/// A row "label: value" (a text or an element) of a card; nothing for an empty value.
 function row(label, value) {
-  return value === "" || value === null || value === undefined ? null : el("div", { class: "kv" }, el("span", { class: "k" }, label), el("span", {}, String(value)));
+  return value === "" || value === null || value === undefined ? null : el("div", { class: "kv" }, el("span", { class: "k" }, label), el("span", {}, value instanceof Node ? value : String(value)));
+}
+
+/// A phone as a link a program for calls opens: "tel:", "+" and the digits.
+function phoneLink(phone) {
+  const digits = String(phone || "").replace(/\D/g, "");
+  return digits ? el("a", { href: "tel:+" + digits }, phone) : phone;
 }
 
 /// Seconds as H:MM:SS or M:SS.
@@ -79,7 +86,7 @@ async function first(tool, args) {
   }
 }
 
-/// The big photo of a card (a person or a group) with the avatars the backup copy kept under it, newest first;
+/// The big photo of a card (a person or a group) with the earlier avatars the backup copy kept under it, newest first;
 /// a click on the big one or on a kept one shows it in its full size, with the others a step away.
 async function photos(what, id, name) {
   const big = face(what, id, name);
@@ -167,10 +174,12 @@ export async function openPerson(id, known = {}) {
   const name = c.name || c.client_name || c.phone || t("person") + " " + id;
   const facts = el("div", { class: "facts" },
     row(t("in_viber"), c.client_name && c.client_name !== c.name ? c.client_name : ""),
-    row(t("phone"), c.phone || ""),
+    row(t("phone"), phoneLink(c.phone)),
     row(t("birthday"), c.birthday || ""),
     c.in_address_book === null ? null : row(t("address_book"), c.in_address_book ? t("yes") : t("no")),
-    row(t("contact_id"), c.id));
+    row(t("contact_id"), c.id),
+    // a vCard without a phone is no contact
+    contact && c.phone ? el("a", { class: "vcard", href: fileOf("vcf", { id: c.id, photos: true }), download: "" }, t("vcard_file")) : null);
   const talk = el("div", { class: "facts" },
     stats && stats.messages ? row(t("their_messages"), stats.messages + " (" + stats.first + " - " + stats.last + ")") : row(t("their_messages"), 0),
     calls ? row(t("calls_n"), calls.calls + " (" + t("incoming") + " " + calls.incoming + ", " + t("outgoing") + " " + calls.outgoing

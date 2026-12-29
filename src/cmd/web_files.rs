@@ -3,12 +3,13 @@
 //! kept of one (spec 002 FR-028: a new avatar is added, the old one stays). No path comes from outside: a message
 //! is named by its chat, time and token, an avatar by its id and its number in the copy.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use super::ctx::{Ctx, Origin};
 use crate::backup;
 use crate::base::error::Result;
+use crate::base::hash::md5_file;
 use crate::history::Query;
 use crate::out::Sink;
 
@@ -59,21 +60,37 @@ pub fn avatar(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Opt
     Ok(keys.iter().find_map(|k| files.get(k).cloned()))
 }
 
-/// The avatars a backup copy kept of a chat or contact (`what` is `chat` or `contact`), oldest first: when each
-/// was added and its file. Empty for a source that is not a backup copy.
-pub fn kept_avatars(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Vec<(String, PathBuf)>> {
+/// An avatar a backup copy kept: when it was added, its file and the md5 of it.
+#[derive(Debug)]
+pub struct Kept {
+    pub added: String,
+    pub path: PathBuf,
+    md5: String,
+}
+
+/// The avatars a backup copy kept of a chat or contact (`what` is `chat` or `contact`), oldest first. Empty for
+/// a source that is not a backup copy.
+pub fn kept_avatars(ctx: &Ctx, sink: &mut dyn Sink, what: &str, id: i64) -> Result<Vec<Kept>> {
     let o = ctx.open(sink)?;
     let Origin::Backup { dir, entry } = &o.origin else { return Ok(Vec::new()) };
     Ok(kept_of(dir, &entry.files, &format!("{what}-{id}")))
 }
 
 /// The avatars of `key` in the files of a copy, in the order they were added.
-fn kept_of(dir: &std::path::Path, files: &[backup::manifest::FileEntry], key: &str) -> Vec<(String, PathBuf)> {
+fn kept_of(dir: &std::path::Path, files: &[backup::manifest::FileEntry], key: &str) -> Vec<Kept> {
     files
         .iter()
         .filter(|f| f.kind == "avatar" && f.key == key)
-        .map(|f| (f.added.clone(), backup::manifest::path_in(dir, &f.path)))
+        .map(|f| Kept { added: f.added.clone(), path: backup::manifest::path_in(dir, &f.path), md5: f.md5.clone() })
         .collect()
+}
+
+/// The places in `kept` of the avatars other than the one shown `now`, each picture once (its first time):
+/// Viber downloads the same picture again, and the newest one kept is as a rule the avatar now.
+pub fn earlier(kept: &[Kept], now: Option<&std::path::Path>) -> Vec<usize> {
+    let mut seen: HashSet<String> = now.and_then(md5_file).into_iter().collect();
+    let mut differs = |k: &Kept| now != Some(k.path.as_path()) && (k.md5.is_empty() || seen.insert(k.md5.clone()));
+    (0..kept.len()).filter(|i| differs(&kept[*i])).collect()
 }
 
 #[cfg(test)]
@@ -98,8 +115,21 @@ mod tests {
         ];
         let dir = std::path::Path::new("/copy");
         let got = kept_of(dir, &files, "contact-2");
-        let added: Vec<&str> = got.iter().map(|(a, _)| a.as_str()).collect();
+        let added: Vec<&str> = got.iter().map(|k| k.added.as_str()).collect();
         assert_eq!(added, ["2026-12-01 10:00:00", "2026-12-04 10:00:00"]);
-        assert!(got[1].1.ends_with("avatars/contact-2-2.jpg"), "{:?}", got[1].1);
+        assert!(got[1].path.ends_with("avatars/contact-2-2.jpg"), "{:?}", got[1].path);
+    }
+
+    #[test]
+    fn a_picture_is_an_earlier_avatar_once_and_not_when_it_is_the_one_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let now = dir.path().join("now");
+        std::fs::write(&now, "c").unwrap();
+        let k = |md5: &str| Kept { added: String::new(), path: dir.path().join("kept"), md5: md5.into() };
+        let c = md5_file(&now).unwrap();
+        let kept = [k("a"), k("b"), k("a"), k(&c), k(""), k("")];
+        assert_eq!(earlier(&kept, Some(&now)), [0, 1, 4, 5], "one without an md5 is never taken for a repeat");
+        assert_eq!(earlier(&kept, None), [0, 1, 3, 4, 5]);
+        assert_eq!(earlier(&[k("")], Some(&dir.path().join("kept"))), Vec::<usize>::new(), "the file itself");
     }
 }

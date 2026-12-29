@@ -7,7 +7,7 @@ mod backup;
 mod backup_follow;
 mod calls;
 mod chats;
-mod contacts;
+pub mod contacts;
 mod contacts_file;
 mod ctx;
 mod decrypt;

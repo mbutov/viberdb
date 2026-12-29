@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::manifest::{AccountEntry, FileEntry};
 use crate::base::error::{IoContext, Result};
+use crate::base::hash;
 use crate::base::json::truthy;
 use crate::base::paths::{self, extension, show};
 use crate::base::sqlite;
@@ -283,7 +284,14 @@ fn plan_avatars_in(
             let same = |f: &&FileEntry| {
                 f.name == file && (planned.is_some() || (f.source_size == size && f.source_mtime == mtime))
             };
-            if mine.iter().any(same) {
+            // the same picture downloaded again: only the time of the file is another one
+            let again = |f: &&FileEntry| {
+                f.name == file
+                    && f.source_size == size
+                    && !f.md5.is_empty()
+                    && hash::md5_file(&from).as_ref() == Some(&f.md5)
+            };
+            if mine.iter().any(same) || mine.iter().any(again) {
                 continue;
             }
             let ext = match extension(&file) {

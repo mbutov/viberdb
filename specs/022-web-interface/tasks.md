@@ -220,6 +220,15 @@ of the service. A plain copy is not followed (it does not change, `events` does 
   again); `tests/mcp.rs` checks the link, the same one on a second call, and stops the server by its record;
   `mcpb/manifest.json` lists it
 
+## Phase 9f: User Story 12 - The address book (P2; the owner's request of 2026-12-29)
+
+- [x] T061 [US12] `src/cmd/contacts.rs` (`download`), `src/web/contacts.rs`: `GET /contacts.vcf`, `/contacts.csv`;
+  `tests/web.rs` compares them with `contacts -o`
+- [x] T062 [US12] `src/web/assets/contacts.js`, `people.js`: the address book, the `tel:` link and the vCard of the
+  card; `tests/web-js/contacts.test.mjs`
+- [x] T063 [US10] `web_files::earlier`: the avatar now and repeated pictures are not among the kept ones;
+  `backup/files.rs`: the same picture downloaded again is not kept twice
+
 ## Phase 9d: User Story 10 - Who is this person? (P2; the owner's request of 2026-12-28)
 
 - [x] T049 [US10] `src/web/mod.rs`, `src/web/service.rs`: the server reads with `phones` on (FR-028); the API
