@@ -60,7 +60,7 @@ The owner removes chosen messages from everything viberdb keeps: `viberdb forget
 3. **Given** export directories named with `--export DIR`, **When** `forget` runs, **Then** the messages leave `messages.jsonl` and the pages of those exports, and their copied files.
 4. **Given** the cache, **When** `forget` runs, **Then** the journal of deletions loses the records of those messages.
 5. **Given** a copy of several accounts, **When** `--chat` names a chat that more than one of them has (a chat id is a number of its own in each), **Then** `forget` removes nothing and lists the accounts; `--account PHONE` limits it to one.
-5. **Given** `--dry-run`, **When** `forget` runs, **Then** it reports what it would remove (counts per chat and place) and changes nothing.
+6. **Given** `--dry-run`, **When** `forget` runs, **Then** it reports what it would remove (counts per chat and place) and changes nothing.
 
 ### Edge Cases
 
