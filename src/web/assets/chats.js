@@ -11,8 +11,9 @@ let pickPane = null;
 /// The first view of the main pane, shown again when the choice ends and no chat was open.
 const home = document.getElementById("home");
 
-/// Loads every chat (page by page) and shows the list.
-export async function loadChats() {
+/// Loads every chat (page by page) and shows the list; with `go` opens the chat the address names (by default when
+/// none is open).
+export async function loadChats(go = current === null) {
   const list = document.getElementById("chat-list");
   const all = document.getElementById("chat-all").checked;
   list.replaceChildren(el("p", { class: "empty" }, t("loading")));
@@ -27,17 +28,27 @@ export async function loadChats() {
     }
     chats = out;
     render();
-    const wanted = /^#chat=(-?\d+)$/.exec(window.location.hash);
-    if (wanted && current === null && chatById(wanted[1])) openChat(chatById(wanted[1]));
-    else if (wanted && current === null && !all) {
-      // a chat without messages is only in the full list
-      document.getElementById("chat-all").checked = true;
-      loadChats();
-    }
+    if (go) openWanted();
   } catch (e) {
     list.replaceChildren();
     showError(list, "error", e);
   }
+}
+
+/// Opens the chat the address names (`#chat=ID`), unless it is open already; whether the address names one.
+export function openWanted() {
+  const wanted = /^#chat=(-?\d+)$/.exec(window.location.hash);
+  if (!wanted) return false;
+  if (wanted[1] === current) return true;
+  const chat = chatById(wanted[1]);
+  const all = document.getElementById("chat-all");
+  if (chat) openChat(chat);
+  else if (!all.checked) {
+    // a chat without messages is only in the full list
+    all.checked = true;
+    loadChats(true);
+  }
+  return true;
 }
 
 /// The chat record of an id.
@@ -183,4 +194,4 @@ document.getElementById("pick-next").addEventListener("click", () => {
   document.body.classList.add("in-chat");
 });
 document.getElementById("chat-filter").addEventListener("input", render);
-document.getElementById("chat-all").addEventListener("change", loadChats);
+document.getElementById("chat-all").addEventListener("change", () => loadChats());

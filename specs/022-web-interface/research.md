@@ -117,6 +117,8 @@
   the form is still a plain post, so the browser downloads the answer itself. On an error the post with an id
   is answered `204`: the browser stays where it is and the page shows the error. The states are kept in
   memory, 32 at most (as many as connections, so a running export is never forgotten).
+- **Cancel**: the button of the page posts `/api/export/<id>/stop`, which marks the export stopped; the preparation
+  looks at the mark at every step, the archive at every write. Cancelling the download in the browser still works.
 - **Rationale**: FR-013 (the same contents as `export`, nothing left behind); no compression library
   needed. The command itself is reused, so the pages and JSON Lines are those of `export`; the disk holds no
   second copy of the files (#283).

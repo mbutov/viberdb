@@ -533,10 +533,11 @@ viberdb web --no-open --port 8080    # print the link, do not open the browser
 - "Address book" over the list of chats shows the people of your address book, or everyone Viber knows, with a
   search by a name or a phone; "Download vCard" and "Download CSV" give the people found, as
   [`contacts -o`](#address-book) writes them.
-- `#chat=ID`, `#search=TEXT` and `#contacts` in the address open a chat, a search or the address book again.
+- `#chat=ID`, `#search=TEXT` and `#contacts` in the address open a chat, a search or the address book, in a page
+  already open too.
 - The "Export" button of a chat downloads an archive of what `viberdb export` writes for it (pages, files,
   JSON Lines), for a period or the messages deleted in Viber only; nothing stays on the computer after the
-  download. A line under the header shows how far the export is, or why it failed. "Export several chats" over the list of chats puts ticks on the chats: the ticked ones go into
+  download. A line under the header shows how far the export is, with a button that cancels it, or why it failed. "Export several chats" over the list of chats puts ticks on the chats: the ticked ones go into
   one archive.
 - `--listen ADDRESS:PORT` (for example `0.0.0.0:8080`) opens the history to other devices of the network, a
   phone or another computer at home: it needs a password, from `VIBERDB_WEB_PASSWORD` or the first line of
@@ -709,7 +710,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   made before a reinstall, or the copy of another machine of the same number. What the source has and
   this copy lacks is added (`added_messages`); nothing is marked deleted because the source lacks it,
   and a later run from the profile does not mark the added messages deleted either. Each account goes
-  into the history of the same account. The same source again changes nothing. A source with a newer
+  into the history of the same account. The same source again changes nothing, unless this version takes more from a
+  source than the one that merged it. A source with a newer
   schema than the copy takes the copy up to that schema, as an update of Viber does (the history before is
   kept in `previous/`); later runs from the profile of the older Viber are translated up to the copy. A source is another backup copy, a profile copy (its caches are
   decrypted with its `machine-id` file or `--machine-id`, apart from the caches of this machine) or a

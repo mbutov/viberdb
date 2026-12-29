@@ -3,6 +3,17 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.13.3 (not released yet)
+
+* The web interface: "Cancel the export" stops an export that is being prepared or downloaded.
+* The web interface: `#chat=ID`, `#search=TEXT` and `#contacts` work when the address changes in an open page, not
+  only when the page loads.
+* The web interface: a chat with more than 1000 reactions in a row scrolls past them, and thousands of reactions to
+  one message show at once instead of slowing the page down.
+* `backup --add` of a source added before 0.13.2 gives the messages it brought the state of their files and their
+  metadata, also when the source has not changed since; messages the profile has stay as the profile has them. The
+  metadata of a contact both have come from the source too.
+
 ## 0.13.2
 
 * `backup`: a message, chat or contact the profile does not have (taken from another source with `--add`, or kept

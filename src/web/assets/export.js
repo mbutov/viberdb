@@ -15,7 +15,8 @@ let shown = null;
 export function followExport() {
   const id = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
   shown = id;
-  show(el("span", {}, t("export_open")));
+  line = { label: null };
+  show(t("export_open"), "export_cancel", stop);
   setTimeout(() => ask(id, 0), EVERY);
   return id;
 }
@@ -37,19 +38,38 @@ async function ask(id, misses) {
   if (d && d.phase === "done") return end(t("export_done"));
   if (d && d.phase === "stopped") return end(t("export_stopped"));
   if (d && d.phase === "failed") return end(t("export_failed") + " " + d.error, true);
-  if (d) show(el("span", {}, t("export_" + d.phase + (d.phase === "messages" && !d.of ? "_read" : ""), d)));
+  if (d) show(t("export_" + d.phase + (d.phase === "messages" && !d.of ? "_read" : ""), d), "export_cancel", stop);
   setTimeout(() => ask(id, d ? 0 : misses + 1), EVERY);
 }
 
-function show(line, ...more) {
+/// Cancels the export shown: the server stops it, and the next answer about it says so.
+async function stop(e) {
+  e.target.disabled = true;
+  try {
+    const r = await fetch("/api/export/" + shown + "/stop", { method: "POST" });
+    if (!r.ok) throw new Error();
+  } catch {
+    e.target.disabled = false;
+  }
+}
+
+/// The text of the line, its button and the name of the button's text: a new text leaves the button in place, so
+/// neither a click nor the focus is lost.
+let line = { label: null };
+
+function show(text, label, act, error = false) {
   const bar = document.getElementById("export-state");
-  bar.replaceChildren(line, ...more);
+  if (line.label !== label) {
+    line = { label, text: el("span"), button: el("button", { type: "button", onclick: act }, t(label)) };
+    bar.replaceChildren(line.text, line.button);
+  }
+  line.text.className = error ? "error" : "";
+  line.text.textContent = text;
   bar.hidden = false;
 }
 
 /// The last line of an export, with a button that takes it away.
 function end(text, error = false) {
   shown = null;
-  const close = () => { document.getElementById("export-state").hidden = true; };
-  show(el("span", { class: error && "error" }, text), el("button", { type: "button", onclick: close }, t("close")));
+  show(text, "close", () => { document.getElementById("export-state").hidden = true; }, error);
 }

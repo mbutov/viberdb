@@ -107,3 +107,5 @@ Each phase is a PR with the documentation (`docs/en`, `docs/ru`, `llms.txt`, `ll
 - [x] T019 The side tables of FR-028 are carried over (`viber::merge::carried`, `carry_metadata`), with negative
   rowids, so that a new row of the profile moves none of them and an update in place writes only what changed.
   Found 2026-12-29 when the owner's histories were put back into Viber
+- [x] T020 FR-028 for what older versions brought: `fill_sides`, and the end of the fingerprint of a source
+  (`backup/plan.rs`, `TAKES`), so that a source merged when less was taken is merged once more

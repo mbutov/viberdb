@@ -106,6 +106,28 @@ test("a page of nothing but reactions does not end the chat", async () => {
   assert.deepEqual(shown(from.tab), tokens(history));
 });
 
+test("thousands of reactions in a row do not end the chat either", async () => {
+  const later = (n, i) => START + 1_000_000_000 * n + i * 1000;
+  // more than two of the largest pages, some of them of one time
+  const wave = Array.from({ length: 2500 }, (_, i) => reaction(5000 + i, later(1, Math.floor(i / 3)), "1149", "P" + i));
+  const history = [...messages(150), ...wave, ...Array.from({ length: 150 }, (_, i) => message(2000 + i, later(2, i)))];
+  const { tab } = await openOn(history);
+  await scroll(tab, true);
+  assert.deepEqual(shown(tab), tokens(history));
+  assert.equal(new Set(reactors(tab, "1149")).size, 2500, "every reaction is there");
+  const hit = history[10];
+  const from = await openOn(history, { time: hit.time, ts: hit.ts, token: hit.token });
+  await scroll(from.tab, false);
+  assert.deepEqual(shown(from.tab), tokens(history));
+  assert.equal(reactors(from.tab, "1149").length, 2500);
+  // a chat that ends with them opens with its messages
+  const last = await openOn([...messages(150), ...wave]);
+  assert.ok(shown(last.tab).length > 0);
+  // more of one time than the largest page: the paging ends, it does not go round
+  const stuck = await openOn([...messages(5), ...Array.from({ length: 1200 }, (_, i) => reaction(5000 + i, later(1, 0), "1004", "P" + i))]);
+  await scroll(stuck.tab, true);
+});
+
 test("a reaction shows under its message whether it comes before, with or after it, once", async () => {
   const history = messages(250);
   const first = history[0].token;

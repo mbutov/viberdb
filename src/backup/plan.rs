@@ -207,8 +207,12 @@ fn own_policy(scope: &Scope<'_>, acc: &Account, d: &Decrypted, notes: &mut Vec<S
     Ok(history::Forget::Chats(chats))
 }
 
+/// What a merge takes from a source, as the end of its fingerprint: a source merged when less was taken (before the
+/// side tables, 004 FR-028) is merged once more. To be changed when a merge takes more.
+const TAKES: &str = "sides";
+
 /// The history of the account `id` in each added source (spec 004) with its fingerprint
-/// `<path>|<size>|<mtime>` and the source as given (its directory or file, spec 021 FR-012); a source without
+/// `<path>|<size>|<mtime>|<TAKES>` and the source as given (its directory or file, spec 021 FR-012); a source without
 /// this account adds nothing to it.
 pub(super) fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf, String, String)>> {
     let mut out = Vec::new();
@@ -232,7 +236,7 @@ pub(super) fn source_histories(add: &[Source], id: &str) -> Result<Vec<(PathBuf,
         let meta = fs::metadata(&path).at(&path)?;
         let mtime =
             meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-        out.push((path.clone(), format!("{}|{}|{mtime}", show(&path), meta.len()), label));
+        out.push((path.clone(), format!("{}|{}|{mtime}|{TAKES}", show(&path), meta.len()), label));
     }
     Ok(out)
 }

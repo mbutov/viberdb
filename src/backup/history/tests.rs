@@ -735,6 +735,46 @@ fn what_viber_keeps_beside_a_message_a_chat_and_a_contact_is_carried_over() {
     });
 }
 
+/// 004 FR-028: a copy made before the side tables were carried gets them when the source is added again.
+#[test]
+fn a_source_added_again_gives_what_an_older_version_left_out() {
+    const SIDES: &str = "select 'd' || DownloadID || ' ' || EventID from DownloadFile
+        union all select Value || ' ' || EventID from EventsMetaData
+        union all select ContactToken from ContactMetaData order by 1";
+    both(|split, name| {
+        let mut other = first();
+        other.messages.push((13, 11, 0, 10, 2, 122, 1, "from the laptop"));
+        let source = run(split, None, &other);
+        let copy = run(split, None, &first());
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        let whole = column(&copy.history, SIDES);
+        let con = Connection::open(&copy.history).unwrap();
+        // 101 is in the profile: what it lacks there is the state of the profile, a source does not change it
+        con.execute_batch(
+            "delete from DownloadFile where DownloadID in ('d122', 'd101');
+             delete from EventsMetaData where Value = 'm122';
+             delete from ContactMetaData where ContactToken = 'mid-bob';",
+        )
+        .unwrap();
+        drop(con);
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        let filled = column(&copy.history, SIDES);
+        let left: Vec<&String> = whole.iter().filter(|r| !filled.contains(r)).collect();
+        assert_eq!(left, ["dd101 1"], "{name}");
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert_eq!(column(&copy.history, SIDES), filled, "{name}: nothing twice");
+        // a message that has a state of its file keeps that one alone
+        let con = Connection::open(&copy.history).unwrap();
+        con.execute("update DownloadFile set DownloadID = 'own' where DownloadID = 'd122'", []).unwrap();
+        drop(con);
+        add_source(&copy.history, &source.history, "375000000001", NOW).unwrap();
+        assert!(!column(&copy.history, SIDES).iter().any(|r| r.starts_with("dd122")), "{name}");
+        // the next update from the profile keeps what the source gave
+        let next = run(split, Some(&copy.history), &first());
+        assert!(column(&next.history, SIDES).iter().any(|r| r == "mid-bob"), "{name}");
+    });
+}
+
 #[test]
 fn the_journal_of_a_source_is_merged_without_repeats() {
     // 004 FR-025: the journal of members of a source copy goes into the history; an event the history has

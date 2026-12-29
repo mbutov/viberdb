@@ -255,6 +255,37 @@ fn a_dropped_download_leaves_nothing_and_files_are_never_copied() {
     assert_eq!(temporary(&w), None);
 }
 
+/// "Cancel" of the page: the archive ends in the middle of a file, nothing stays; an ended export stays as it was.
+#[test]
+fn an_export_is_cancelled_by_its_id() {
+    let (w, _) = with_files(BIG);
+    let cookie = w.cookie();
+    let stop = |method: &str, id: &str, cookie: &str| {
+        w.ask(method, &format!("/api/export/{id}/stop"), &[("Cookie", cookie)], "").0
+    };
+    assert_eq!(stop("POST", ID, &cookie), 404, "nobody posted it");
+    let mut s = post(&w, &cookie, &format!("chat=10&id={ID}"));
+    s.read_exact(&mut [0; 1024]).unwrap();
+    wait_for(&w, &cookie, "download");
+    assert_eq!(stop("GET", ID, &cookie), 404);
+    assert_eq!(stop("POST", ID, "x=1"), 403, "only from a page of this server");
+    assert_eq!(progress(&w, &cookie)["phase"], "download");
+    assert_eq!(stop("POST", ID, &cookie), 200);
+    let mut rest = Vec::new();
+    let _ = s.read_to_end(&mut rest);
+    assert!(rest.len() < BIG && !rest.ends_with(b"\r\n0\r\n\r\n"), "not a whole answer: {}", rest.len());
+    assert_eq!(progress(&w, &cookie)["phase"], "stopped");
+    let end = Instant::now() + Duration::from_secs(10);
+    while temporary(&w).is_some() {
+        assert!(Instant::now() < end, "the temporary export stays");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    export_of(&w, &cookie, &format!("chat=10&id={ID}"));
+    wait_for(&w, &cookie, "done");
+    assert_eq!(stop("POST", ID, &cookie), 200);
+    assert_eq!(progress(&w, &cookie)["phase"], "done");
+}
+
 /// A file that goes away in the middle ends the download as a broken one, and the page hears which it was.
 #[test]
 fn a_file_lost_during_the_download_breaks_it_with_the_reason() {

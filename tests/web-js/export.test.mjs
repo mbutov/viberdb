@@ -81,3 +81,23 @@ test("a second export takes the line of the first", async () => {
   await next({ phase: "open" });
   assert.deepEqual(server.ids, [second]);
 });
+
+test("the export is cancelled by its button", async () => {
+  const { server, tab, bar, id, next, submit } = await posted();
+  const button = bar.querySelector("button");
+  assert.equal(button.textContent, "Cancel the export");
+  await next({ phase: "download", done: 4, of: 7 });
+  assert.equal(bar.querySelector("button"), button, "a new text leaves the button in place");
+  button.fire("click");
+  await settle();
+  assert.deepEqual(server.ids.slice(-1), [id + "/stop"]);
+  assert.match(await next({ phase: "stopped" }), /stopped.*Close/);
+  bar.querySelector("button").fire("click");
+  assert.ok(bar.hidden);
+  // the button of the next export is that export's
+  const second = submit();
+  bar.querySelector("button").fire("click");
+  await settle();
+  assert.deepEqual(server.ids.slice(-1), [second + "/stop"]);
+  assert.ok(tab);
+});

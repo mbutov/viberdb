@@ -44,6 +44,9 @@ fn route_with_id(server: &Server, req: &Request, read: bool) -> Response {
     if let Some(tool) = after("/api/call/").filter(|_| req.method == "POST") {
         return server.api.call(tool, &req.body);
     }
+    if let Some(id) = after("/api/export/").and_then(|p| p.strip_suffix("/stop")).filter(|_| req.method == "POST") {
+        return server.exports.stop(id);
+    }
     let answer = if !read {
         None
     } else if let Some(rest) = after("/avatar/") {

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::Connection;
 
-use super::carry::{carry_viberdb_tables, copy_rows, drop_maps};
+use super::carry::{carry_viberdb_tables, copy_rows, drop_maps, fill_sides};
 use super::sides::{Side, load_side, map_sides, record_member_changes};
 use super::{Ids, count_of, has_table, ids};
 use crate::base::error::Result;
@@ -276,6 +276,13 @@ impl Judge {
         theirs > ours
     }
 
+    /// The id in the history of the message `m` of a source when no profile showed it: what the profile shows is
+    /// built from the profile at every run, so a source adds nothing to it.
+    fn known_from_sources(&self, m: &Msg, chat: i64) -> Option<i64> {
+        let &(id, ..) = self.in_profile.get(&m.key(chat))?;
+        self.only_sources.contains(&id).then_some(id)
+    }
+
     /// 004 FR-010: the message `m` of a source has a time more than a minute away from the same message in
     /// the history (the clocks of two machines); the history keeps its time. The token and the difference in
     /// seconds.
@@ -423,6 +430,11 @@ pub(super) fn merge(
     let apart = theirs.iter().filter_map(|m| judge.time_apart(m, map.chat(m.chat))).collect();
     let picked = pick(con, lay, &fates, &mut event_ids)?;
     copy_rows(con, lay, &map, &picked)?;
+    if mode == Mode::Source {
+        let known: Vec<(i64, i64)> =
+            theirs.iter().filter_map(|m| Some((m.id, judge.known_from_sources(m, map.chat(m.chat))?))).collect();
+        fill_sides(con, lay, &known)?;
+    }
     carry_viberdb_tables(con, &fates, &picked)?;
     let carried = count_of(fates.iter().filter(|f| matches!(f.fate, Fate::CarriedOver(_))).count());
     match mode {

@@ -67,7 +67,7 @@ pub fn export(server: &Server, req: &Request) -> Response {
     let of = files.len();
     job.download(0, of);
     Response::stream("application/zip", move |w| {
-        let r = zip::write(files, w, &mut |n| job.download(n, of));
+        let r = zip::write(files, &mut job.writer(w), &mut |n| job.download(n, of));
         // what the export generated leaves with the download, also a cancelled one
         drop(tmp);
         job.end(&r);
@@ -105,6 +105,9 @@ fn prepare(server: &Server, req: &Request, form: &[(String, String)], job: &Job)
     };
     let mut looked = Instant::now();
     let mut step = |s| {
+        if job.cancelled() {
+            return Err(Error::Stopped);
+        }
         job.messages(s);
         if looked.elapsed() >= LOOK {
             looked = Instant::now();
@@ -119,6 +122,9 @@ fn prepare(server: &Server, req: &Request, form: &[(String, String)], job: &Job)
     let failed = |e: &dyn std::fmt::Display| (500, e.to_string());
     let (_, mut files) = export::plan(&server.ctx(), &params, &mut page, &mut step).map_err(|e| failed(&e))?;
     files.extend(zip::files(&dir).map_err(|e| failed(&e))?);
+    if job.cancelled() {
+        return Err(failed(&Error::Stopped));
+    }
     let chat = one.then(|| chat_name(&dir)).flatten().unwrap_or_else(|| "chats".into());
     let period = if period.is_empty() { String::new() } else { format!("-{}", file_name(&period)) };
     Ok(Archive { tmp, files, name: format!("{}{period}.zip", file_name(&chat)) })

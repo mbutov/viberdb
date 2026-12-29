@@ -2,7 +2,7 @@
 //! random id, sends it with the form of the export and asks by it until the export ends.
 
 use std::collections::VecDeque;
-use std::io;
+use std::io::{self, Write};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Value, json};
@@ -76,6 +76,18 @@ impl Exports {
         Some(Job { phase, asked: id.is_some() })
     }
 
+    /// `POST /api/export/<id>/stop`: the export ends at its next step; one that ended already stays as it is.
+    pub fn stop(&self, id: &str) -> Response {
+        let Some(phase) = lock(&self.0).iter().find(|(i, _)| i == id).map(|(_, p)| Arc::clone(p)) else {
+            return Response::text(404, "not found");
+        };
+        let mut p = lock(&phase);
+        if !p.ended() {
+            *p = Phase::Stopped;
+        }
+        Response::json(200, &p.json())
+    }
+
     /// `GET /api/export/<id>`.
     pub fn answer(&self, id: &str) -> Response {
         let found = lock(&self.0).iter().find(|(i, _)| i == id).map(|(_, p)| lock(p).json());
@@ -107,6 +119,16 @@ impl Job {
         self.set(Phase::Download(done, of));
     }
 
+    /// The page cancelled it.
+    pub fn cancelled(&self) -> bool {
+        *lock(&self.phase) == Phase::Stopped
+    }
+
+    /// The writer of the archive: it fails once the export is cancelled, in the middle of a file too.
+    pub fn writer<'a>(&'a self, w: &'a mut dyn Write) -> impl Write + 'a {
+        Cancellable { job: self, w }
+    }
+
     /// The browser went away while the export was being prepared.
     pub fn stopped(&self) {
         self.set(Phase::Stopped);
@@ -129,6 +151,24 @@ impl Job {
     pub fn failed(&self, status: u16, error: &str) -> Response {
         self.set(Phase::Failed(error.to_string()));
         if self.asked { Response::nothing() } else { Response::text(status, error) }
+    }
+}
+
+struct Cancellable<'a> {
+    job: &'a Job,
+    w: &'a mut dyn Write,
+}
+
+impl Write for Cancellable<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.job.cancelled() {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
+        self.w.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.w.flush()
     }
 }
 
