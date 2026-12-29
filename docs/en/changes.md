@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.13.3 (not released yet)
+## 0.13.3
 
 * The web interface: "Cancel the export" stops an export that is being prepared or downloaded.
 * The web interface: `#chat=ID`, `#search=TEXT` and `#contacts` work when the address changes in an open page, not
