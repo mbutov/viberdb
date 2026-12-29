@@ -554,7 +554,8 @@ pages and their headings must match (`tests/docs.rs`). The pages
 `decrypt-viber-db.md`, `export-viber-chats.md` and `viber-mcp-server.md` answer
 what people search for; they repeat the main page in short, so they are not in
 `llms-full.txt`. The sitemaps list every page by themselves; the workflow adds
-the date its source last changed.
+the date its source last changed and, after publishing, sends the changed
+pages of the root to IndexNow.
 `llms.txt` (published at https://mbutov.github.io/viberdb/llms.txt) is the
 short version of this file for agents outside the repository; keep both in
 step (`tests/docs.rs` checks that they name every command). `llms.ru.txt`

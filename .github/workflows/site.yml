@@ -4,6 +4,8 @@
 # The site without a release: run the workflow with `site_from_master` - when the program has not changed
 # since the newest release (src/, build.rs, Cargo.toml, Cargo.lock), the tag `site` moves to master and the
 # root is built from it until the next release; otherwise the run fails and asks for a release.
+# After publishing, the pages of the root that changed (their dates in the sitemaps) go to IndexNow (Bing, Yandex
+# and others); the key is a file at the root of mbutov.github.io.
 name: site
 
 on:
@@ -34,6 +36,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # the tag `site`
+    outputs:
+      changed: ${{ steps.changed.outputs.urls }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,7 +65,7 @@ jobs:
               for f in "$1/docs/$lang/"*.md; do
                 page=$(basename "$f" .md)/
                 [ "$page" != index/ ] || page=
-                day=$(git -C "$1" log -1 --format=%cs -- "docs/$lang/$(basename "$f")")
+                day=$(git -C "$1" log -1 --format=%cI -- "docs/$lang/$(basename "$f")")
                 sed -i "s|<loc>$2$sub$page</loc>|&<lastmod>$day</lastmod>|" "$3/${sub}sitemap.xml"
               done
               if [ "$(grep -c '<loc>' "$3/${sub}sitemap.xml")" != "$(grep -c '<lastmod>' "$3/${sub}sitemap.xml")" ]; then
@@ -110,6 +114,20 @@ jobs:
           fi
           build . "${URL}dev/" public/dev
 
+      - name: Pages changed since the published site
+        id: changed
+        if: github.event_name != 'pull_request'
+        run: |
+          # "<address> <date>" of every page of a sitemap
+          pages() { sed -n 's|.*<loc>\([^<]*\)</loc><lastmod>\([^<]*\)</lastmod>.*|\1 \2|p' "$@"; }
+          for sub in "" ru/; do
+            curl -fsS --max-time 20 "https://mbutov.github.io/viberdb/${sub}sitemap.xml" || true
+          done > "$RUNNER_TEMP/published.xml"
+          pages "$RUNNER_TEMP/published.xml" | sort > "$RUNNER_TEMP/published"
+          pages public/sitemap.xml public/ru/sitemap.xml | sort > "$RUNNER_TEMP/built"
+          urls=$(comm -13 "$RUNNER_TEMP/published" "$RUNNER_TEMP/built" | cut -d' ' -f1 | jq -Rnc '[inputs]')
+          echo "urls=$urls" | tee -a "$GITHUB_OUTPUT"
+
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         if: github.event_name != 'pull_request'
         with:
@@ -128,3 +146,19 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+      - name: Notify search engines (IndexNow)
+        if: needs.site.outputs.changed != '[]'
+        continue-on-error: true # a failed notice does not fail the publishing
+        env:
+          URLS: ${{ needs.site.outputs.changed }}
+          KEY: 112c9c2820a3426d0aede793d5b5d350 # public by design: anyone can read it on the site
+        run: |
+          jq -n --argjson urls "$URLS" --arg key "$KEY" '{
+              host: "mbutov.github.io",
+              key: $key,
+              keyLocation: ("https://mbutov.github.io/" + $key + ".txt"),
+              urlList: $urls
+          }' | curl -sS --max-time 30 --fail-with-body -H 'Content-Type: application/json; charset=utf-8' \
+              --data-binary @- https://api.indexnow.org/indexnow
+          echo "IndexNow: $URLS"
