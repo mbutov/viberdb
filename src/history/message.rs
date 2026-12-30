@@ -83,11 +83,11 @@ impl Data {
             }
             None => {}
         }
-        if let Some(since) = q.since.filter(|&t| t != 0) {
+        if let Some(since) = q.since {
             wheres.push("e.TimeStamp >= ?".into());
             args.push(since.into());
         }
-        if let Some(until) = q.until.filter(|&t| t != 0) {
+        if let Some(until) = q.until {
             wheres.push("e.TimeStamp < ?".into());
             args.push(until.into());
         }

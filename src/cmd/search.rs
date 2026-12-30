@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::chats::Kind;
 use super::{Ctx, Status, render, time_arg, type_set};
 use crate::base::error::{Result, fail};
-use crate::history::{Author, Data, Hit, Key, Matcher, Mode, Query};
+use crate::history::{Author, Data, Hit, Key, Matcher, Message, Mode, Query};
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -145,7 +145,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let matcher = p.text().map(|t| Matcher::new(t, p.mode(), p.meta)).transpose()?;
     let o = ctx.open(sink)?;
     let ids = chats(&o.data, p)?;
-    let from: Option<Author> = p.from.as_deref().map(|f| o.data.resolve_author(f)).transpose()?;
+    let from: Option<Author> =
+        p.from.as_deref().filter(|f| !f.is_empty()).map(|f| o.data.resolve_author(f)).transpose()?;
     let q = Query {
         chat_ids: ids.as_deref(),
         since: time_arg(p.since.as_deref())?,
@@ -163,16 +164,18 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     }
     let with_chat = !ids.as_ref().is_some_and(|i| i.len() == 1);
     let (before, after) = p.around();
+    let blocks = before > 0 || after > 0;
+    sink.columns(&Message::columns(&["hit", "block", "match"]));
     let mut hits = Vec::new();
     let total = o.data.search(&q, |h| {
-        if before + after == 0 {
+        if !blocks {
             return sink.record(&record(&h, None, true, with_chat));
         }
         hits.push(h);
         Ok(())
     })?;
     let shown = usize::try_from(p.limit).ok().filter(|&l| l > 0).map_or(total, |l| total.min(l));
-    if before + after > 0 {
+    if blocks {
         context(&o.data, &hits, (before, after), with_chat, sink)?;
     }
     if total > shown {
@@ -191,6 +194,12 @@ fn context(data: &Data, hits: &[Hit], around: (usize, usize), with_chat: bool, s
     for (n, b) in data.blocks(&keys, around.0, around.1)?.iter().enumerate() {
         if n > 0 {
             sink.header("--")?;
+        }
+        if b.alone {
+            if let Some(h) = found.get(&b.first.1) {
+                sink.record(&record(h, Some(n + 1), true, with_chat))?;
+            }
+            continue;
         }
         data.block(b, |m| match found.get(&m.event_id) {
             Some(h) => sink.record(&record(h, Some(n + 1), true, with_chat)),

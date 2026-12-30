@@ -240,7 +240,7 @@ fn argv(sub: &clap::Command, given: &Map<String, Value>) -> Result<Vec<String>> 
 pub fn parse(name: &str, given: &Map<String, Value>) -> Result<(Command, Call)> {
     let app = app();
     let Some(sub) = subcommands(&app).find(|s| s.get_name() == name) else {
-        return fail(format!("no tool {name}; tools: {}", names().join(", ")));
+        return fail(format!("no tool {name}; tools: {}, {}", names().join(", "), super::web::NAME));
     };
     let mut known: Vec<String> = args(sub).map(param_name).collect();
     known.extend(["account", "page", "offset"].map(String::from));

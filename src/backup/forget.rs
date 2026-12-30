@@ -180,9 +180,6 @@ fn row(account: &str, place: &str, removed: usize) -> Map<String, Value> {
 /// older histories; a name that means several chats of one is an error.
 pub fn holders(dir: &Path, account: Option<&str>, chats: &[String]) -> Result<Vec<BTreeSet<String>>> {
     let mut out = vec![BTreeSet::new(); chats.len()];
-    if !manifest::exists(dir) {
-        return Ok(out);
-    }
     let accounts = manifest::load(dir)?.accounts;
     if let Some(a) = account.filter(|a| accounts.iter().all(|e| e.id != *a)) {
         let known: Vec<&str> = accounts.iter().map(|e| e.id.as_str()).collect();

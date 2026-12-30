@@ -81,13 +81,18 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     }
     let mut members = members(data, &chat, p.all)?;
     members.retain(|m| roles.is_empty() || roles.contains(&m.role.as_str()));
-    let name_of = |m: &Member| data.contact(m.contact).map(|c| c.name.to_lowercase()).unwrap_or_default();
+    let name_of = |m: &Member| data.name_of(m.contact).to_lowercase();
     match p.sort {
         None => members.sort_by(|a, b| (b.role == "admin").cmp(&(a.role == "admin")).then(name_of(a).cmp(&name_of(b)))),
         Some(Sort::Name) => members.sort_by_key(name_of),
         Some(Sort::Messages) => members.sort_by(|a, b| b.messages.cmp(&a.messages).then(name_of(a).cmp(&name_of(b)))),
         Some(Sort::Last) => members.sort_by(|a, b| b.last.cmp(&a.last).then(name_of(a).cmp(&name_of(b)))),
     }
+    let mut columns = vec!["contact_id", "name", "client_name", "phone", "me", "role", "messages", "last", "is_member"];
+    if p.all {
+        columns.push("left_noticed");
+    }
+    sink.columns(&columns);
     for m in &members {
         sink.record(&row(data, m))?;
     }
@@ -164,7 +169,7 @@ fn row(data: &Data, m: &Member) -> Row {
     let person = data.contact(m.contact);
     let mut json = Map::new();
     json.insert("contact_id".into(), Value::from(m.contact));
-    let name = person.map_or_else(|| format!("contact {}", m.contact), |c| c.name.clone());
+    let name = data.name_of(m.contact);
     json.insert("name".into(), Value::from(name.clone()));
     json.insert("client_name".into(), Value::from(person.map(|c| c.client_name.clone()).unwrap_or_default()));
     json.insert("phone".into(), Value::from(person.and_then(|c| data.shown_phone(c)).unwrap_or_default()));
@@ -240,9 +245,7 @@ fn history(data: &Data, chat: &Chat, sink: &mut dyn Sink) -> Result<Status> {
     events.extend(noticed);
     events.sort_by_key(|e| e.ts);
     for e in &events {
-        let name = |id: Option<i64>| {
-            id.map_or_else(String::new, |i| data.contact(i).map_or_else(|| format!("contact {i}"), |c| c.name.clone()))
-        };
+        let name = |id: Option<i64>| id.map_or_else(String::new, |i| data.name_of(i));
         let mut json = Map::new();
         json.insert("time".into(), time(Some(e.ts)));
         json.insert("ts".into(), Value::from(e.ts));

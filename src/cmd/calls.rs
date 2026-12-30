@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 use super::render::chars;
 use super::{Ctx, Status, time_arg};
 use crate::base::error::{Result, fail};
-use crate::history::{Author, Chat, Data, Message, Query, ts_local};
+use crate::history::{Author, Call, Chat, DELETED_COLUMNS, Data, Message, Query, ts_local};
 use crate::out::{Row, Sink};
 use crate::viber::codes::TypeSet;
 
@@ -126,7 +126,9 @@ fn hms(seconds: Option<i64>) -> String {
 
 /// Every call of the history (in `chat_ids`, of the period, deleted only with `deleted`), oldest first, with its
 /// other party and, for a missed one, the call back.
-fn entries(data: &Data, q: &Query<'_>) -> Result<Vec<Entry>> {
+/// A call back counts also when it came after the period, or was not deleted.
+fn entries(data: &Data, asked: &Query<'_>) -> Result<Vec<Entry>> {
+    let q = &Query { until: None, deleted: false, ..*asked };
     let chats: HashMap<i64, &Chat> = data.chats()?.iter().map(|c| (c.id, c)).collect();
     let mut out = Vec::new();
     data.messages(q, |m| {
@@ -151,6 +153,7 @@ fn entries(data: &Data, q: &Query<'_>) -> Result<Vec<Entry>> {
             .find(|e| e.m.outgoing && who.is_some() && e.contact == who && e.m.ts_ms() > ts)
             .map(|e| e.m.ts_ms());
     }
+    out.retain(|e| asked.until.is_none_or(|t| e.m.ts_ms() < t) && (!asked.deleted || e.m.deleted.is_some()));
     Ok(out)
 }
 
@@ -163,7 +166,7 @@ fn record(data: &Data, e: &Entry) -> Row {
     json.insert("chat_id".into(), m.chat_id.clone());
     json.insert("chat".into(), Value::from(m.chat.clone()));
     json.insert("contact_id".into(), e.contact.map_or(Value::Null, Value::from));
-    json.insert("contact".into(), Value::from(person.map(|c| c.name.clone()).unwrap_or_default()));
+    json.insert("contact".into(), Value::from(e.contact.map_or_else(String::new, |c| data.name_of(c))));
     let phone = person.and_then(|c| data.shown_phone(c)).unwrap_or_default();
     json.insert("phone".into(), Value::from(phone));
     json.insert("direction".into(), Value::from(if m.outgoing { "outgoing" } else { "incoming" }));
@@ -178,7 +181,7 @@ fn record(data: &Data, e: &Entry) -> Row {
         json.insert("deleted_in_viber".into(), Value::from(d.noticed.clone()));
         json.insert("deleted_for".into(), Value::from(d.scope.clone()));
     }
-    let who = person.map_or_else(|| m.chat.clone(), |c| c.name.clone());
+    let who = e.contact.map_or_else(|| m.chat.clone(), |c| data.name_of(c));
     let text = format!(
         "{}  {:8}  {:18}  {:>8}  {who}{}",
         chars(&m.time, 16),
@@ -231,6 +234,15 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if !p.oldest {
         list.reverse();
     }
+    sink.columns(
+        &[
+            &["time", "ts", "chat_id", "chat", "contact_id", "contact", "phone", "direction"][..],
+            &Call::COLUMNS,
+            &["kind", "token", "forwarded", "called_back"],
+            &DELETED_COLUMNS,
+        ]
+        .concat(),
+    );
     for e in list.iter().take(p.limit.filter(|&l| l > 0).unwrap_or(usize::MAX)) {
         sink.record(&record(data, e))?;
     }
@@ -314,7 +326,7 @@ fn head(data: &Data, e: &Entry, by: By) -> (String, Map<String, Value>) {
         By::With => {
             let person = e.contact.and_then(|c| data.contact(c));
             h.insert("contact_id".into(), e.contact.map_or(Value::Null, Value::from));
-            h.insert("contact".into(), Value::from(person.map(|c| c.name.clone()).unwrap_or_default()));
+            h.insert("contact".into(), Value::from(e.contact.map_or_else(String::new, |c| data.name_of(c))));
             h.insert("phone".into(), Value::from(person.and_then(|c| data.shown_phone(c)).unwrap_or_default()));
             e.contact.map_or_else(|| "-".to_string(), |c| c.to_string())
         }

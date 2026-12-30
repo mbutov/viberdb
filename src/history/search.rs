@@ -150,6 +150,15 @@ impl Matcher {
 
     /// The text of a search read as `mode`; a bad regular expression fails.
     pub fn new(text: &str, mode: Mode, meta: bool) -> Result<Matcher> {
+        // only marks a comparison leaves out, or (for --forms and --fuzzy) no word: it would match every text
+        let nothing = match mode {
+            Mode::Substring | Mode::Words => fold(text).is_empty(),
+            Mode::Forms | Mode::Fuzzy => words(&fold(text)).next().is_none(),
+            Mode::Regex { .. } => false,
+        };
+        if nothing {
+            return fail("TEXT has nothing to search for");
+        }
         let pattern = match mode {
             Mode::Substring => Pattern::Substring(fold(text)),
             Mode::Words => Pattern::Words(fold(text)),

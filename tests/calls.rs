@@ -127,6 +127,10 @@ fn missed_calls_and_the_call_back() {
             calls(db, &["--with", "Alice", "--direction", "outgoing"]).0[0]["time"].as_str().map(str::to_string);
         assert_eq!(back(&missed[1]), called_back, "{schema:?}: the owner called Alice back");
         assert_eq!(back(&missed[0]), None, "{schema:?}: nobody called Bob back");
+        let until = format!("@{}", T0 + 111 * 60000);
+        let (early, _) = calls(db, &["--missed", "--until", &until]);
+        assert_eq!(tokens(&early), [3061, 1017], "{schema:?}");
+        assert_eq!(back(&early[0]), called_back, "{schema:?}: also when it was after the period");
         assert_eq!(tokens(&calls(db, &["--with", "Bob"]).0), [3064], "{schema:?}");
         assert_eq!(tokens(&calls(db, &["--outcome", "answered_elsewhere"]).0), [3063], "{schema:?}");
         assert_eq!(tokens(&calls(db, &["--chat", "Family"]).0), [3064], "{schema:?}");

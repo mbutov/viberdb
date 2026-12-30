@@ -115,6 +115,20 @@ impl Count {
         self.last = Some(self.last.map_or(ts, |l| l.max(ts)));
     }
 
+    /// The counts of `o` added.
+    fn merge(&mut self, o: &Count) {
+        for (mine, more) in
+            [(&mut self.messages, o.messages), (&mut self.incoming, o.incoming), (&mut self.outgoing, o.outgoing)]
+        {
+            *mine += more;
+        }
+        self.files += o.files;
+        self.bytes += o.bytes;
+        self.no_size += o.no_size;
+        self.first = [self.first, o.first].into_iter().flatten().min();
+        self.last = self.last.max(o.last);
+    }
+
     fn fields(&self, d: &mut Map<String, Value>) {
         let time = |t: Option<i64>| t.map_or(Value::from(""), |t| Value::from(ts_local(&Value::from(t))));
         for (k, v) in [("messages", self.messages), ("incoming", self.incoming), ("outgoing", self.outgoing)] {
@@ -221,11 +235,8 @@ impl Names<'_> {
                 let id = key.parse::<i64>().ok();
                 let person = id.and_then(|i| self.data.contact(i));
                 d.insert("contact_id".into(), id.map_or(Value::Null, Value::from));
-                let name = if key == "me" {
-                    "me".to_string()
-                } else {
-                    person.map_or_else(|| id.map_or_else(String::new, |i| format!("contact {i}")), |c| c.name.clone())
-                };
+                let name =
+                    if key == "me" { "me".to_string() } else { id.map_or_else(String::new, |i| self.data.name_of(i)) };
                 d.insert("contact".into(), Value::from(name));
                 d.insert(
                     "phone".into(),
@@ -369,14 +380,20 @@ fn order(list: &mut [(Vec<String>, Count)], dims: &[Dim], sort: Sort, names: &Na
         }
         std::cmp::Ordering::Equal
     };
+    // the rows of one value of the first dimension are placed by their totals
+    let mut firsts: HashMap<String, Count> = HashMap::new();
+    for (keys, c) in list.iter() {
+        firsts.entry(keys[0].clone()).or_default().merge(c);
+    }
     list.sort_by(|a, b| {
         let mut o = cmp_dim(0, a, b);
         if o.is_eq() && !dims[0].timely() {
+            let (x, y) = (&firsts[&a.0[0]], &firsts[&b.0[0]]);
             o = match sort {
-                Sort::Messages => b.1.messages.cmp(&a.1.messages),
-                Sort::Bytes => b.1.bytes.cmp(&a.1.bytes),
-                Sort::First => a.1.first.cmp(&b.1.first),
-                Sort::Last => b.1.last.cmp(&a.1.last),
+                Sort::Messages => y.messages.cmp(&x.messages),
+                Sort::Bytes => y.bytes.cmp(&x.bytes),
+                Sort::First => x.first.cmp(&y.first),
+                Sort::Last => y.last.cmp(&x.last),
                 Sort::Name => {
                     names.label(dims[0], &a.0[0]).to_lowercase().cmp(&names.label(dims[0], &b.0[0]).to_lowercase())
                 }

@@ -95,6 +95,17 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let o = ctx.open(sink)?;
     let grep = p.grep.as_deref().filter(|g| !g.is_empty()).map(Grep::new);
     let roles = p.member.as_deref().filter(|m| !m.is_empty()).map(|m| member_roles(&o.data, m)).transpose()?;
+    let mut columns = Chat::COLUMNS.to_vec();
+    for (given, cols) in [
+        (roles.is_some(), &["role"][..]),
+        (p.preview, &["preview", "preview_type"][..]),
+        (grep.is_some(), &["match"][..]),
+    ] {
+        if given {
+            columns.extend(cols);
+        }
+    }
+    sink.columns(&columns);
     let mut n = 0;
     for c in o.data.chats()? {
         let Some(matched) = wanted(&o.data, grep.as_ref(), p, c) else { continue };

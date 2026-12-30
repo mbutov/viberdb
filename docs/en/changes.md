@@ -20,6 +20,18 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * One file that cannot be read does not stop `backup`: the rest is copied, the file is named, the exit code is 1.
 * The backup service does not miss a change when Viber was writing during an update.
 * No command writes into the profile Viber uses, also with another `--profile`, `--backup` or `--plain`.
+* TSV: every row has the columns of the header, and the header does not depend on the first row (#334). `messages`,
+  `search`, `calls`, `links`, `attachments`, `diff`, `events` and `watch` have new columns at the end, empty where a
+  record has no such field: `edit_of`, `deleted_in_viber`, `deleted_for` and the fields of calls.
+* Two direct chats of one phone are both named instead of "no chat matches"; `diff --chat` says when no source has the
+  chat; a message without a time does not make `diff` find deletions.
+* `links` and `attachments` with `--summary --by from` keep people of one name apart (`sender_id`); a person without a
+  name is shown by the phone or as `contact N`; `stats --by chat,month` puts the chats in the order of their totals.
+* `calls --missed --until` shows a call back after the period; `--since` takes both hours when the clocks go back;
+  `search --context` shows a match that has no chat; `search` refuses a text that would match everything.
+* `sql` keeps columns of one name (`a`, `a:1`) and takes a query that begins with a comment.
+* The MCP server passes every integer above 2^53 as a string and goes on after a line that is not UTF-8.
+* Reading a database of a newer schema than viberdb knows says so on stderr.
 
 ## 0.14.2
 

@@ -32,7 +32,7 @@ pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, no
 pub use members::MemberChange;
 pub use message::{Author, Hit, Query};
 pub use period::Period;
-pub use record::{Body, Call, Deleted, Deletion, Event, Message, text_of};
+pub use record::{Body, Call, DELETED_COLUMNS, Deleted, Deletion, Event, Message, text_of};
 pub use search::{Matcher, Mode};
 pub use time::{parse_time, ts_local};
 
@@ -176,6 +176,11 @@ impl Data {
 
     pub fn contact(&self, id: i64) -> Option<&Contact> {
         self.by_id.get(&id).map(|&i| &self.contacts[i])
+    }
+
+    /// The name of the contact `id` for a record: its phone when it has no name, `contact N` without one either.
+    pub fn name_of(&self, id: i64) -> String {
+        self.contact_name(&Value::from(id))
     }
 
     pub fn contact_name(&self, id: &Value) -> String {

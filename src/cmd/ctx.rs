@@ -12,6 +12,7 @@ use crate::history::{Attachments, Data};
 use crate::out::Sink;
 use crate::store::decrypt::{Decrypted, decrypt};
 use crate::store::profile::{Account, Profile};
+use crate::viber::schema;
 
 /// Which history a command reads.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -188,6 +189,14 @@ impl Ctx {
             // SQLite looks at the flag every few thousand steps of a query and stops it with "interrupted"
             let flag = flag.clone();
             data.con.progress_handler(CANCEL_CHECK_STEPS, Some(move || flag.load(Ordering::Relaxed)))?;
+        }
+        let version = schema::version_text(&data.con, "main");
+        if version.as_deref().and_then(schema::number).is_some_and(|n| n > schema::newest()) {
+            sink.note(&format!(
+                "viberdb: the database has schema {}, newer than this viberdb knows: something may be read wrong or \
+                 left out; run `viberdb upgrade`",
+                version.unwrap_or_default()
+            ));
         }
         Ok(Opened { data, db: r.db, origin: r.origin })
     }

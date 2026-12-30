@@ -42,7 +42,8 @@ pub struct Out {
     /// whether the reader of `w` has gone
     gone: fn() -> bool,
     header: bool,
-    /// TSV: these columns, whatever the keys of a row (records of different kinds in one table)
+    /// TSV: these columns, whatever the keys of a row (records of different kinds in one table); without them the
+    /// keys of the first record
     columns: Option<Vec<String>>,
 }
 
@@ -56,12 +57,12 @@ impl Out {
             Format::Json => writeln!(self.w, "{}", json_line(&Value::Object(d.clone()))),
             Format::Tsv => {
                 let cell = |v: &Value| plain(v).replace('\n', " / ");
-                let (keys, vals): (Vec<String>, Vec<String>) = match &self.columns {
-                    Some(cols) => (cols.clone(), cols.iter().map(|k| d.get(k).map(cell).unwrap_or_default()).collect()),
-                    None => (d.keys().cloned().collect(), d.values().map(cell).collect()),
-                };
+                let cols = self.columns.get_or_insert_with(|| d.keys().cloned().collect());
+                // every row has the columns of the header; a command names those a record may lack (`columns`)
+                debug_assert!(d.keys().all(|k| cols.contains(k)), "keys without a column: {d:?}, {cols:?}");
+                let vals: Vec<String> = cols.iter().map(|k| d.get(k).map(cell).unwrap_or_default()).collect();
                 if !self.header {
-                    self.w.write_all(tsv_row(&keys).as_bytes())?;
+                    self.w.write_all(tsv_row(cols).as_bytes())?;
                     self.header = true;
                 }
                 self.w.write_all(tsv_row(&vals).as_bytes())
@@ -184,7 +185,7 @@ mod tests {
         let (mut out, w, _) = captured(Format::Tsv);
         out.columns(&["event", "text", "deleted_for"]);
         let row = |v: Value| Row { json: v.as_object().unwrap().clone(), text: String::new() };
-        out.record(&row(json!({"event": "message", "text": "hi", "extra": 1}))).unwrap();
+        out.record(&row(json!({"event": "message", "text": "hi"}))).unwrap();
         out.record(&row(json!({"event": "deleted", "deleted_for": "me"}))).unwrap();
         out.flush().unwrap();
         assert_eq!(w.text(), "event\ttext\tdeleted_for\nmessage\thi\t\ndeleted\t\tme\n");

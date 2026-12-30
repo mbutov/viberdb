@@ -44,12 +44,20 @@ impl Page {
     }
 }
 
-/// A record with its 64-bit ids as strings.
+/// The largest integer every client reads exactly (2^53 - 1).
+const EXACT: u64 = (1 << 53) - 1;
+
+/// A record with its 64-bit ids as strings, and other integers a client would round (`sql` names its columns itself).
 pub fn ids_as_strings(mut m: Map<String, Value>) -> Value {
     for k in IDS {
         if let Some(v) = m.get_mut(k)
             && v.is_i64()
         {
+            *v = Value::from(v.to_string());
+        }
+    }
+    for v in m.values_mut() {
+        if v.as_i64().is_some_and(|n| n.unsigned_abs() > EXACT) {
             *v = Value::from(v.to_string());
         }
     }
