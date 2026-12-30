@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.14.4 (not released yet)
+## 0.14.4
 
 * A backup copy that got a newer database schema than the profile (a history of a newer Viber added with
   `backup --add`) is fast again: its messages had lost their indexes, and the list of chats in the web interface took
