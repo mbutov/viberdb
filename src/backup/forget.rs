@@ -12,12 +12,14 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use super::filter::ChatFilter;
-use super::manifest::{self, AccountEntry};
+use super::manifest::{self, AccountEntry, FileEntry, Kept};
 use super::{Outcome, history, lock, size_of};
-use crate::base::error::{IoContext, Result, fail};
+use crate::base::error::{Result, fail};
+use crate::base::paths::show;
 use crate::history::{Data, Query};
-use crate::viber::merge as sql;
-use crate::viber::schema::Generation;
+use crate::viber::schema::newest;
+
+mod rewrite;
 
 /// Which messages to forget: all the filters given must hold (at least one is given).
 pub struct Filter<'a> {
@@ -50,6 +52,8 @@ pub struct Filter<'a> {
 #[derive(Default)]
 struct Choice {
     gone: Vec<(i64, i64)>,
+    /// the keys of the chosen messages without a token (0): their files are told by them
+    keys: HashSet<String>,
     emptied: HashSet<i64>,
 }
 
@@ -142,6 +146,9 @@ fn chosen(path: &Path, account: &str, f: &Filter<'_>) -> Result<Choice> {
             && origin.as_ref().is_none_or(|o| o.contains(&m.event_id))
         {
             out.gone.push((m.event_id, token));
+            if token == 0 {
+                out.keys.insert(m.key());
+            }
             if let Some(c) = m.chat_id.as_i64() {
                 *per_chat.entry(c).or_default() += 1;
             }
@@ -158,39 +165,6 @@ fn chosen(path: &Path, account: &str, f: &Filter<'_>) -> Result<Choice> {
         chats.unwrap_or_default()
     };
     Ok(out)
-}
-
-/// `path` without the messages of `c`, and without its emptied chats, written as `to` (a new file; `path` stays
-/// as it was).
-fn rewrite(path: &Path, to: &Path, c: &Choice) -> Result<()> {
-    let gone = &c.gone;
-    fs::copy(path, to).at(to)?;
-    crate::base::paths::chmod(to, 0o600).at(to)?;
-    let con = Connection::open(to)?;
-    con.execute_batch("PRAGMA foreign_keys = OFF; PRAGMA secure_delete = ON; BEGIN")?;
-    let generation = Generation::of(&con, "main")?;
-    let reactions = sql::has_reactions(&con, "main")?;
-    for &(id, token) in gone {
-        for q in sql::forget_message(generation) {
-            let mut st = con.prepare(q)?;
-            if st.parameter_count() == 0 {
-                st.execute([])?;
-            } else {
-                st.execute(rusqlite::params![id, token])?;
-            }
-        }
-        if reactions {
-            con.execute(sql::FORGET_REACTIONS, [token])?;
-        }
-        con.execute("delete from main.ViberdbDeleted where EventID = ?1", [id])?;
-        con.execute("delete from main.ViberdbOrigin where EventID = ?1", [id])?;
-    }
-    for q in sql::forget_sides(&con)? {
-        con.execute_batch(&q)?;
-    }
-    history::remove_chats(&con, &c.emptied)?;
-    con.execute_batch("COMMIT; VACUUM")?;
-    Ok(())
 }
 
 /// One record of the report: what left a place of an account.
@@ -238,30 +212,24 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
     }
     let _lock = lock(dir)?;
     let mut m = manifest::load(dir)?;
-    let (mut rows, mut notes, mut removals) = (Vec::new(), Vec::new(), Vec::new());
+    let mut run = Run { dir, f, dry_run, rows: Vec::new(), notes: Vec::new(), removals: Vec::new(), changed: false };
+    let mut unread = false;
     for entry in m.accounts.iter_mut().filter(|e| f.takes(e)) {
         super::in_place::roll_back(dir, entry);
-        let (tokens, back) = forget_account(dir, entry, f, dry_run, (&mut rows, &mut removals))?;
-        if !tokens.is_empty() && !f.files_only {
+        let gone = run.account(entry)?;
+        if !gone.tokens.is_empty() && !f.files_only {
             let journal = cache_dir.join(format!("{}.deleted.db", entry.id));
-            let n = forget_in_journal(&journal, &tokens, dry_run)?;
-            rows.push(row(&entry.id, "journal", n));
+            let n = forget_in_journal(&journal, &gone.tokens, dry_run)?;
+            run.rows.push(row(&entry.id, "journal", n));
         }
-        if back > 0 {
-            let left = if dry_run { "would leave" } else { "left" };
-            notes.push(format!(
-                "viberdb: account {}: {back} chats {left} the copy that the chat filter still takes: the next \
-                 `backup` brings back what Viber has of them; name them in `[backup] exclude` to keep them out",
-                entry.id
-            ));
-        }
+        run.tell(entry, &gone);
+        unread |= gone.unread;
     }
-    if !dry_run && (!removals.is_empty() || f.files_only) {
+    if !dry_run && run.changed {
         manifest::save(dir, &m)?;
-        for p in removals {
-            let _ = fs::remove_file(p);
-        }
     }
+    let left = run.remove_files();
+    let Run { rows, mut notes, .. } = run;
     if f.tokens.is_empty() && !f.deleted_by_me && !f.files_only {
         notes.push(
             "viberdb: a message that is still in Viber comes back at the next `backup` unless it is deleted there too"
@@ -277,7 +245,7 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
                 .to_string(),
         );
     }
-    Ok(Outcome { rows, notes, failed: false })
+    Ok(Outcome { rows, notes, failed: unread || left })
 }
 
 /// Whether the history of `e` records the source of a message (spec 021 FR-012).
@@ -287,75 +255,200 @@ fn records_sources(dir: &Path, e: &AccountEntry) -> bool {
         .unwrap_or(false)
 }
 
-/// The account `entry` of the copy: its histories and files; the tokens forgotten, and how many chats that left
-/// the current history the chat filter of the config still takes (FR-013).
-fn forget_account(
-    dir: &Path,
-    entry: &mut AccountEntry,
-    f: &Filter<'_>,
-    dry_run: bool,
-    (rows, removals): (&mut Vec<Map<String, Value>>, &mut Vec<PathBuf>),
-) -> Result<(HashSet<i64>, usize)> {
-    let mut tokens = HashSet::new();
-    let mut back = 0;
-    let mut emptied = HashSet::new();
-    if !entry.history.is_empty() {
-        let current = manifest::path_in(dir, &entry.history);
-        let choice = chosen(&current, &entry.id, f)?;
-        tokens.extend(choice.gone.iter().map(|g| g.1));
-        if f.files_only {
-            return Ok((tokens.clone(), drop_files(dir, entry, &tokens, dry_run, (rows, removals))));
-        }
-        rows.push(row(&entry.id, "history", choice.gone.len()));
-        if !choice.emptied.is_empty() {
-            rows.push(row(&entry.id, "chats", choice.emptied.len()));
-            let skipped = f.config.skipped(&Data::open(&current, Some(&entry.id))?, true, |_| ())?;
-            back = choice.emptied.iter().filter(|c| !skipped.contains(c)).count();
-        }
-        if (!choice.gone.is_empty() || !choice.emptied.is_empty()) && !dry_run {
-            rewrite_current(entry, &current, &choice)?;
-            removals.push(current);
-        }
-        emptied = choice.emptied;
-    }
-    let mut older = 0;
-    for kept in &mut entry.schema_changes {
-        let path = manifest::path_in(dir, &kept.path);
-        let choice = chosen(&path, &entry.id, f)?;
-        older += choice.gone.len();
-        if (!choice.gone.is_empty() || !choice.emptied.is_empty()) && !dry_run {
-            let part = path.with_extension("db.part");
-            rewrite(&path, &part, &choice)?;
-            fs::rename(&part, &path).at(&path)?;
-            kept.size = size_of(&path);
-            kept.md5 = crate::base::hash::md5_file(&path).unwrap_or_default();
-        }
-        tokens.extend(choice.gone.iter().map(|g| g.1));
-    }
-    if !entry.schema_changes.is_empty() {
-        rows.push(row(&entry.id, "older histories", older));
-    }
-    // the files of the messages, and the icons of the chats that left (spec 021 FR-010)
-    let icons: HashSet<String> = emptied.iter().map(|c| format!("chat-{c}")).collect();
-    let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut entry.files).into_iter().partition(|file| {
-        file.token.as_i64().is_some_and(|t| tokens.contains(&t)) || (file.kind == "avatar" && icons.contains(&file.key))
-    });
-    rows.push(row(&entry.id, "files", gone.len()));
-    if dry_run {
-        entry.files = gone.into_iter().chain(kept).collect();
-    } else {
-        entry.files = kept;
-        removals.extend(gone.iter().map(|file| manifest::path_in(dir, &file.path)));
-    }
-    Ok((tokens, back))
+/// What left an account of the copy.
+#[derive(Default)]
+struct Gone {
+    tokens: HashSet<i64>,
+    /// of messages without a token
+    keys: HashSet<String>,
+    /// the chats that left the current history whole, and how many of them the chat filter of the config still
+    /// takes (FR-013)
+    emptied: HashSet<i64>,
+    back: usize,
+    /// replies and pins that lost the text of a forgotten message
+    quotes: usize,
+    /// databases of an unknown schema kept aside, which viberdb cannot rewrite
+    unread: bool,
 }
 
-/// The next generation of the current history of `entry` (at `current`) without what `choice` gives up.
-fn rewrite_current(entry: &mut AccountEntry, current: &Path, choice: &Choice) -> Result<()> {
+impl Gone {
+    fn add(&mut self, c: &Choice) {
+        self.tokens.extend(c.gone.iter().map(|g| g.1).filter(|t| *t != 0));
+        self.keys.extend(c.keys.iter().cloned());
+    }
+
+    /// Whether the file is of a forgotten message.
+    fn has(&self, file: &FileEntry) -> bool {
+        file.token.as_i64().is_some_and(|t| t != 0 && self.tokens.contains(&t)) || self.keys.contains(&file.key)
+    }
+}
+
+/// A run of `forget` over the accounts of the copy.
+struct Run<'a> {
+    dir: &'a Path,
+    f: &'a Filter<'a>,
+    dry_run: bool,
+    rows: Vec<Map<String, Value>>,
+    notes: Vec<String>,
+    /// removed after the manifest that no longer names them is saved
+    removals: Vec<PathBuf>,
+    /// the manifest changed
+    changed: bool,
+}
+
+impl Run<'_> {
+    /// The account `entry`: its histories and files.
+    fn account(&mut self, entry: &mut AccountEntry) -> Result<Gone> {
+        let mut gone = Gone::default();
+        if !entry.history.is_empty() {
+            let current = manifest::path_in(self.dir, &entry.history);
+            let choice = chosen(&current, &entry.id, self.f)?;
+            gone.add(&choice);
+            if self.f.files_only {
+                self.drop_files(entry, &gone);
+                return Ok(gone);
+            }
+            self.rows.push(row(&entry.id, "history", choice.gone.len()));
+            if !choice.emptied.is_empty() {
+                self.rows.push(row(&entry.id, "chats", choice.emptied.len()));
+                let skipped = self.f.config.skipped(&Data::open(&current, Some(&entry.id))?, true, |_| ())?;
+                gone.back = choice.emptied.iter().filter(|c| !skipped.contains(c)).count();
+            }
+            if (!choice.gone.is_empty() || !choice.emptied.is_empty()) && !self.dry_run {
+                gone.quotes = rewrite_current(entry, &current, &choice)?;
+                self.removals.push(current);
+                self.changed = true;
+            }
+            gone.emptied = choice.emptied;
+        }
+        if !entry.schema_changes.is_empty() {
+            let older = self.older(&entry.id, &mut entry.schema_changes, &mut gone)?;
+            self.rows.push(row(&entry.id, "older histories", older));
+        }
+        // a schema that was unknown when the database was kept aside may be known by now
+        let (mut known, unknown): (Vec<Kept>, Vec<Kept>) =
+            std::mem::take(&mut entry.unsupported).into_iter().partition(|k| k.from.is_some_and(|s| s <= newest()));
+        if !known.is_empty() {
+            let n = self.older(&entry.id, &mut known, &mut gone)?;
+            self.rows.push(row(&entry.id, "databases kept aside", n));
+        }
+        gone.unread = !unknown.is_empty();
+        entry.unsupported = known.into_iter().chain(unknown).collect();
+        self.files(entry, &gone);
+        Ok(gone)
+    }
+
+    /// The histories kept aside: each is rewritten under a new name; how many messages leave them.
+    fn older(&mut self, account: &str, kept: &mut [Kept], gone: &mut Gone) -> Result<usize> {
+        let mut n = 0;
+        for k in kept {
+            let path = manifest::path_in(self.dir, &k.path);
+            let choice = chosen(&path, account, self.f)?;
+            n += choice.gone.len();
+            gone.add(&choice);
+            if self.dry_run || (choice.gone.is_empty() && choice.emptied.is_empty()) {
+                continue;
+            }
+            let to = rewrite::free_name(&path);
+            rewrite::rewrite(&path, &to, &choice)?;
+            let name = to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            k.path = format!("{}/{name}", k.path.rsplit_once('/').map_or("", |p| p.0));
+            k.size = size_of(&to);
+            k.md5 = crate::base::hash::md5_file(&to).unwrap_or_default();
+            self.removals.push(path);
+            self.changed = true;
+        }
+        Ok(n)
+    }
+
+    /// The files of the messages, and the icons of the chats that left (spec 021 FR-010).
+    fn files(&mut self, entry: &mut AccountEntry, gone: &Gone) {
+        let icons: HashSet<String> = gone.emptied.iter().map(|c| format!("chat-{c}")).collect();
+        let leaves = |file: &FileEntry| gone.has(file) || (file.kind == "avatar" && icons.contains(&file.key));
+        self.rows.push(row(&entry.id, "files", entry.files.iter().filter(|file| leaves(file)).count()));
+        if self.dry_run {
+            return;
+        }
+        let (out, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut entry.files).into_iter().partition(leaves);
+        self.changed |= !out.is_empty();
+        self.removals.extend(out.iter().map(|file| manifest::path_in(self.dir, &file.path)));
+        entry.files = kept;
+    }
+
+    /// `--files-only` (spec 021 FR-011): the copied files and thumbnails of the messages leave the copy and are
+    /// written down, so that `backup` does not copy them again; the messages stay.
+    fn drop_files(&mut self, entry: &mut AccountEntry, gone: &Gone) {
+        let leaves = |file: &FileEntry| (file.kind == "file" || file.kind == "thumbnail") && gone.has(file);
+        self.rows.push(row(&entry.id, "files", entry.files.iter().filter(|file| leaves(file)).count()));
+        if self.dry_run {
+            return;
+        }
+        let (out, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut entry.files).into_iter().partition(leaves);
+        // a file still used by a message that stays (the same path) is kept
+        let used: HashSet<&str> = kept.iter().map(|file| file.path.as_str()).collect();
+        for file in &out {
+            let key = format!("{}|{}", file.key, file.kind);
+            if !entry.dropped_files.contains(&key) {
+                entry.dropped_files.push(key);
+            }
+            if !used.contains(file.path.as_str()) {
+                self.removals.push(manifest::path_in(self.dir, &file.path));
+            }
+        }
+        self.changed |= !out.is_empty();
+        entry.files = kept;
+    }
+
+    /// The lines about what comes back and what could not be forgotten.
+    fn tell(&mut self, entry: &AccountEntry, gone: &Gone) {
+        let id = &entry.id;
+        if gone.back > 0 {
+            let left = if self.dry_run { "would leave" } else { "left" };
+            self.notes.push(format!(
+                "viberdb: account {id}: {} chats {left} the copy that the chat filter still takes: the next \
+                 `backup` brings back what Viber has of them; name them in `[backup] exclude` to keep them out",
+                gone.back
+            ));
+        }
+        if gone.quotes > 0 {
+            self.notes.push(format!(
+                "viberdb: account {id}: the text left {} replies and pins that repeat a forgotten message; the next \
+                 `backup` brings it back with those Viber still has",
+                gone.quotes
+            ));
+        }
+        for k in entry.unsupported.iter().filter(|k| gone.unread && k.from.is_none_or(|s| s > newest())) {
+            self.notes.push(format!(
+                "viberdb: {}: a database of an unknown schema kept aside, nothing was forgotten in it; delete the \
+                 file, or run `viberdb upgrade` and `forget` again",
+                show(&manifest::path_in(self.dir, &k.path))
+            ));
+        }
+    }
+
+    /// Removes what the manifest no longer names; true when a file stayed.
+    fn remove_files(&mut self) -> bool {
+        let mut left = false;
+        for p in std::mem::take(&mut self.removals) {
+            if let Err(e) = fs::remove_file(&p)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                self.notes
+                    .push(format!("viberdb: {}: {e}; it stays: delete it, or run `backup --check --repair`", show(&p)));
+                left = true;
+            }
+        }
+        left
+    }
+}
+
+/// The next generation of the current history of `entry` (at `current`) without what `choice` gives up; how many
+/// replies and pins lost the text of a chosen message.
+fn rewrite_current(entry: &mut AccountEntry, current: &Path, choice: &Choice) -> Result<usize> {
     let generation = entry.generation + 1;
     let name = format!("history-{generation}.db");
     let to = current.with_file_name(&name);
-    rewrite(current, &to, choice)?;
+    let quotes = rewrite::rewrite(current, &to, choice)?;
     let held = history::holding(&to)?;
     entry.history = format!("{}/{name}", entry.id);
     entry.generation = generation;
@@ -366,39 +459,7 @@ fn rewrite_current(entry: &mut AccountEntry, current: &Path, choice: &Choice) ->
     // the fingerprints now name a profile this history no longer is: the next backup builds it anew
     entry.fingerprint.clear();
     entry.content.clear();
-    Ok(())
-}
-
-/// `--files-only` (spec 021 FR-011): the copied files and thumbnails of the messages `tokens` leave the copy and
-/// are written down, so that `backup` does not copy them again; the messages stay. Returns 0 (no chat leaves).
-fn drop_files(
-    dir: &Path,
-    entry: &mut AccountEntry,
-    tokens: &HashSet<i64>,
-    dry_run: bool,
-    (rows, removals): (&mut Vec<Map<String, Value>>, &mut Vec<PathBuf>),
-) -> usize {
-    let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut entry.files).into_iter().partition(|file| {
-        (file.kind == "file" || file.kind == "thumbnail") && file.token.as_i64().is_some_and(|t| tokens.contains(&t))
-    });
-    rows.push(row(&entry.id, "files", gone.len()));
-    // a file still used by a message that stays (the same path) is kept
-    let used: HashSet<&str> = kept.iter().map(|file| file.path.as_str()).collect();
-    if dry_run {
-        entry.files = gone.into_iter().chain(kept).collect();
-        return 0;
-    }
-    for file in &gone {
-        let key = format!("{}|{}", file.key, file.kind);
-        if !entry.dropped_files.contains(&key) {
-            entry.dropped_files.push(key);
-        }
-        if !used.contains(file.path.as_str()) {
-            removals.push(manifest::path_in(dir, &file.path));
-        }
-    }
-    entry.files = kept;
-    0
+    Ok(quotes)
 }
 
 /// The records of `tokens` out of the deletion journal of the cache (it has no text; spec 013).

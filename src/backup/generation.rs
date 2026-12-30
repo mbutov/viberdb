@@ -313,7 +313,29 @@ fn keep_unsupported(dir: &Path, p: &mut Plan<'_>, fingerprint: &str, done: &mut 
         fingerprint: fingerprint.to_string(),
         ..Kept::default()
     });
+    p.gone_files.extend(thin_out(&mut p.entry.unsupported));
     Ok(())
+}
+
+/// How many days of databases of an unknown schema stay in the copy.
+const KEPT_DAYS: usize = 7;
+
+/// The service comes here after every change Viber makes, each time with a whole database: of `kept`, in time
+/// order, the last one of each day stays, for the last days. The paths of the others.
+fn thin_out(kept: &mut Vec<Kept>) -> Vec<String> {
+    let day = |k: &Kept| k.time.get(..10).unwrap_or_default().to_string();
+    let mut days: Vec<String> = Vec::new();
+    let mut out = Vec::new();
+    for k in std::mem::take(kept).into_iter().rev() {
+        if days.len() < KEPT_DAYS && !days.contains(&day(&k)) {
+            days.push(day(&k));
+            kept.push(k);
+        } else {
+            out.push(k.path);
+        }
+    }
+    kept.reverse();
+    out
 }
 
 /// After the commit: histories of earlier generations and leftovers of interrupted runs in the directory
@@ -347,4 +369,20 @@ pub(super) fn summary(dir: &Path, p: &Plan<'_>, done: &Done) -> Map<String, Valu
     r.insert("deleted".into(), p.entry.deleted.into());
     r.insert("bytes".into(), done.bytes.into());
     r
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_database_of_each_day_stays() {
+        let kept = |time: &str| Kept { time: time.into(), path: time.into(), ..Kept::default() };
+        let mut all: Vec<Kept> = (1..=9).map(|d| kept(&format!("2026-12-0{d} 10:00:00"))).collect();
+        all.push(kept("2026-12-09 11:00:00"));
+        let gone = thin_out(&mut all);
+        assert_eq!(gone, ["2026-12-09 10:00:00", "2026-12-02 10:00:00", "2026-12-01 10:00:00"]);
+        assert_eq!(all.len(), KEPT_DAYS);
+        assert_eq!((all[0].time.as_str(), all[6].time.as_str()), ("2026-12-03 10:00:00", "2026-12-09 11:00:00"));
+    }
 }

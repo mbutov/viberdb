@@ -131,7 +131,7 @@ fn run_with(
     (plan, tell): (bool, &mut Listener<'_>),
 ) -> Result<(Summary, Vec<(String, PathBuf)>)> {
     let (dir, mut marker) = dir::prepare(o.dir, src.profile, o.force, src.account)?;
-    dir::remove_parts(&dir);
+    dir::remove_parts(&dir, chats.iter().map(|c| c.id).chain(marker.chats.iter().map(|c| c.id)));
     let sum = Summary { path: dir.clone(), chats: chats.len(), ..Default::default() };
     let step = Step { chats: chats.len(), ..Default::default() };
     let mut run = Run { dir: &dir, store: Store::new(&dir, plan), sum, step, tell };
@@ -210,12 +210,7 @@ fn export_chat(
     let forget_own = !o.keep_own || o.forget_in.iter().any(|c| *c == rel || *c == chat.name);
     let rule = merge::Rule { period, since: o.since, until: o.until, only_deleted: o.deleted, now: o.now, forget_own };
     let (items, gone) = merge::combine(merge::previous(&chat_dir.join("messages.jsonl"))?, items, &rule);
-    let mut lines = String::new();
-    for it in &items {
-        lines += &serde_json::to_string(&record(it))?;
-        lines.push('\n');
-    }
-    dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
+    write_records(&chat_dir, &items)?;
     let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
     let avatar = chat_avatar(src, chat, &rel, &mut run.store)?;
     let view = ChatView { name: &chat.name, kind: chat.kind, avatar: &avatar };
@@ -353,11 +348,23 @@ fn record(it: &Item) -> Map<String, Value> {
     r
 }
 
+/// Writes `messages.jsonl` of the chat in `chat_dir`.
+fn write_records(chat_dir: &Path, items: &[Item]) -> Result<()> {
+    let mut lines = String::new();
+    for it in items {
+        lines += &serde_json::to_string(&record(it))?;
+        lines.push('\n');
+    }
+    dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())
+}
+
 /// What `forget` removed from one chat of an export: its id, how many messages and files.
 pub struct Forgotten {
     pub chat: i64,
     pub messages: usize,
     pub files: usize,
+    /// the copied files that could not be removed, and why
+    pub left: Vec<(PathBuf, std::io::Error)>,
 }
 
 /// The account of the export at `dir`; empty when it does not say.
@@ -384,7 +391,7 @@ pub fn forget(dir: &Path, pick: &dyn Fn(i64, &Message) -> bool, dry_run: bool, n
     let mut out = Vec::new();
     for c in &mut marker.chats {
         let chat_dir = dir.join(c.id.to_string());
-        let (gone, items): (Vec<Item>, Vec<Item>) =
+        let (gone, mut items): (Vec<Item>, Vec<Item>) =
             merge::previous(&chat_dir.join("messages.jsonl"))?.into_iter().partition(|it| pick(c.id, &it.m));
         let files: Vec<String> = gone.iter().filter_map(|it| it.file_path.clone()).collect();
         if gone.is_empty() {
@@ -394,23 +401,29 @@ pub fn forget(dir: &Path, pick: &dyn Fn(i64, &Message) -> bool, dry_run: bool, n
             chat: c.id,
             messages: gone.iter().filter(|it| it.m.kind != "reaction").count(),
             files: files.len(),
+            left: Vec::new(),
         });
         if dry_run {
             continue;
         }
-        let mut lines = String::new();
-        for it in &items {
-            lines += &serde_json::to_string(&record(it))?;
-            lines.push('\n');
-        }
-        dir::write(&chat_dir.join("messages.jsonl"), lines.as_bytes())?;
+        merge::forget_quotes(&mut items, &gone);
         let shown: Vec<&Item> = items.iter().filter(|it| it.m.kind != "reaction").collect();
         let view = ChatView { name: &c.name, kind: &c.kind, avatar: &c.avatar };
         let months = write_months(&view, &shown, &items, &chat_dir, &mut || Ok(()))?;
-        for f in &files {
-            let _ = std::fs::remove_file(dir.join(f));
+        let left: Vec<_> = files
+            .iter()
+            .map(|f| dir.join(f))
+            .filter_map(|f| match std::fs::remove_file(&f) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Some((f, e)),
+                _ => None,
+            })
+            .collect();
+        if let Some(o) = out.last_mut() {
+            o.left = left;
         }
         remove_empty_months(&chat_dir, &months);
+        // the last of the chat: until then a run that was interrupted finds the messages again
+        write_records(&chat_dir, &items)?;
         c.messages = shown.len();
         c.first = shown.first().map(|it| it.m.time.clone()).unwrap_or_default();
         c.last = shown.last().map(|it| it.m.time.clone()).unwrap_or_default();

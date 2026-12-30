@@ -156,13 +156,27 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<()> {
     fs::rename(&part, path).at(path)
 }
 
-/// Removes the `*.part` files an interrupted run left in `dir` and below.
-pub fn remove_parts(dir: &Path) {
+/// Removes the `*.part` files an interrupted run left in the export `dir`: its own at the top, and those in the
+/// directories of its `chats`. Other files of the user in a directory taken with `--force` are not ours.
+pub fn remove_parts(dir: &Path, chats: impl Iterator<Item = i64>) {
+    for name in ["style.css", "index.html", MARKER] {
+        let _ = fs::remove_file(paths::with_suffix(&dir.join(name), PART));
+    }
+    for id in chats {
+        parts_under(&dir.join(id.to_string()));
+    }
+}
+
+/// The `*.part` files in `dir` and below; symbolic links are not followed.
+fn parts_under(dir: &Path) {
+    if fs::symlink_metadata(dir).is_ok_and(|m| m.is_symlink()) {
+        return;
+    }
     let Ok(entries) = fs::read_dir(dir) else { return };
     for e in entries.flatten() {
         let p = e.path();
         if p.is_dir() {
-            remove_parts(&p);
+            parts_under(&p);
         } else if p.file_name().is_some_and(|n| n.to_string_lossy().ends_with(PART)) {
             let _ = fs::remove_file(&p);
         }

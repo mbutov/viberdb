@@ -2,7 +2,7 @@
 //! chat is its previous state; a run keeps every message it had, takes the new state of the messages the source
 //! still has, and marks "deleted in Viber" the ones the source lost inside its period.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use super::pages::Item;
 use crate::base::error::{Result, fail};
-use crate::history::{Deletion, Message, Period};
+use crate::history::{Call, Deletion, Message, Period};
 
 /// What decides whether a lost message was deleted.
 pub struct Rule<'a> {
@@ -48,7 +48,12 @@ impl Rule<'_> {
 
 /// The items of the previous `messages.jsonl`, empty when there is none.
 pub fn previous(path: &Path) -> Result<Vec<Item>> {
-    let Ok(text) = fs::read_to_string(path) else { return Ok(Vec::new()) };
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        // it may hold messages Viber has no more: not a new export
+        Err(e) => return fail(format!("{}: {e}; remove the file to export the chat anew", path.display())),
+    };
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate().filter(|(_, l)| !l.trim().is_empty()) {
         match serde_json::from_str::<Map<String, Value>>(line) {
@@ -59,6 +64,21 @@ pub fn previous(path: &Path) -> Result<Vec<Item>> {
         }
     }
     Ok(out)
+}
+
+/// `forget`: the text of the messages `gone` leaves the replies and the pins that repeat it.
+pub fn forget_quotes(items: &mut [Item], gone: &[Item]) {
+    let tokens: HashSet<i64> = gone.iter().filter_map(|it| it.m.token.as_i64()).filter(|t| *t != 0).collect();
+    let texts: HashSet<&str> = gone.iter().filter_map(|it| it.m.text.as_str()).filter(|t| !t.is_empty()).collect();
+    for m in items.iter_mut().map(|it| &mut it.m) {
+        if m.reply_to.as_i64().is_some_and(|t| tokens.contains(&t)) {
+            m.reply_text = Value::Null;
+        }
+        // the record of a pin does not say which message it pins
+        if m.kind == "pin" && m.text.as_str().is_some_and(|t| texts.contains(t)) {
+            m.text = Value::Null;
+        }
+    }
 }
 
 /// A record of `messages.jsonl` back as an item.
@@ -93,6 +113,7 @@ fn item_of(v: &Map<String, Value>) -> Item {
         forwarded: v.get("forwarded").and_then(Value::as_bool),
         deleted,
         local_path: None,
+        call: v.contains_key("call_status").then(|| Call::new(val("call_type"), val("call_status"), val("duration"))),
         ..Default::default()
     };
     let status = match v.get("status").and_then(Value::as_str) {
