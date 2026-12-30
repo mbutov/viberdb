@@ -42,7 +42,6 @@ pub struct Source {
 }
 
 impl Source {
-    /// The source of the commands; --backup and --plain together are refused by `Command::check` first.
     /// No option chose where the data is (the profile of this machine by default).
     pub fn is_default(&self) -> bool {
         [
@@ -59,6 +58,7 @@ impl Source {
         .all(|o| o.is_none())
     }
 
+    /// The source of the commands; --backup and --plain together are refused by `Command::check` first.
     pub fn spec(self) -> SourceSpec {
         let at = match (self.backup, self.plain) {
             (Some(b), _) => At::Backup(abspath(paths::expand_user(&b))),

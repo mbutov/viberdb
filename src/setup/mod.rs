@@ -214,7 +214,6 @@ pub struct Upgraded {
     pub changed: bool,
 }
 
-/// Replaces the binary `exe` with the release `version` (default: the newest), checked by sha256.
 /// Whether this viberdb runs from an npm package (the launcher sets `VIBERDB_NPM`, the binary lies in
 /// `node_modules`): npm, not viberdb, replaces it (spec 019 FR-007).
 pub fn from_npm(exe: &Path) -> bool {
@@ -227,6 +226,7 @@ pub const NPM_VAR: &str = "VIBERDB_NPM";
 /// How a viberdb from npm is updated.
 pub const NPM_UPDATE: &str = "npx viberdb@latest, or npm update -g viberdb";
 
+/// Replaces the binary `exe` with the release `version` (default: the newest), checked by sha256.
 pub fn upgrade(exe: &Path, version: Option<&str>, force: bool) -> Result<Upgraded> {
     if from_npm(exe) {
         return fail(format!("this viberdb comes from an npm package: update it with npm ({NPM_UPDATE})"));

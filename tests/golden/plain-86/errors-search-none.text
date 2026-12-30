@@ -1,0 +1,3 @@
+--- stderr
+viberdb: search needs TEXT or a filter (--chat, --kind, --from, --type, --since, --until, --deleted)
+--- exit 1

@@ -16,6 +16,12 @@ pub struct Deletion {
     pub scope: String,
 }
 
+/// Whether the owner deleted the message (spec 020 FR-001): it was lost on this side (`me`), or it is the owner's own
+/// one deleted for everyone; someone else's message deleted for everyone is not the owner's deletion.
+pub fn deleted_by_owner(scope: &str, outgoing: bool) -> bool {
+    scope == "me" || (scope == "everyone" && outgoing)
+}
+
 /// What a call record tells (spec 009 FR-002, FR-006): the source codes, the duration and the outcome read from
 /// them; `media` stays null until a code tells audio from video.
 #[derive(Clone, Debug, PartialEq)]
@@ -170,6 +176,11 @@ impl Message {
     /// The time as epoch ms (0 when it is not a number).
     pub fn ts_ms(&self) -> i64 {
         self.ts.as_i64().unwrap_or(0)
+    }
+
+    /// Whether the message is marked as deleted by the owner.
+    pub fn deleted_by_owner(&self) -> bool {
+        self.deleted.as_ref().is_some_and(|d| deleted_by_owner(&d.scope, self.outgoing))
     }
 
     pub fn has_file(&self) -> bool {

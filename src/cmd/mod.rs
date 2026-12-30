@@ -238,6 +238,16 @@ impl Command {
     }
 }
 
+/// `--chat` and `--kind` of `search` and `stats`: the chats to look in, None for all.
+fn chats_of_kind(data: &Data, chat: Option<&str>, kind: Option<chats::Kind>) -> Result<Option<Vec<i64>>> {
+    let one = chat.filter(|c| !c.is_empty()).map(|c| data.resolve_chat(c)).transpose()?;
+    let Some(kind) = kind.map(chats::Kind::as_str) else { return Ok(one.map(|c| vec![c.id])) };
+    Ok(Some(match one {
+        Some(c) => (c.kind == kind).then_some(c.id).into_iter().collect(),
+        None => data.chats()?.iter().filter(|c| c.kind == kind).map(|c| c.id).collect(),
+    }))
+}
+
 /// `--since`, `--until`: a local time or nothing.
 fn time_arg(s: Option<&str>) -> Result<Option<i64>> {
     s.filter(|s| !s.is_empty()).map(parse_time).transpose()

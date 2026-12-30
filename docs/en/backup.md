@@ -35,8 +35,9 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   from a snapshot, or pass `--force` to go on without what cannot be read (the damaged file stays as `history-N.db.damaged`).
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
-* A run writes the whole history file again when what it shows changed (a message, a chat, a contact;
-  about the size of the database), not for read marks and statuses Viber writes all the time; keep a
+* A run changes the history file only when what it shows changed (a message, a chat, a contact), not for read marks
+  and statuses Viber writes all the time. A whole new file (about the size of the database) comes only with a new
+  schema of Viber, with messages that leave the copy, or while another program keeps the file busy. Keep a
   series of copies by date with snapshots, restic, borg or similar over `DIR`.
 * `--no-files` copies only the history; `--account PHONE` only one account; an account the owner
   left stays in the copy as it was.

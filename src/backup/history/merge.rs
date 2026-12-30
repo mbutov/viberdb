@@ -11,7 +11,7 @@ use super::sides::{Side, load_side, map_sides, record_member_changes};
 use super::{Ids, count_of, has_table, ids};
 use crate::base::error::Result;
 use crate::base::sqlite;
-use crate::history::Period;
+use crate::history::{Period, deleted_by_owner};
 use crate::viber::codes::{DELETED_FOR_EVERYONE, PIN};
 use crate::viber::merge as sql;
 use crate::viber::schema::Generation;
@@ -176,12 +176,6 @@ impl Judge {
         })
     }
 
-    /// The owner deleted it (spec 020 FR-001): the row was lost (`me`), or it is the owner's own message
-    /// deleted for everyone; someone else's message deleted for everyone is not the owner's deletion.
-    fn own(m: &Msg, mark: &Mark) -> bool {
-        mark.1 == "me" || (mark.1 == "everyone" && m.direction == 1)
-    }
-
     /// The fate of the message `m` of the previous history, `chat` its chat in the new numbering; a message
     /// carried over takes its id from `event_ids`.
     fn fate(&self, m: &Msg, chat: i64, event_ids: &mut Ids) -> Fated {
@@ -198,7 +192,10 @@ impl Judge {
             Some(&(id, code, _)) if code == Some(DELETED_FOR_EVERYONE) && m.code != Some(DELETED_FOR_EVERYONE) => {
                 let mark = mark.filter(|(_, f)| f == "everyone").unwrap_or((self.now_ms, "everyone".into()));
                 // the owner's own message deleted for everyone: the profile row stays without the old text
-                if self.mode == Mode::Previous && Self::own(m, &mark) && self.forget.applies(chat) {
+                if self.mode == Mode::Previous
+                    && deleted_by_owner(&mark.1, m.direction == 1)
+                    && self.forget.applies(chat)
+                {
                     return Fated { old_id: m.id, fate: Fate::Dropped, mark: None, token: m.token };
                 }
                 return Fated { old_id: m.id, fate: Fate::Replaced(id), mark: Some(mark), token: m.token };
@@ -227,7 +224,7 @@ impl Judge {
         };
         if let (Fate::CarriedOver(_), Some(mk)) = (&fate, &mark)
             && self.mode == Mode::Previous
-            && Self::own(m, mk)
+            && deleted_by_owner(&mk.1, m.direction == 1)
             && self.forget.applies(chat)
         {
             return Fated { old_id: m.id, fate: Fate::Dropped, mark: None, token: m.token };

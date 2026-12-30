@@ -120,3 +120,13 @@ fn the_russian_page_has_the_same_queries() {
         assert_eq!(a.blocks, b.blocks, "sample {}", a.number);
     }
 }
+
+/// Every schema viberdb reads has a synthetic database (constitution VI): the golden outputs run on it.
+#[test]
+fn every_described_schema_has_a_synthetic_database() {
+    let code = include_str!("../src/viber/schema.rs");
+    let list = code.split_once("pub const DESCRIBED").unwrap().1.split_once('=').unwrap().1.split_once(';').unwrap().0;
+    let described: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+    let made: Vec<String> = Schema::OLD.into_iter().chain(Schema::ALL).map(Schema::name).collect();
+    assert_eq!(described, made);
+}

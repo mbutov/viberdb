@@ -9,7 +9,7 @@ use clap::{Args, ValueEnum};
 use serde_json::Value;
 
 use super::chats::Kind;
-use super::{Ctx, Status, render, time_arg, type_set};
+use super::{Ctx, Status, chats_of_kind, render, time_arg, type_set};
 use crate::base::error::{Result, fail};
 use crate::history::{Author, Data, Hit, Key, Matcher, Message, Mode, Query};
 use crate::out::{Row, Sink};
@@ -117,23 +117,6 @@ impl Params {
     }
 }
 
-/// `--chat` and `--kind`: the chats to look in, None for all.
-fn chats(data: &Data, p: &Params) -> Result<Option<Vec<i64>>> {
-    let one = p.chat.as_deref().filter(|c| !c.is_empty()).map(|c| data.resolve_chat(c)).transpose()?;
-    let Some(kind) = p.kind else { return Ok(one.map(|c| vec![c.id])) };
-    let kind = kind.as_str();
-    Ok(Some(match one {
-        Some(c) => {
-            if c.kind == kind {
-                vec![c.id]
-            } else {
-                Vec::new()
-            }
-        }
-        None => data.chats()?.iter().filter(|c| c.kind == kind).map(|c| c.id).collect(),
-    }))
-}
-
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.text().is_none() && !p.filtered() {
         return fail("search needs TEXT or a filter (--chat, --kind, --from, --type, --since, --until, --deleted)");
@@ -144,7 +127,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let types = type_set(&p.types)?;
     let matcher = p.text().map(|t| Matcher::new(t, p.mode(), p.meta)).transpose()?;
     let o = ctx.open(sink)?;
-    let ids = chats(&o.data, p)?;
+    let ids = chats_of_kind(&o.data, p.chat.as_deref(), p.kind)?;
     let from: Option<Author> =
         p.from.as_deref().filter(|f| !f.is_empty()).map(|f| o.data.resolve_author(f)).transpose()?;
     let q = Query {

@@ -114,8 +114,33 @@ jobs:
           name: windows-x86_64
           path: dist/
 
-  release:
+  # a job of its own, without rights: the packer comes from npm with its dependencies
+  mcpb:
     needs: [linux-x86_64, macos-arm64, windows-x86_64]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: The extension of Claude Desktop (.mcpb, the binaries inside)
+        run: |
+          mkdir -p mcpb/server
+          cp dist/viberdb-* mcpb/server/
+          chmod +x mcpb/server/*
+          npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb viberdb.mcpb
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcpb
+          path: viberdb.mcpb
+
+  release:
+    needs: [mcpb]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     # only the job that publishes may write
@@ -131,12 +156,12 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: The extension of Claude Desktop (.mcpb, the binaries inside)
+      # the binaries in the extension are those the builds gave: the packer ran code from npm
+      - name: The extension holds the same binaries
         run: |
-          mkdir -p mcpb/server
-          cp dist/viberdb-* mcpb/server/
-          chmod +x mcpb/server/*
-          npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb dist/viberdb.mcpb
+          mkdir extension && (cd extension && unzip -q ../dist/viberdb.mcpb)
+          for f in dist/viberdb-*; do cmp "$f" "extension/server/$(basename "$f")"; done
+          rm -r extension
 
       - name: Checksums
         run: |
@@ -188,12 +213,16 @@ jobs:
 
       - name: Publish
         run: |
-          npm install -g npm@latest
+          # a version by its number: this job may publish
+          npm install -g npm@12.2.3
           v=$GITHUB_REF_NAME
           node npm/platform.mjs linux-x64 dist/viberdb-linux-x86_64 "$v" out/linux-x64
           node npm/platform.mjs darwin-arm64 dist/viberdb-macos-arm64 "$v" out/darwin-arm64
           node npm/platform.mjs win32-x64 dist/viberdb-windows-x86_64.exe "$v" out/win32-x64
           for d in out/linux-x64 out/darwin-arm64 out/win32-x64 npm/viberdb; do
+            name=$(node -p 'require(process.argv[1]).name' "./$d/package.json")
+            # a run started again after a failure goes on with the packages that are not there yet
+            if [ "$(npm view "$name@$v" version 2>/dev/null)" = "$v" ]; then echo "$name $v is there already"; continue; fi
             (cd "$d" && npm publish --access public)
           done
 

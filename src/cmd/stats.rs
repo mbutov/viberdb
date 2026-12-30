@@ -9,7 +9,7 @@ use serde_json::{Map, Value};
 
 use super::chats::Kind;
 use super::render::chars;
-use super::{Ctx, Status, time_arg, type_set};
+use super::{Ctx, Status, chats_of_kind, time_arg, type_set};
 use crate::base::error::{Result, fail};
 use crate::history::{Author, Chat, Data, Message, Query, ts_local};
 use crate::out::{Row, Sink};
@@ -274,30 +274,13 @@ impl Names<'_> {
     }
 }
 
-/// `--chat` and `--kind`: the chats to count, None for all (as in `search`).
-fn chats(data: &Data, p: &Params) -> Result<Option<Vec<i64>>> {
-    let one = p.chat.as_deref().filter(|c| !c.is_empty()).map(|c| data.resolve_chat(c)).transpose()?;
-    let Some(kind) = p.kind else { return Ok(one.map(|c| vec![c.id])) };
-    let kind = kind.as_str();
-    Ok(Some(match one {
-        Some(c) => {
-            if c.kind == kind {
-                vec![c.id]
-            } else {
-                Vec::new()
-            }
-        }
-        None => data.chats()?.iter().filter(|c| c.kind == kind).map(|c| c.id).collect(),
-    }))
-}
-
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.by.len() > 2 {
         return fail("--by takes one or two dimensions");
     }
     let o = ctx.open(sink)?;
     let data = &o.data;
-    let ids = chats(data, p)?;
+    let ids = chats_of_kind(data, p.chat.as_deref(), p.kind)?;
     let from: Option<Author> =
         p.from.as_deref().filter(|f| !f.is_empty()).map(|f| data.resolve_author(f)).transpose()?;
     let types = type_set(&p.types)?;
