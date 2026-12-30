@@ -121,8 +121,9 @@ dialog.photo img { display: block; max-width: 96vw; max-height: calc(96vh - 44px
 .quote { border-left: 3px solid var(--accent); padding-left: 6px; margin-bottom: 4px; font-size: 13px; color: var(--muted); white-space: pre-wrap; }
 .meta { font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; }
 .deleted { color: var(--warn); font-size: 12px; }
-.photo-open { display: block; max-width: 100%; margin: 2px 0; padding: 0; border: 0; background: none; border-radius: 6px; cursor: zoom-in; }
-.thumb { display: block; max-width: min(320px, 100%); max-height: 320px; border-radius: 6px; }
+/* the limit is on the button: a share of the bubble on the picture alone would make the bubble as wide as the file */
+.photo-open { display: block; max-width: 320px; margin: 2px 0; padding: 0; border: 0; background: none; border-radius: 6px; cursor: zoom-in; }
+.thumb { display: block; max-width: 100%; max-height: 320px; border-radius: 6px; }
 video.video { display: block; max-width: 100%; max-height: 420px; border-radius: 6px; margin: 2px 0; }
 .file { display: inline-block; margin: 2px 0; }
 .missing { font-size: 13px; color: var(--muted); font-style: italic; }
