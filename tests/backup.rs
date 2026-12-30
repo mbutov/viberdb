@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use md5::{Digest, Md5};
 use serde_json::Value;
 
 #[allow(dead_code, reason = "only the key of a machine id")]
@@ -1032,6 +1033,29 @@ fn an_update_of_viber_translates_the_copy_and_keeps_the_old_one() {
     assert_eq!(check(&v, false), (0, vec![]));
 }
 
+/// Whether the messages of a chat of the copy are found without reading the whole history.
+fn finds_chats_by_an_index(v: &Viber) -> bool {
+    let con = rusqlite::Connection::open(v.history()).unwrap();
+    let plan: String =
+        con.query_row("explain query plan select * from Events where ChatID = 1", [], |r| r.get(3)).unwrap();
+    plan.starts_with("SEARCH")
+}
+
+/// The copy as 0.14.3 left it after a translation: no indexes of the messages, the rules of building 1.
+fn drop_indexes(v: &Viber) {
+    let path = v.history();
+    let con = rusqlite::Connection::open(&path).unwrap();
+    con.execute_batch("drop index Events_Token_Index; drop index Events_ChatID_SortOrder_TimeStamp_Index").unwrap();
+    drop(con);
+    let history = fs::read(&path).unwrap();
+    let mut m = v.manifest();
+    let acc = &mut m["accounts"][0];
+    acc["history_format"] = 1.into();
+    acc["history_size"] = history.len().into();
+    acc["history_md5"] = Md5::digest(&history).iter().map(|b| format!("{b:02x}")).collect::<String>().into();
+    fs::write(v.backup_dir().join("viberdb-backup.json"), m.to_string()).unwrap();
+}
+
 #[test]
 fn a_source_of_a_newer_schema_takes_the_copy_up() {
     // 004 edge cases, 002 FR-026: the copy is in 69 (Viber 27.3 here), the other machine has 29.7 (83) and
@@ -1058,9 +1082,14 @@ fn a_source_of_a_newer_schema_takes_the_copy_up() {
         "the sticker stays: {alice:?}"
     );
     assert_eq!(check(&v, false), (0, vec![]));
+    assert!(finds_chats_by_an_index(&v), "after the translation of the copy");
+    // a copy 0.14.3 translated has no indexes: the next update gives them, though nothing changed in Viber
+    drop_indexes(&v);
+    assert!(!finds_chats_by_an_index(&v));
     // the profile of 27.3 again: it is translated up to the copy, nothing is lost or marked
     let r = &v.backup(&["--refresh"])[0];
     assert_eq!((r["messages"].as_i64(), r["deleted"].as_i64()), (Some(6), Some(0)), "{r}");
+    assert!(finds_chats_by_an_index(&v), "after the translation of the profile");
     assert_eq!(v.manifest()["accounts"][0]["schema_version"].as_i64(), Some(83));
     assert_eq!(check(&v, false), (0, vec![]));
 }

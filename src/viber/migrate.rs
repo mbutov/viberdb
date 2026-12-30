@@ -173,6 +173,10 @@ UPDATE sqlite_sequence SET seq = max(seq, coalesce((SELECT seq FROM sqlite_seque
  WHERE name = 'vdb_events83';
 DROP TABLE Events;
 ALTER TABLE vdb_events83 RENAME TO Events;
+-- the indexes went with the old table: without them each query of one chat reads the whole history. Those of
+-- Viber (its names, so a history that has them already gets no second ones) that the queries of viberdb use
+CREATE INDEX IF NOT EXISTS Events_Token_Index ON Events (Token);
+CREATE INDEX IF NOT EXISTS Events_ChatID_SortOrder_TimeStamp_Index ON Events (ChatID, SortOrder DESC, TimeStamp DESC);
 "#;
 
 /// A row of Versions for each step after the schema of the database up to 83, as Viber writes them.
@@ -368,6 +372,12 @@ pub mod tests {
         assert_eq!(one("select count(*) from DownloadFile"), 1);
         assert_eq!(one("select count(*) from EventsMetaData"), 1);
         assert!(one("select seq from sqlite_sequence where name = 'Events'") >= 13);
+        for column in ["ChatID", "Token"] {
+            let plan: String = con
+                .query_row(&format!("explain query plan select * from Events where {column} = 10"), [], |r| r.get(3))
+                .unwrap();
+            assert!(plan.starts_with("SEARCH"), "{column} is found by an index: {plan}");
+        }
         drop(con);
         let data = Data::open(&db, Some("375000000001")).unwrap();
         let mut got = Vec::new();
