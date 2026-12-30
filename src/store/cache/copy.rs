@@ -29,7 +29,7 @@ pub fn copy_to(cache: &Cache, out: &Path) -> Result<()> {
     let mut buf = vec![0u8; 1 << 20];
     let mut at = 0u64;
     loop {
-        let n = crate::store::io::read_some(&from, &mut buf, at);
+        let n = crate::store::io::read_up_to(&from, &mut buf, at).at(&cache.db)?;
         if n == 0 {
             break;
         }
@@ -48,7 +48,7 @@ struct Pages<'a> {
 
 impl io::Read for Pages<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = crate::store::io::read_some(self.file, buf, self.at);
+        let n = crate::store::io::read_up_to(self.file, buf, self.at)?;
         self.at += n as u64;
         Ok(n)
     }
@@ -82,7 +82,9 @@ pub fn write_out(con: &mut rusqlite::Connection, out: &Path) -> Result<()> {
 pub fn fingerprint(cache: &Cache) -> Result<String> {
     let _lock = lock_account(cache)?;
     let file = super::kept(&cache.db).at(&cache.db)?;
-    fingerprint_of(&file, &cache.db)
+    // a database that is not encrypted may keep 12 spare bytes in a page too: they are no nonces
+    let encrypted = cache.load_meta().is_none_or(|m| m.encrypted);
+    fingerprint_of(&file, &cache.db, encrypted)
 }
 
 /// The fingerprint of a page copy of viber.db (the cache or a copy of it): SHA-256 over the page size,
@@ -90,12 +92,12 @@ pub fn fingerprint(cache: &Cache) -> Result<String> {
 /// fingerprints mean equal pages (spec 002, research R3); only 12 bytes per page are read. A database
 /// without nonces (plain, or SEE with a reserve below 12; spec 016) gives the bytes of its pages instead.
 #[cfg(test)]
-pub(super) fn fingerprint_file(path: &Path) -> Result<String> {
-    fingerprint_of(&File::open(path).at(path)?, path)
+pub(super) fn fingerprint_file(path: &Path, encrypted: bool) -> Result<String> {
+    fingerprint_of(&File::open(path).at(path)?, path, encrypted)
 }
 
 /// The fingerprint of the open file of `path`.
-fn fingerprint_of(file: &File, path: &Path) -> Result<String> {
+fn fingerprint_of(file: &File, path: &Path, encrypted: bool) -> Result<String> {
     use sha2::{Digest, Sha256};
     let mut head = [0u8; 100];
     crate::store::io::read_at(file, &mut head, 0).at(path)?;
@@ -105,7 +107,7 @@ fn fingerprint_of(file: &File, path: &Path) -> Result<String> {
     let mut h = Sha256::new();
     h.update((layout.page_size as u64).to_le_bytes());
     h.update(pages.to_le_bytes());
-    if layout.has_nonce() {
+    if encrypted && layout.has_nonce() {
         for nonce in live::read_nonces(file, layout, pages).at(path)? {
             h.update(nonce);
         }

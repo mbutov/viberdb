@@ -96,7 +96,7 @@ fn check_new_file(profile: &Profile, copy: &Path, out: &Path) -> Result<()> {
     if out.exists() {
         return fail(format!("{} exists already; choose another file", show(out)));
     }
-    let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+    let real = crate::base::paths::resolve;
     if out.parent().is_some_and(|d| real(d).starts_with(real(copy))) {
         return fail(format!("{} is inside the backup copy; choose another file", show(out)));
     }

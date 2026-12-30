@@ -107,17 +107,8 @@ fn same_kind(path: &Path, format: FileFormat) -> bool {
 /// FILE checked (FR-008): not inside the profile (whatever `--force` says), and an existing file of another
 /// kind only with `--force`.
 fn check(t: &Target<'_>, path: &Path, format: FileFormat) -> Result<()> {
-    if let Some(profile) = t.profile {
-        let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let parent = path.parent().map_or_else(|| PathBuf::from("."), Path::to_path_buf);
-        if real(&parent).starts_with(real(profile)) || path.starts_with(profile) {
-            return fail(format!(
-                "{} is inside the Viber profile {}: viberdb never writes there",
-                path.display(),
-                profile.display()
-            ));
-        }
-    }
+    let parent = path.parent().unwrap_or(Path::new("."));
+    crate::base::paths::keep_out(path, parent, t.profile)?;
     if path.is_dir() {
         return fail(format!("{} is a directory", path.display()));
     }

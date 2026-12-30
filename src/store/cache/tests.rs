@@ -27,22 +27,24 @@ pub(super) struct Fixture {
 }
 
 /// The format of the live database (spec 016): SEE with a reserve of 12 as new profiles have, SEE with
-/// reserve 0 (converted in place from an open database), an open one.
+/// reserve 0 (converted in place from an open database), an open one, and an open one with spare bytes at the end
+/// of its pages, as an encrypted one has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Kind {
     See,
     See0,
     Plain,
+    PlainSpare,
 }
 
 impl Kind {
     fn reserve(self) -> usize {
-        if self == Kind::See { sample::RESERVE } else { 0 }
+        if matches!(self, Kind::See | Kind::PlainSpare) { sample::RESERVE } else { 0 }
     }
 
     /// How the WAL frames are written: encrypted with this reserve, or open.
     fn wal_reserve(self) -> Option<usize> {
-        (self != Kind::Plain).then_some(self.reserve())
+        matches!(self, Kind::See | Kind::See0).then_some(self.reserve())
     }
 
     fn live_db(self, plain: &[u8]) -> Vec<u8> {
@@ -53,7 +55,7 @@ impl Kind {
     }
 
     fn key(self) -> Key {
-        if self == Kind::Plain { Key::plain() } else { Key::from_secret(sample::SECRET).unwrap() }
+        if self.wal_reserve().is_none() { Key::plain() } else { Key::from_secret(sample::SECRET).unwrap() }
     }
 }
 
@@ -466,7 +468,7 @@ fn the_fingerprint_follows_the_pages() {
     let first = fingerprint(&f.cache).unwrap();
     let copy = f.cache.dir.join("copy.db");
     copy_to(&f.cache, &copy).unwrap();
-    assert_eq!(fingerprint_file(&copy).unwrap(), first, "a copy has the pages of the cache");
+    assert_eq!(fingerprint_file(&copy, true).unwrap(), first, "a copy has the pages of the cache");
     f.viber_checkpoints();
     f.sync();
     assert_eq!(fingerprint(&f.cache).unwrap(), first, "other files, the same pages");
@@ -479,13 +481,17 @@ fn the_fingerprint_follows_the_pages() {
 fn the_fingerprint_of_a_database_without_nonces_follows_its_pages() {
     // a plain cache or one of reserve 0 has no nonce at the end of its pages (spec 016; backup failed with
     // "unexpected end of file" on such profiles)
-    for kind in [Kind::Plain, Kind::See0] {
+    for kind in [Kind::Plain, Kind::PlainSpare, Kind::See0] {
         let mut f = fixture_of(kind, 4096, ROWS);
         f.sync();
         let first = fingerprint(&f.cache).unwrap();
         let copy = f.cache.dir.join("copy.db");
         copy_to(&f.cache, &copy).unwrap();
-        assert_eq!(fingerprint_file(&copy).unwrap(), first, "{kind:?}: a copy has the pages of the cache");
+        assert_eq!(
+            fingerprint_file(&copy, kind == Kind::See0).unwrap(),
+            first,
+            "{kind:?}: a copy has the pages of the cache"
+        );
         f.viber_checkpoints();
         f.sync();
         assert_eq!(fingerprint(&f.cache).unwrap(), first, "{kind:?}: other files, the same pages");

@@ -47,10 +47,12 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         sink.note("viberdb: building the cache of the account (once)");
     }
     sink.columns(crate::history::COLUMNS);
-    let seen = live::State::of(&acc.db);
+    let mut seen = live::State::of(&acc.db);
     let report = session.sync(ctx.source.refresh)?;
     if report.sync == Sync::Stale {
         sink.note(&lag_warning(&report));
+        // the files are looked at again, also when they do not change any more
+        seen = live::State::default();
     }
     // each look syncs the cache first and only then opens it and the journal; neither stays open across
     // a sync (a rebuilt cache is a new file, and a sync must not drop the POSIX locks of a reader)

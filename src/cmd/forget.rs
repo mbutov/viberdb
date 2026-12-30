@@ -150,7 +150,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let account = account.map(|a| a.trim().trim_start_matches('+'));
     check_given(p)?;
     let in_exports = chats_in_exports(p, account)?;
-    let (cfg, _) = crate::base::config::load();
+    // only --excluded asks the config
+    let cfg = if p.excluded { crate::base::config::strict()? } else { crate::base::config::load().0 };
     let config = backup::filter::ChatFilter::of_config(&cfg);
     let origins: Vec<String> = p.origins.iter().map(|o| crate::base::paths::show(&abspath(expand_user(o)))).collect();
     let filter = backup::forget::Filter {

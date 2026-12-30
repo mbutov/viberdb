@@ -343,7 +343,7 @@ pub fn add_source_filtered(
         Meeting::ProfileUp => {
             // the source is older: translated in a copy, the source itself is never written
             attached = history.with_extension("source.part");
-            std::fs::copy(source, &attached).map_err(|e| format!("{}: {e}", attached.display()))?;
+            crate::base::sqlite::copy_file(source, &attached)?;
             let c = Connection::open(&attached)?;
             c.execute_batch(TABLES)?;
             sql::link_likes(&c)?;

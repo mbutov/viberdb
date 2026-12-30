@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::files::{Copy, copy_file, plan_profile_source_files, plan_source_files};
+use super::files::{Copied, Copy, copy_in, plan_profile_source_files, plan_source_files};
 use super::filter::ChatFilter;
-use super::generation::{current_history, keep_previous};
+use super::generation::{check_whole, current_history, keep_previous, unreadable_note};
 use super::manifest::{self, AccountEntry, FileEntry, Manifest};
 use super::plan::source_histories;
 use super::{Options, Source, account_dir, history, size_of};
-use crate::base::error::{IoContext, Result};
+use crate::base::error::{IoContext, Result, fail};
 use crate::base::paths::show;
 use crate::store::profile::Account;
 
@@ -25,6 +25,8 @@ pub(super) struct Only {
     pub(super) entry: AccountEntry,
     pub(super) added: i64,
     pub(super) bytes: u64,
+    /// files of the sources that cannot be read
+    pub(super) unreadable: usize,
 }
 
 /// The accounts the sources have and `known` (the accounts of the profile) lacks; with `wanted`, that one
@@ -69,7 +71,7 @@ fn start(part: &Path, (id, label): (&str, &str), filter: &ChatFilter, new: bool)
 fn finish(part: &Path, id: &str, filter: &ChatFilter) -> Result<history::Built> {
     if !filter.is_default() {
         history::drop_skipped(part, &rejected(part, id, filter)?)?;
-        rusqlite::Connection::open(part)?.execute_batch("VACUUM")?;
+        crate::base::sqlite::vacuum(part)?;
     }
     history::holding(part)
 }
@@ -88,9 +90,16 @@ pub(super) fn write(
     entry.in_profile = false;
     let current = current_history(dir, &entry, o.force)?;
     let fresh: Vec<&(PathBuf, String, String)> =
-        sources.iter().filter(|(_, fp, _)| !entry.sources.contains(fp)).collect();
-    if fresh.is_empty() && current.is_some() {
-        return Ok(Only { entry, added: 0, bytes: 0 });
+        // a history started anew (`--force`) takes every source again
+        sources.iter().filter(|(_, fp, _)| current.is_none() || !entry.sources.contains(fp)).collect();
+    let whole = current.as_ref().is_none_or(|h| size_of(h) == entry.history_size);
+    if fresh.is_empty() && current.is_some() && whole {
+        return Ok(Only { entry, added: 0, bytes: 0, unreadable: 0 });
+    }
+    if let Some(h) = &current
+        && check_whole(h, &entry, o.force, notes)?
+    {
+        return fail(format!("{} is damaged, and this account is not in the profile to start it anew", show(h)));
     }
     let adir = account_dir(dir, id)?;
     let generation = entry.generation + 1;
@@ -100,22 +109,11 @@ pub(super) fn write(
         Some(h) => (h.clone(), String::new(), &fresh[..]),
         None => (fresh[0].0.clone(), fresh[0].2.clone(), &fresh[1..]),
     };
-    fs::copy(&base, &part).at(&part)?;
+    crate::base::sqlite::copy_file(&base, &part)?;
     crate::base::paths::chmod(&part, 0o600).at(&part)?;
     let built = start(&part, (id, &label), filter, current.is_none())?;
-    let mut added = if current.is_none() { built.messages } else { 0 };
-    let now_ms = chrono::Utc::now().timestamp_millis();
-    for (src, _, from) in rest {
-        let skip = rejected(&part, id, filter)?;
-        let a = history::add_source_filtered(&part, src, id, now_ms, (&skip, filter, from))?;
-        added += a.messages;
-        for (token, seconds) in &a.apart {
-            notes.push(format!(
-                "viberdb: account {id}: message {token} has a time {seconds} s away in {}; the time the copy had is kept",
-                show(src)
-            ));
-        }
-    }
+    let first = if current.is_none() { built.messages } else { 0 };
+    let added = first + merge_rest(&part, id, rest, filter, notes)?;
     let built = finish(&part, id, filter)?;
     let mut bytes = 0;
     if let Some(h) = &current {
@@ -125,6 +123,7 @@ pub(super) fn write(
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
     let target = adir.join(&name);
     fs::rename(&part, &target).at(&target)?;
+    crate::base::paths::sync_dir(&adir);
     entry.history = format!("{id}/{name}");
     entry.generation = generation;
     entry.history_size = size_of(&target);
@@ -139,16 +138,43 @@ pub(super) fn write(
             entry.sources.push(fp.clone());
         }
     }
+    let mut unreadable = 0;
     if !o.no_files {
         let taken = (!filter.is_default()).then(|| history::tokens(&target)).transpose()?;
-        bytes += copy_files(dir, &mut entry, o.add, taken.as_ref())?;
+        let (copied, lost) = copy_files(dir, &mut entry, o.add, taken.as_ref(), notes)?;
+        bytes += copied;
+        unreadable = lost;
     }
-    Ok(Only { bytes: bytes + entry.history_size, entry, added })
+    Ok(Only { unreadable, bytes: bytes + entry.history_size, entry, added })
+}
+
+/// Merges the sources `rest` into the history at `part`; the messages they brought.
+fn merge_rest(
+    part: &Path,
+    id: &str,
+    rest: &[&(PathBuf, String, String)],
+    filter: &ChatFilter,
+    notes: &mut Vec<String>,
+) -> Result<i64> {
+    let mut added = 0;
+    let now_ms = chrono::Utc::now().timestamp_millis();
+    for (src, _, from) in rest {
+        let skip = rejected(part, id, filter)?;
+        let a = history::add_source_filtered(part, src, id, now_ms, (&skip, filter, from))?;
+        added += a.messages;
+        for (token, seconds) in &a.apart {
+            notes.push(format!(
+                "viberdb: account {id}: message {token} has a time {seconds} s away in {}; the time the copy had is kept",
+                show(src)
+            ));
+        }
+    }
+    Ok(added)
 }
 
 /// The files and thumbnails of messages of the account of `entry` that the source copies and profile copies
-/// among `add` have and the copy lacks (004 FR-011), copied in; the bytes written. A file that went away
-/// meanwhile is left out.
+/// among `add` have and the copy lacks (004 FR-011), copied in; the bytes written, and how many
+/// files cannot be read. A file that went away meanwhile is left out.
 /// `taken`: with a filter (spec 021), the tokens of the messages the history kept; files of other messages are
 /// not copied.
 fn copy_files(
@@ -156,7 +182,8 @@ fn copy_files(
     entry: &mut AccountEntry,
     add: &[Source],
     taken: Option<&std::collections::HashSet<i64>>,
-) -> Result<u64> {
+    notes: &mut Vec<String>,
+) -> Result<(u64, usize)> {
     let id = entry.id.clone();
     let mut copies = plan_source_files(&Source::copies(add), &id, entry, &[])?;
     let planned: Vec<&Copy> = copies.iter().collect();
@@ -167,17 +194,24 @@ fn copy_files(
     }
     let added = super::now_local();
     let mut bytes = 0;
+    let (mut unreadable, mut first) = (0, None);
     for c in copies {
-        match copy_file(&c.from, &manifest::path_in(dir, &c.entry.path)) {
-            Ok((size, md5)) => {
+        match copy_in(&c.from, &manifest::path_in(dir, &c.entry.path))? {
+            Copied::Done(size, md5) => {
                 bytes += size;
                 entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
             }
-            Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {}
-            Err(e) => return Err(e),
+            Copied::Gone => {}
+            Copied::Unreadable(why) => {
+                first.get_or_insert_with(|| format!("{}: {why}", show(&c.from)));
+                unreadable += 1;
+            }
         }
     }
-    Ok(bytes)
+    if let Some(first) = first {
+        notes.push(unreadable_note(&id, unreadable, &first));
+    }
+    Ok((bytes, unreadable))
 }
 
 /// The accounts only the added sources have (004 FR-004): their histories written, their entries in `m`.

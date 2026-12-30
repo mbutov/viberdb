@@ -76,13 +76,31 @@ impl Params {
     }
 }
 
+/// An empty value (a variable of a script that is not set) would be passed over, and the run would write the
+/// chats it was to leave out, or into the current directory.
+fn check_values(p: &Params) -> Result<()> {
+    let empty = |list: &[String]| list.iter().any(|v| v.trim().is_empty());
+    for (name, bad) in [
+        ("DIR", p.dir.as_deref().is_some_and(|d| d.trim().is_empty())),
+        ("--include", empty(&p.include)),
+        ("--exclude", empty(&p.exclude)),
+        ("--add", empty(&p.add)),
+    ] {
+        if bad {
+            return fail(format!("{name} is empty"));
+        }
+    }
+    Ok(())
+}
+
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
+    check_values(p)?;
     if p.follow {
         return super::backup_follow::run(ctx, p, sink);
     }
     let dir = abspath(paths::expand_user(p.dir.as_deref().unwrap_or_default()));
     if p.dry_run {
-        let (cfg, _) = crate::base::config::load();
+        let cfg = crate::base::config::strict()?;
         let outcome =
             backup::dry_run(&ctx.profile()?, &dir, (ctx.source.account.as_deref(), ctx.key()?), &p.filter(&cfg))?;
         for line in &outcome.notes {
@@ -113,8 +131,7 @@ pub(super) fn update(ctx: &Ctx, p: &Params, dir: &Path) -> Result<backup::Outcom
         Err(e) => return Err(e),
     };
     let add = sources(ctx, &p.add, dir)?;
-    // the warning of a config viberdb cannot read is printed by the entry of the program
-    let (cfg, _) = crate::base::config::load();
+    let cfg = crate::base::config::strict()?;
     let filter = p.filter(&cfg);
     let opts = backup::Options {
         dir,

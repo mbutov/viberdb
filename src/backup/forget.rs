@@ -245,7 +245,7 @@ pub fn run(dir: &Path, f: &Filter<'_>, dry_run: bool, cache_dir: &Path) -> Resul
                 .to_string(),
         );
     }
-    Ok(Outcome { rows, notes, failed: unread || left })
+    Ok(Outcome { rows, notes, failed: unread || left, lagging: false })
 }
 
 /// Whether the history of `e` records the source of a message (spec 021 FR-012).
@@ -472,7 +472,9 @@ fn forget_in_journal(path: &Path, tokens: &HashSet<i64>, dry_run: bool) -> Resul
     let cond = format!("token in ({})", list.join(","));
     let n: i64 = con.query_row(&format!("select count(*) from deleted where {cond}"), [], |r| r.get(0))?;
     if !dry_run && n > 0 {
-        con.execute_batch(&format!("PRAGMA secure_delete = ON; delete from deleted where {cond}; VACUUM"))?;
+        con.execute_batch(&format!(
+            "PRAGMA temp_store = MEMORY; PRAGMA secure_delete = ON; delete from deleted where {cond}; VACUUM"
+        ))?;
     }
     Ok(usize::try_from(n).unwrap_or(0))
 }

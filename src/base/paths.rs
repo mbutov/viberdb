@@ -50,6 +50,54 @@ pub fn expand_user(p: &str) -> PathBuf {
     }
 }
 
+/// The path with its existing part resolved (symlinks, the case of names), so that a directory reached through
+/// a link is known.
+pub fn resolve(p: &Path) -> PathBuf {
+    let mut missing = Vec::new();
+    let mut cur = p.to_path_buf();
+    loop {
+        if let Ok(r) = std::fs::canonicalize(&cur) {
+            return missing.into_iter().rev().fold(r, |acc: PathBuf, part| acc.join(part));
+        }
+        match (cur.file_name().map(ToOwned::to_owned), cur.parent()) {
+            (Some(name), Some(parent)) => {
+                missing.push(name);
+                cur = parent.to_path_buf();
+            }
+            _ => return p.to_path_buf(),
+        }
+    }
+}
+
+/// Refuses to write `target` when `dir`, the directory it is written into, is inside a Viber profile: the one
+/// the command reads (`profile`), and always the one the Viber of this user lives in, also when the command reads
+/// another profile, a backup copy or a plain database.
+pub fn keep_out(target: &Path, dir: &Path, profile: Option<&Path>) -> crate::base::error::Result<()> {
+    let real = resolve(dir);
+    let own = crate::base::platform::default_profile();
+    for p in profile.into_iter().chain([own.as_path()]) {
+        if !p.as_os_str().is_empty() && real.starts_with(resolve(p)) {
+            return crate::base::error::fail(format!(
+                "{} is inside the Viber profile {}: viberdb never writes there; choose another place",
+                target.display(),
+                p.display()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Makes the names in a directory durable (a file renamed into it stays after a power cut); where that cannot
+/// be asked for, nothing.
+pub fn sync_dir(dir: &Path) {
+    #[cfg(unix)]
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+}
+
 /// Absolute and normalized (`.` and `..` resolved) without touching the file system.
 pub fn abspath(p: impl AsRef<Path>) -> PathBuf {
     let p = p.as_ref();

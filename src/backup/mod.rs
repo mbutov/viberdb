@@ -102,6 +102,8 @@ pub struct Outcome {
     pub rows: Vec<Map<String, Value>>,
     pub notes: Vec<String>,
     pub failed: bool,
+    /// the profile was read from an earlier cache (Viber kept writing): the copy may lack the last changes
+    pub lagging: bool,
 }
 
 /// Local time as the manifest shows it.
@@ -120,15 +122,7 @@ pub fn check_dir(profile_path: &Path, dir: &Path, force: bool) -> Result<PathBuf
             dir.display()
         ));
     }
-    let real = fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
-    let real_profile = fs::canonicalize(profile_path).unwrap_or_else(|_| profile_path.to_path_buf());
-    if real.starts_with(&real_profile) {
-        return fail(format!(
-            "{} is inside the Viber profile {}: viberdb never writes there; choose another directory",
-            dir.display(),
-            profile_path.display()
-        ));
-    }
+    crate::base::paths::keep_out(&dir, &dir, Some(profile_path))?;
     if !manifest::exists(&dir) && !force {
         let others = fs::read_dir(&dir).at(&dir)?.flatten().any(|e| e.file_name() != manifest::LOCK);
         if others {
@@ -213,6 +207,7 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     }
     update_accounts(&mut m, &accs, &plans, o.account);
     let only = only_sources::run(&dir, &mut m, &accs, o, &mut notes)?;
+    failed |= only.iter().any(|o| o.unreadable > 0);
     if before.as_ref().is_none_or(|b| b.accounts != m.accounts) {
         commit(&dir, &mut m, &plans)?;
         for p in &plans {
@@ -227,7 +222,8 @@ pub fn run(profile: &Profile, o: &Options<'_>) -> Result<Outcome> {
     readme::write(&dir)?;
     let mut rows: Vec<Map<String, Value>> = plans.iter().zip(&dones).map(|(p, done)| summary(&dir, p, done)).collect();
     rows.extend(only.iter().map(|o| only_sources::summary(&dir, o)));
-    Ok(Outcome { rows, notes, failed })
+    let lagging = caches.iter().any(|d| d.lag().is_some());
+    Ok(Outcome { rows, notes, failed, lagging })
 }
 
 /// The accounts to back up with their caches. 004 FR-024: without a profile on the machine, or with one whose
@@ -307,6 +303,7 @@ fn commit(dir: &Path, m: &mut Manifest, plans: &[Plan<'_>]) -> Result<()> {
     m.machine = platform::hostname();
     m.platform = platform::name();
     manifest::save(dir, m)?;
+    paths::sync_dir(dir);
     for entry in &m.accounts {
         in_place::unmark(dir, entry);
     }
