@@ -13,6 +13,13 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `export --force` into a directory of yours leaves the `*.part` files there that are not its own; a damaged
   `messages.jsonl` stops the export instead of starting it anew; a deleted call keeps its fields.
 * On a Viber newer than viberdb knows, the backup service keeps one database a day aside, for 7 days, not one per change.
+* A `config.toml` that cannot be read stops `backup`, `export` and `forget --excluded`: with the defaults the copy would
+  take the chats you excluded. Lists over several lines and strings in single quotes are read now (#333).
+* A damaged or empty history of the copy is noticed also when nothing changed in Viber; `backup --force` goes on also
+  when nothing of it can be read, and keeps the damaged file next to the new one.
+* One file that cannot be read does not stop `backup`: the rest is copied, the file is named, the exit code is 1.
+* The backup service does not miss a change when Viber was writing during an update.
+* No command writes into the profile Viber uses, also with another `--profile`, `--backup` or `--plain`.
 
 ## 0.14.2
 

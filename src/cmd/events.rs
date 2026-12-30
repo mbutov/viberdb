@@ -78,8 +78,12 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let deadline = Instant::now() + Duration::from_secs(p.wait);
     let mut refresh = ctx.source.refresh;
     loop {
-        let seen = live::State::of(&acc.db);
+        let mut seen = live::State::of(&acc.db);
         let report = session.sync(refresh)?;
+        if report.sync == Sync::Stale {
+            // an earlier cache answered: the files are looked at again, also when they do not change any more
+            seen = live::State::default();
+        }
         refresh = false;
         // read, then close the cache and the journal before the next sync
         let found = {

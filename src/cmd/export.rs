@@ -119,8 +119,7 @@ fn export_with<T>(
     };
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let dir = abspath(expand_user(&p.output));
-    // the warning of a config viberdb cannot read is printed by the entry of the program
-    let (cfg, _) = crate::base::config::load();
+    let cfg = crate::base::config::strict()?;
     let opts = export::Options {
         dir: &dir,
         since: time_arg(p.since.as_deref())?,

@@ -27,6 +27,20 @@ pub fn read_some(file: &File, buf: &mut [u8], offset: u64) -> usize {
     done
 }
 
+/// `read_some` that says when a read failed: less than `buf.len()` bytes are the end of the file.
+pub fn read_up_to(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    let mut done = 0;
+    while done < buf.len() {
+        match read_at_most(file, &mut buf[done..], offset + done as u64) {
+            Ok(0) => break,
+            Ok(n) => done += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(done)
+}
+
 /// One positioned read at `offset`; 0 at the end of the file.
 pub fn read_at_most(file: &File, buf: &mut [u8], offset: u64) -> io::Result<usize> {
     #[cfg(unix)]

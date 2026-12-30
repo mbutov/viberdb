@@ -14,7 +14,7 @@ use rusqlite::{Connection, OpenFlags};
 use super::manifest::{self, AccountEntry};
 use super::plan::Plan;
 use super::{history, lock, size_of};
-use crate::base::error::{IoContext, Result};
+use crate::base::error::{IoContext, Result, fail};
 use crate::base::hash;
 use crate::base::sqlite;
 use crate::history::Data;
@@ -48,6 +48,10 @@ impl Pages {
     /// (the web interface of the service) on POSIX systems.
     fn read(path: &Path) -> Result<Pages> {
         let mut con = sqlite::open_ro(path)?;
+        // SQLite has no image of an empty database (a file of 0 bytes), and `serialize` panics on it
+        if con.query_row("pragma page_count", [], |r| r.get::<_, i64>(0))? == 0 {
+            return fail(format!("{} is empty", path.display()));
+        }
         let page: u32 = con.query_row("pragma page_size", [], |r| r.get(0))?;
         let page = usize::try_from(page).unwrap_or(4096);
         let image = con.serialize(rusqlite::MAIN_DB)?;
@@ -68,8 +72,8 @@ impl Pages {
 
 /// Updates the history of the plan in place. None when a new generation has to be written: the first history,
 /// another schema, filter or rules, added sources, a history that is not as the manifest says, one too large, a
-/// reader that does not let go of it, or any other failure (nothing is written then).
-pub(super) fn update(dir: &Path, p: &Plan<'_>, filter: &str) -> Option<Updated> {
+/// reader that does not let go of it, or any other failure (nothing is written then; `notes` says why).
+pub(super) fn update(dir: &Path, p: &Plan<'_>, filter: &str, notes: &mut Vec<String>) -> Option<Updated> {
     let e = &p.entry;
     let fits = !e.history.is_empty()
         && p.sources.is_empty()
@@ -77,7 +81,20 @@ pub(super) fn update(dir: &Path, p: &Plan<'_>, filter: &str) -> Option<Updated> 
         && e.schema_version == p.schema
         && e.filter == filter
         && size_of(&p.d.cache.db) <= LARGEST;
-    if fits { write(dir, p).ok().flatten() } else { None }
+    if !fits || !manifest::path_in(dir, &e.history).is_file() {
+        return None;
+    }
+    write(dir, p).unwrap_or_else(|e| {
+        let e = e.to_string();
+        // a reader that holds the history is no failure
+        if !e.contains("database is locked") {
+            notes.push(format!(
+                "viberdb: account {}: the history could not be updated in place ({e}); it is written anew",
+                p.acc.id
+            ));
+        }
+        None
+    })
 }
 
 fn write(dir: &Path, p: &Plan<'_>) -> Result<Option<Updated>> {

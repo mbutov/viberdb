@@ -38,15 +38,7 @@ pub struct Marker {
 /// export of the same account, or taken with `force`. Returns it absolute with the previous marker.
 pub fn prepare(dir: &Path, profile: Option<&Path>, force: bool, account: &str) -> Result<(PathBuf, Marker)> {
     let dir = abspath(dir);
-    if let Some(profile) = profile
-        && real(&dir).starts_with(real(profile))
-    {
-        return fail(format!(
-            "{} is inside the Viber profile {}: viberdb never writes there; choose another directory",
-            dir.display(),
-            profile.display()
-        ));
-    }
+    crate::base::paths::keep_out(&dir, &dir, profile)?;
     if !dir.exists() {
         paths::create_private_dir(&dir).at(&dir)?;
         return Ok((dir, Marker { account: account.into(), chats: Vec::new() }));
@@ -70,24 +62,6 @@ pub fn prepare(dir: &Path, profile: Option<&Path>, force: bool, account: &str) -
         ));
     }
     Ok((dir, Marker { account: account.into(), chats: Vec::new() }))
-}
-
-/// The path with its existing part resolved (symlinks), so that a profile reached through a link is seen.
-fn real(p: &Path) -> PathBuf {
-    let mut missing = Vec::new();
-    let mut cur = p.to_path_buf();
-    loop {
-        if let Ok(r) = fs::canonicalize(&cur) {
-            return missing.into_iter().rev().fold(r, |acc: PathBuf, part| acc.join(part));
-        }
-        match (cur.file_name().map(ToOwned::to_owned), cur.parent()) {
-            (Some(name), Some(parent)) => {
-                missing.push(name);
-                cur = parent.to_path_buf();
-            }
-            _ => return p.to_path_buf(),
-        }
-    }
 }
 
 /// The marker of the export at `dir` with its path; an error when `dir` is not an export.

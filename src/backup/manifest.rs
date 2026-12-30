@@ -191,6 +191,17 @@ impl AccountEntry {
         AccountEntry { id: id.to_string(), ..AccountEntry::default() }
     }
 
+    /// A path of the entry that leads out of the copy: viberdb writes none, and removes files by these paths.
+    fn outside(&self) -> Option<&str> {
+        let inside = super::files::safe_relative;
+        let kept = self.schema_changes.iter().chain(&self.unsupported).map(|k| k.path.as_str());
+        std::iter::once(self.id.as_str())
+            .chain(std::iter::once(self.history.as_str()).filter(|h| !h.is_empty()))
+            .chain(kept.filter(|p| !p.is_empty()))
+            .chain(self.files.iter().map(|f| f.path.as_str()))
+            .find(|p| !inside(p))
+    }
+
     /// The files of the copy that belong to this account, with the histories kept aside.
     pub fn known_paths(&self) -> Vec<&str> {
         let mut out: Vec<&str> = self.files.iter().map(|f| f.path.as_str()).collect();
@@ -342,7 +353,10 @@ pub fn load(dir: &Path) -> Result<Manifest> {
     };
     let value: Value = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
     match Manifest::from_json(&value) {
-        Some(m) if m.format <= FORMAT => Ok(m),
+        Some(m) if m.format <= FORMAT => match m.accounts.iter().find_map(AccountEntry::outside) {
+            Some(p) => fail(format!("{}: \"{p}\" is not a path inside the backup", path.display())),
+            None => Ok(m),
+        },
         Some(m) => fail(format!(
             "{}: format {} is newer than this viberdb knows; run `viberdb upgrade`",
             path.display(),

@@ -1,13 +1,17 @@
 //! `config.toml`, the settings of viberdb (spec 017 FR-004): in the viberdb directory of the user's
 //! profile, or the file `VIBERDB_CONFIG` names. viberdb does not create it; a missing file or key means
 //! the default. The file is TOML; viberdb reads the part of it its settings need - tables, `key = value`
-//! with an integer, a string or a boolean, comments - and leaves other values of keys it does not know
+//! with an integer, a string, a boolean or an array of them, comments - and leaves other values of keys it does not know
 //! alone, so a config of a newer viberdb works with an older one.
 
 use std::env;
 use std::fs;
 use std::io;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+mod value;
+
+use value::{Value, statements, value_of};
 
 /// Days between the background checks for a new release unless the config says otherwise.
 pub const DEFAULT_CHECK_DAYS: u32 = 7;
@@ -69,22 +73,27 @@ pub fn path() -> PathBuf {
 
 /// The settings, and a warning when the file is there but cannot be read (the defaults apply then).
 pub fn load() -> (Config, Option<String>) {
+    match read() {
+        Ok(c) => (c, None),
+        Err(e) => (Config::defaults(path()), Some(format!("viberdb: {e}; its settings are not used"))),
+    }
+}
+
+/// The settings for a command that writes by them. A config that cannot be read stops it: with the defaults the
+/// copy would take the chats the owner excluded, and keep what they deleted.
+pub fn strict() -> crate::base::error::Result<Config> {
+    read().or_else(|e| crate::base::error::fail(format!("{e}; fix the config first, nothing was changed")))
+}
+
+fn read() -> Result<Config, String> {
     let path = path();
     let text = match fs::read_to_string(&path) {
         Ok(t) => t,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => {
-            let warning = format!("viberdb: {}: {e}; the defaults apply", path.display());
-            return (Config::defaults(path), Some(warning));
-        }
+        Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    match parse(&text) {
-        Ok(c) => (Config { path, ..c }, None),
-        Err(e) => {
-            let warning = format!("viberdb: {}: {e}; the defaults apply", path.display());
-            (Config::defaults(path), Some(warning))
-        }
-    }
+    let c = parse(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Config { path, ..c })
 }
 
 /// The text of the config with the table `table` replaced by `entries` (values written as TOML, see
@@ -196,6 +205,19 @@ pub fn quoted(v: &str) -> String {
     q
 }
 
+/// Writes `text` over the file `path` in one rename. The file behind a symlink (a config kept with other
+/// dotfiles) is replaced, not the link; its mode stays.
+fn replace(path: &Path, text: &str) -> crate::base::error::Result<()> {
+    use crate::base::error::IoContext;
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let tmp = real.with_extension("toml.part");
+    fs::write(&tmp, text).at(&tmp)?;
+    if let Ok(m) = fs::metadata(&real) {
+        fs::set_permissions(&tmp, m.permissions()).at(&tmp)?;
+    }
+    fs::rename(&tmp, &real).at(&real)
+}
+
 /// Writes the keys `set` of `table` into the config file (created with its directory when missing) and takes the
 /// keys `remove` out, leaving the other keys as they are (see `with_keys`).
 pub fn set_keys(table: &str, set: &[(&str, String)], remove: &[&str]) -> crate::base::error::Result<PathBuf> {
@@ -216,81 +238,69 @@ pub fn set_keys(table: &str, set: &[(&str, String)], remove: &[&str]) -> crate::
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).at(dir)?;
     }
-    let tmp = path.with_extension("toml.part");
-    fs::write(&tmp, new).at(&tmp)?;
-    fs::rename(&tmp, &path).at(&path)?;
+    replace(&path, &new)?;
     Ok(path)
-}
-
-/// A value of the config as far as viberdb reads it.
-#[derive(Debug, PartialEq)]
-enum Value {
-    Int(i64),
-    Str(String),
-    Bool(bool),
-    /// a one-line array of strings and integers (as text)
-    List(Vec<String>),
-    /// a date, an inline table, another array: fine for a key viberdb does not know
-    Other,
 }
 
 /// The settings of a config text (the path is left empty).
 fn parse(text: &str) -> Result<Config, String> {
     let mut c = Config::defaults(PathBuf::new());
     let mut table = String::new();
-    for (n, raw) in text.lines().enumerate() {
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let at = |what: &str| format!("line {}: {what}", n + 1);
+    for (n, line) in statements(text)? {
+        let at = |what: &str| format!("line {n}: {what}");
         if let Some(name) = line.strip_prefix('[') {
             let name = name.split('#').next().unwrap_or("").trim_end();
             let Some(name) = name.strip_suffix(']') else { return Err(at("a table header without ]")) };
-            table = name.trim().trim_matches(['[', ']']).trim().to_string();
+            table = name.trim().trim_matches(['[', ']']).trim().trim_matches(['"', '\'']).to_string();
             continue;
         }
         let Some((key, value)) = line.split_once('=') else { return Err(at("neither a table nor key = value")) };
-        let key = key.trim().trim_matches('"');
+        let key = key.trim().trim_matches(['"', '\'']);
         if key.is_empty() {
             return Err(at("an empty key"));
         }
         let value = value_of(value.trim()).map_err(|e| at(&e))?;
-        match (table.as_str(), key) {
-            ("update", "check_days") => {
-                c.check_days = match value {
-                    Value::Int(d) => u32::try_from(d).map_err(|_| at("check_days must be 0 or more days"))?,
-                    _ => return Err(at("check_days must be a number of days")),
-                };
-            }
-            ("backup", "dir") => match value {
-                Value::Str(d) if !d.is_empty() => c.backup_dir = Some(PathBuf::from(d)),
-                _ => return Err(at("dir must be the path of a directory in quotes")),
-            },
-            ("backup", "every") => match value {
-                Value::Int(n) if n > 0 => c.backup_every = u64::try_from(n).ok(),
-                _ => return Err(at("every must be a number of seconds")),
-            },
-            ("backup", "web") => match value {
-                Value::Bool(b) => c.backup_web = b,
-                _ => return Err(at("web must be true or false")),
-            },
-            ("backup", "web_port") => match value {
-                Value::Int(n) if (1..=65535).contains(&n) => c.backup_web_port = u16::try_from(n).ok(),
-                _ => return Err(at("web_port must be a port number, 1-65535")),
-            },
-            ("backup", "keep_own_deletions") => match value {
-                Value::Str(v) if v == "all" => c.keep_own_deletions = true,
-                Value::Str(v) if v == "none" => c.keep_own_deletions = false,
-                _ => return Err(at("keep_own_deletions must be \"all\" or \"none\"")),
-            },
-            ("backup", "forget_own_deletions_in" | "kinds" | "include" | "exclude") => {
-                backup_list(&mut c, key, value).map_err(|e| at(&e))?;
-            }
-            _ => {}
-        }
+        // `backup.dir = ...` before the first table is the same as `dir` in [backup]
+        let (table, key) = match key.split_once('.') {
+            Some((t, k)) if table.is_empty() => (t.trim(), k.trim()),
+            _ => (table.as_str(), key),
+        };
+        set(&mut c, (table, key), value).map_err(|e| at(&e))?;
     }
     Ok(c)
+}
+
+/// One setting of the config; a key viberdb does not know is left alone.
+fn set(c: &mut Config, key: (&str, &str), value: Value) -> Result<(), String> {
+    match (key, value) {
+        (("update", "check_days"), Value::Int(d)) => {
+            c.check_days = u32::try_from(d).map_err(|_| "check_days must be 0 or more days")?;
+        }
+        (("update", "check_days"), _) => return Err("check_days must be a number of days".into()),
+        (("backup", "dir"), Value::Str(d)) if !d.is_empty() => c.backup_dir = Some(PathBuf::from(d)),
+        (("backup", "dir"), _) => return Err("dir must be the path of a directory in quotes".into()),
+        (("backup", "every"), Value::Int(n)) if n > 0 => c.backup_every = u64::try_from(n).ok(),
+        (("backup", "every"), _) => return Err("every must be a number of seconds".into()),
+        (("backup", "web"), Value::Bool(b)) => c.backup_web = b,
+        (("backup", "web"), _) => return Err("web must be true or false".into()),
+        (("backup", "web_port"), Value::Int(n)) if (1..=65535).contains(&n) => {
+            c.backup_web_port = u16::try_from(n).ok();
+        }
+        (("backup", "web_port"), _) => return Err("web_port must be a port number, 1-65535".into()),
+        (("backup", "keep_own_deletions"), Value::Str(v)) if v == "all" || v == "none" => {
+            c.keep_own_deletions = v == "all";
+        }
+        (("backup", "keep_own_deletions"), _) => {
+            return Err("keep_own_deletions must be \"all\" or \"none\"".into());
+        }
+        (("backup", key @ ("forget_own_deletions_in" | "kinds" | "include" | "exclude")), value) => {
+            backup_list(c, key, value)?;
+        }
+        // `backup = { ... }`: its settings would be passed over without a word
+        (("", key @ ("backup" | "update")), _) => return Err(format!("{key} must be a table: [{key}]")),
+        _ => {}
+    }
+    Ok(())
 }
 
 /// A list of `[backup]`: the chats of `forget_own_deletions_in` (spec 020), and the chat filter (spec 021).
@@ -314,81 +324,6 @@ fn backup_list(c: &mut Config, key: &str, value: Value) -> Result<(), String> {
         _ => c.forget_own_deletions_in = items,
     }
     Ok(())
-}
-
-/// The value after `=`, with a trailing comment dropped.
-fn value_of(v: &str) -> Result<Value, String> {
-    if let Some(rest) = v.strip_prefix('"') {
-        let mut out = String::new();
-        let mut chars = rest.chars();
-        while let Some(ch) = chars.next() {
-            match ch {
-                '"' => {
-                    let tail = chars.as_str().trim();
-                    if !tail.is_empty() && !tail.starts_with('#') {
-                        return Err("text after a string".into());
-                    }
-                    return Ok(Value::Str(out));
-                }
-                '\\' => match chars.next() {
-                    Some('n') => out.push('\n'),
-                    Some('t') => out.push('\t'),
-                    Some(c @ ('"' | '\\')) => out.push(c),
-                    _ => return Err("an escape viberdb does not read".into()),
-                },
-                c => out.push(c),
-            }
-        }
-        return Err("a string without its closing quote".into());
-    }
-    if let Some(list) = v.strip_prefix('[') {
-        return Ok(list_of(list).map_or(Value::Other, Value::List));
-    }
-    let v = v.split('#').next().unwrap_or("").trim();
-    Ok(match v {
-        "" => return Err("no value".into()),
-        "true" => Value::Bool(true),
-        "false" => Value::Bool(false),
-        _ => v.replace('_', "").parse::<i64>().map_or(Value::Other, Value::Int),
-    })
-}
-
-/// The items of a one-line array after its `[`: quoted strings (no escapes but `\"` and `\\`) and integers;
-/// None for anything else (a nested array, a table, an unclosed array).
-fn list_of(rest: &str) -> Option<Vec<String>> {
-    let mut out = Vec::new();
-    let mut chars = rest.chars().peekable();
-    loop {
-        while chars.peek().is_some_and(|c| c.is_whitespace() || *c == ',') {
-            chars.next();
-        }
-        match chars.next()? {
-            ']' => {
-                let tail: String = chars.collect();
-                let tail = tail.trim();
-                return (tail.is_empty() || tail.starts_with('#')).then_some(out);
-            }
-            '"' => {
-                let mut item = String::new();
-                loop {
-                    match chars.next()? {
-                        '"' => break,
-                        '\\' => item.push(chars.next().filter(|c| matches!(c, '"' | '\\'))?),
-                        c => item.push(c),
-                    }
-                }
-                out.push(item);
-            }
-            c if c.is_ascii_digit() || c == '-' => {
-                let mut item = c.to_string();
-                while chars.peek().is_some_and(char::is_ascii_digit) {
-                    item.extend(chars.next());
-                }
-                out.push(item);
-            }
-            _ => return None,
-        }
-    }
 }
 
 #[cfg(test)]
@@ -443,6 +378,16 @@ mod tests {
     }
 
     #[test]
+    fn the_lists_as_toml_lets_them_be_written() {
+        let text = "[backup]\nexclude = [\n  'Shop', # not this\n  \"News\",\n]\ndir = 'C:\\new'\n";
+        let c = parse(text).unwrap();
+        assert_eq!(c.backup_exclude, ["Shop", "News"]);
+        assert_eq!(c.backup_dir, Some(PathBuf::from("C:\\new")));
+        assert_eq!(parse("backup.exclude = [\"Shop\"]").unwrap().backup_exclude, ["Shop"], "a dotted key");
+        assert!(parse("backup = { exclude = [\"Shop\"] }").unwrap_err().contains("must be a table"));
+    }
+
+    #[test]
     fn errors_name_the_line() {
         for (text, what) in [
             ("[update]\ncheck_days = -1", "line 2: check_days must be 0 or more days"),
@@ -479,10 +424,7 @@ mod tests {
             "# mine\n[update]\ncheck_days = 3\n\n[other]\nx = 1\n\n[backup]\ndir = \"C:\\\\Users\\\\me \\\"copy\\\"\"\nevery = 60\n"
         );
         let c = parse(&new).unwrap();
-        assert_eq!(
-            (c.check_days, c.backup_dir.as_deref(), c.backup_every),
-            (3, Some(std::path::Path::new(dir)), Some(60))
-        );
+        assert_eq!((c.check_days, c.backup_dir.as_deref(), c.backup_every), (3, Some(Path::new(dir)), Some(60)));
         assert_eq!(with_table(&new, "backup", &[]), "# mine\n[update]\ncheck_days = 3\n\n[other]\nx = 1\n\n");
         assert_eq!(with_table("", "backup", &[("dir", quoted("/b"))]), "[backup]\ndir = \"/b\"\n");
     }
@@ -507,10 +449,17 @@ mod tests {
     }
 
     #[test]
-    fn values() {
-        assert_eq!(value_of("\"a \\\"b\\\"\" # c"), Ok(Value::Str("a \"b\"".into())));
-        assert_eq!(value_of("1_000"), Ok(Value::Int(1000)));
-        assert_eq!(value_of("true"), Ok(Value::Bool(true)));
-        assert_eq!(value_of("3.5"), Ok(Value::Other));
+    #[cfg(unix)]
+    fn a_config_behind_a_link_keeps_the_link_and_its_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (real, link) = (dir.path().join("dotfiles.toml"), dir.path().join("config.toml"));
+        fs::write(&real, "# mine\n").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        replace(&link, "a = 1\n").unwrap();
+        assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "a = 1\n");
+        assert_eq!(fs::metadata(&real).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

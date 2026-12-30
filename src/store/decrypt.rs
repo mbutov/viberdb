@@ -2,7 +2,7 @@
 //! cache brought up to the live database (cache/) and the copy `decrypt -o` writes (research R8).
 
 use std::env;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::thread::sleep;
@@ -146,17 +146,9 @@ fn is_sqlite(p: &Path) -> bool {
 /// Refuses an output file of `decrypt -o` inside the Viber profile (the encrypted viber.db is there),
 /// a directory, and an existing file that is not an SQLite database (unless `force`).
 pub fn check_output(profile: &Profile, out: &Path, force: bool) -> Result<()> {
-    // the existing directory of the target resolved, the file name kept: symlinks and .. do not hide it
+    // the directory of the target resolved, the file name kept: symlinks and .. do not hide it
     let parent = out.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let real_dir = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
-    let real_profile = fs::canonicalize(&profile.path).unwrap_or_else(|_| profile.path.clone());
-    if real_dir.starts_with(&real_profile) {
-        return fail(format!(
-            "{} is inside the Viber profile {}: viberdb never writes there; choose another file",
-            out.display(),
-            profile.path.display()
-        ));
-    }
+    crate::base::paths::keep_out(out, parent, Some(&profile.path))?;
     if out.is_dir() {
         return fail(format!("{} is a directory", out.display()));
     }
@@ -168,6 +160,8 @@ pub fn check_output(profile: &Profile, out: &Path, force: bool) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use super::*;
     use crate::sample;
     use rusqlite::Connection;

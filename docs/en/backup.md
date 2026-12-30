@@ -32,7 +32,7 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   is, in one transaction, so an interrupted run leaves the copy readable, and the next run finishes the work.
   Copy `DIR` elsewhere when no update is running, or check the result with `backup --check`.
   When the history of the copy is missing or damaged, the run fails and changes nothing in it: put the file back
-  from a snapshot, or pass `--force` to go on without what cannot be read.
+  from a snapshot, or pass `--force` to go on without what cannot be read (the damaged file stays as `history-N.db.damaged`).
 * An interrupted run leaves the previous copy whole; what it wrote is extra and goes with the next run
   or `backup --check --repair`.
 * A run writes the whole history file again when what it shows changed (a message, a chat, a contact;

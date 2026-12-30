@@ -105,7 +105,7 @@ pub fn dry_run(
         r.insert("copy_messages_skipped".into(), copy_messages.into());
         rows.push(r);
     }
-    Ok(Outcome { rows, notes, failed: false })
+    Ok(Outcome { rows, notes, failed: false, lagging: false })
 }
 
 /// A record of `backup --dry-run` as a line of text.

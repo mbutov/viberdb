@@ -197,7 +197,7 @@ pub(super) fn plan_profile_source_files(
 }
 
 /// A path of a manifest that stays inside the copy: relative, without `..`.
-fn safe_relative(p: &str) -> bool {
+pub(super) fn safe_relative(p: &str) -> bool {
     !p.is_empty() && !p.starts_with('/') && !p.contains('\\') && !p.split('/').any(|c| c == ".." || c.contains(':'))
 }
 
@@ -303,6 +303,33 @@ fn plan_avatars_in(
         }
     }
     Ok(out)
+}
+
+/// What became of a file to copy.
+pub(super) enum Copied {
+    /// its size and md5
+    Done(u64, String),
+    /// it went away meanwhile
+    Gone,
+    /// it is there and cannot be read: why
+    Unreadable(String),
+}
+
+/// Copies a file into the copy. One file that cannot be read (its permissions, a bad sector) does not stop the
+/// run; a failure to write into the copy does.
+pub(super) fn copy_in(from: &Path, to: &Path) -> Result<Copied> {
+    let e = match copy_file(from, to) {
+        Ok((size, md5)) => return Ok(Copied::Done(size, md5)),
+        Err(e) => e,
+    };
+    if !from.exists() {
+        return Ok(Copied::Gone);
+    }
+    // whose failure it was: the file read alone
+    match File::open(from).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink())) {
+        Err(why) => Ok(Copied::Unreadable(why.to_string())),
+        Ok(_) => Err(e),
+    }
 }
 
 /// Copies a file into the copy through a new private file renamed at the end; returns its size and md5.

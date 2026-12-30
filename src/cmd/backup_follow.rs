@@ -25,6 +25,10 @@ const LOOK: Duration = Duration::from_secs(2);
 /// How often the loop looks whether it was asked to stop or its reader went away.
 const STEP: Duration = Duration::from_millis(200);
 
+/// The notes said once, not at every update: of the chat filter (a name that names no chat, spec 021 FR-007), of a
+/// schema viberdb does not know, of files that cannot be read.
+const ONCE: [&str; 3] = [": backup filter: ", "newer than this viberdb knows", "files that cannot be read"];
+
 /// `--every`: 1-3600 seconds.
 fn every(secs: u64) -> Result<Duration> {
     if !(1..=3600).contains(&secs) {
@@ -80,13 +84,12 @@ pub fn follow_dir(p: &Params) -> Result<PathBuf> {
 
 /// The copy and the pace: DIR and `--every`, else `[backup]` of config.toml (spec 018 FR-006).
 fn settings(p: &Params) -> Result<(PathBuf, Duration)> {
-    let (config, warning) = crate::base::config::load();
+    let config = crate::base::config::strict()?;
     let dir = match (&p.dir, &config.backup_dir) {
         (Some(d), _) => paths::expand_user(d),
         (None, Some(d)) => d.clone(),
         (None, None) => {
-            let why = warning.unwrap_or_else(|| format!("{} has no [backup] dir", config.path.display()));
-            return fail(format!("backup --follow needs DIR ({why})"));
+            return fail(format!("backup --follow needs DIR ({} has no [backup] dir)", config.path.display()));
         }
     };
     Ok((abspath(dir), every(p.every.or(config.backup_every).unwrap_or(DEFAULT_EVERY))?))
@@ -109,7 +112,6 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let mut pace = Pace { every, seen: None, last: None };
     let mut accounts = Accounts::default();
     let mut failing = false;
-    // a note of the chat filter (a name that names no chat) is said once, not at every update (spec 021 FR-007)
     let mut said = std::collections::HashSet::new();
     let mut next_look = Instant::now();
     loop {
@@ -129,11 +131,9 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             pace.last = Some(now);
             match update(ctx, p, dir) {
                 Ok(mut outcome) => {
-                    outcome.notes.retain(|n| {
-                        !(n.contains(": backup filter: ") || n.contains("newer than this viberdb knows"))
-                            || said.insert(n.clone())
-                    });
-                    pace.seen = Some(files);
+                    outcome.notes.retain(|n| !ONCE.iter().any(|what| n.contains(what)) || said.insert(n.clone()));
+                    // an earlier cache answered: the change is still to come, the next turn looks again
+                    pace.seen = (!outcome.lagging).then_some(files);
                     if failing {
                         sink.note("viberdb: the backup is updated again");
                     }

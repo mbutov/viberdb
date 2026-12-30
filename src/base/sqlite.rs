@@ -8,7 +8,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 
-use crate::base::error::Result;
+use crate::base::error::{IoContext, Result};
 
 /// How long a reader of the cache waits while a sync writes pages (longer than any sync takes).
 const READ_BUSY_TIMEOUT: Duration = Duration::from_secs(30);
@@ -19,6 +19,23 @@ pub fn open_ro(path: &Path) -> Result<Connection> {
     let con = Connection::open_with_flags(path, flags)?;
     con.busy_timeout(READ_BUSY_TIMEOUT)?;
     Ok(con)
+}
+
+/// Copies the database `from` as it is between two changes: a read transaction keeps a writer (another viberdb
+/// that updates that backup copy) out while the bytes are read.
+pub fn copy_file(from: &Path, to: &Path) -> Result<()> {
+    let con = open_ro(from)?;
+    snapshot(&con, || {
+        con.query_row("select count(*) from sqlite_master", [], |r| r.get::<_, i64>(0))?;
+        std::fs::copy(from, to).at(to)?;
+        Ok(())
+    })
+}
+
+/// Writes the database anew without free pages; the temporary one stays in memory, not in the directory of
+/// temporary files of the system, where the texts would lie outside of the copy.
+pub fn vacuum(path: &Path) -> Result<()> {
+    Ok(Connection::open(path)?.execute_batch("PRAGMA temp_store = MEMORY; VACUUM")?)
 }
 
 /// A column value as JSON: integers stay integers, blobs become hex strings.

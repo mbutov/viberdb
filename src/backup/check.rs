@@ -38,10 +38,13 @@ fn file_problem(path: &Path, size: u64, md5: &str) -> Option<&'static str> {
     }
 }
 
-/// Whether SQLite finds the history sound.
+/// Whether SQLite finds the history sound; an empty file is a sound database to it, but not a history.
 pub(super) fn history_sound(path: &Path) -> bool {
-    let ok = sqlite::open_ro(path).and_then(|c| Ok(c.query_row("pragma quick_check", [], |r| r.get::<_, String>(0))?));
-    ok.is_ok_and(|s| s == "ok")
+    let sound = |c: rusqlite::Connection| -> rusqlite::Result<bool> {
+        let tables: i64 = c.query_row("select count(*) from sqlite_master", [], |r| r.get(0))?;
+        Ok(tables > 0 && c.query_row("pragma quick_check", [], |r| r.get::<_, String>(0))? == "ok")
+    };
+    sqlite::open_ro(path).is_ok_and(|c| sound(c).unwrap_or(false))
 }
 
 /// `backup --check [--repair] DIR` (FR-019, research R9): the histories, the files of the manifest and
@@ -68,7 +71,7 @@ pub fn check(dir: &Path, repair: bool) -> Result<Outcome> {
         r.insert("restored".into(), n.restored.into());
         rows.push(r);
     }
-    Ok(Outcome { rows, notes: c.notes, failed })
+    Ok(Outcome { rows, notes: c.notes, failed, lagging: false })
 }
 
 /// A check of DIR under way: the lines for stderr so far.

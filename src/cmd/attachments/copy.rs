@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::State;
-use crate::base::error::{IoContext, Result, fail};
+use crate::base::error::{IoContext, Result};
 use crate::base::hash::md5_file;
 use crate::base::json::plain;
 use crate::base::paths::{extension, show};
@@ -26,16 +26,7 @@ impl Copier {
     /// `profile`: the Viber profile, which DIR must not be in (FR-012).
     pub(super) fn new(dir: &str, profile: Option<&Path>, per_chat: bool) -> Result<Copier> {
         let dir = crate::base::paths::abspath(PathBuf::from(dir));
-        if let Some(profile) = profile {
-            let real = |p: &Path| fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-            if real(&dir).starts_with(real(profile)) || dir.starts_with(profile) {
-                return fail(format!(
-                    "{} is inside the Viber profile {}: viberdb never writes there; choose another directory",
-                    dir.display(),
-                    profile.display()
-                ));
-            }
-        }
+        crate::base::paths::keep_out(&dir, &dir, profile)?;
         crate::base::paths::create_private_dir(&dir).at(&dir)?;
         Ok(Copier { dir, per_chat, fresh: 0, already: 0 })
     }

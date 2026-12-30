@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use super::files::copy_file;
+use super::files::{Copied, copy_file, copy_in};
 use super::manifest::{self, AccountEntry, FileEntry, Kept};
 use super::plan::Plan;
 use super::{account_dir, filter, history, in_place, now_local, size_of};
@@ -26,35 +26,49 @@ pub(super) struct Done {
     files: i64,
     missing: i64,
     bytes: u64,
+    /// files that are there and cannot be read
+    unreadable: usize,
     /// lines for stderr: messages whose time differs between the sources (004 FR-010)
     notes: Vec<String>,
 }
 
-/// Copies the planned files; a source that went away meanwhile counts as missing.
+/// Copies the planned files; one that went away meanwhile, or cannot be read, counts as missing.
 fn write_files(dir: &Path, p: &mut Plan<'_>, done: &mut Done) -> Result<()> {
     let added = now_local();
+    let mut first = None;
     for c in std::mem::take(&mut p.copies) {
         let to = manifest::path_in(dir, &c.entry.path);
-        match copy_file(&c.from, &to) {
-            Ok((size, md5)) => {
+        match copy_in(&c.from, &to)? {
+            Copied::Done(size, md5) => {
                 done.files += 1;
                 done.bytes += size;
                 p.copied.insert(c.entry.path.clone());
                 p.entry.files.push(FileEntry { size, md5, added: added.clone(), ..c.entry });
             }
-            Err(crate::base::error::Error::Io(e)) if e.kind() == std::io::ErrorKind::NotFound && !c.from.exists() => {
+            lost => {
+                if let Copied::Unreadable(why) = lost {
+                    first.get_or_insert_with(|| format!("{}: {why}", show(&c.from)));
+                    done.unreadable += 1;
+                }
                 if c.entry.kind == "file" {
                     done.missing += 1;
                 }
             }
-            Err(e) => return Err(e),
         }
+    }
+    if let Some(first) = first {
+        done.notes.push(unreadable_note(&p.acc.id, done.unreadable, &first));
     }
     Ok(())
 }
 
+/// The line about the files a run left out; the next run tries them again.
+pub(super) fn unreadable_note(id: &str, n: usize, first: &str) -> String {
+    format!("viberdb: account {id}: files that cannot be read are not in the copy: {n} (the first is {first})")
+}
+
 /// Writes what the plan of an account says: its files and its new history, or, for a schema newer than
-/// viberdb knows, the history of the profile kept aside. True in the second case (the run fails).
+/// viberdb knows, the history of the profile kept aside. True in the second case, and when a file could not be read (the run fails).
 pub(super) fn carry_out(
     dir: &Path,
     p: &mut Plan<'_>,
@@ -79,7 +93,8 @@ pub(super) fn carry_out(
         write_history(dir, p, (&fp, filter), &mut done)?;
     }
     notes.append(&mut done.notes);
-    Ok((done, false))
+    let failed = done.unreadable > 0;
+    Ok((done, failed))
 }
 
 /// The history the manifest names for the account, None when it has none yet. One that is not there stops the
@@ -105,20 +120,19 @@ pub(super) fn current_history(dir: &Path, entry: &AccountEntry, force: bool) -> 
 }
 
 /// A history that is not as the manifest says: a damaged one stops the run (what cannot be read would be lost
-/// without a word) unless `force`, one changed by another program is taken as it is, with a note.
-fn check_whole(path: &Path, entry: &AccountEntry, force: bool, notes: &mut Vec<String>) -> Result<()> {
+/// without a word) unless `force` (true then), one changed by another program is taken as it is, with a note.
+pub(super) fn check_whole(path: &Path, entry: &AccountEntry, force: bool, notes: &mut Vec<String>) -> Result<bool> {
     if size_of(path) == entry.history_size
         && crate::base::hash::md5_file(path).as_deref() == Some(entry.history_md5.as_str())
     {
-        return Ok(());
+        return Ok(false);
     }
     if super::check::history_sound(path) {
         notes.push(format!("viberdb: {} was changed by another program; it is taken as it is now", path.display()));
-        return Ok(());
+        return Ok(false);
     }
     if force {
-        notes.push(format!("viberdb: {} is damaged; what can be read of it is carried over", path.display()));
-        return Ok(());
+        return Ok(true);
     }
     fail(format!(
         "{} is damaged. Put a whole file back (from a snapshot or another copy of the directory), or pass --force \
@@ -136,7 +150,7 @@ fn write_history(
     done: &mut Done,
 ) -> Result<()> {
     let state = State { fingerprint, filter: filter.describe() };
-    if let Some(u) = in_place::update(dir, p, &state.filter) {
+    if let Some(u) = in_place::update(dir, p, &state.filter, &mut done.notes) {
         done.new_messages = u.built.new_messages;
         done.bytes += u.bytes;
         p.entry.history_size = u.size;
@@ -144,10 +158,8 @@ fn write_history(
         record(p, state, u.built, u.content);
         return Ok(());
     }
-    let old = current_history(dir, &p.entry, p.force)?;
-    if let Some(old) = &old {
-        check_whole(old, &p.entry, p.force, &mut done.notes)?;
-    }
+    let mut old = current_history(dir, &p.entry, p.force)?;
+    let damaged = old.as_ref().map_or(Ok(false), |old| check_whole(old, &p.entry, p.force, &mut done.notes))?;
     let adir = account_dir(dir, &p.acc.id)?;
     let generation = p.entry.generation + 1;
     let name = format!("history-{generation}.db");
@@ -156,21 +168,27 @@ fn write_history(
     // what this state of the profile shows, before the history is built on the copy
     let content = Data::open(&part, Some(&p.acc.id))?.content_fingerprint_without(&p.skip)?;
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let mut built = history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, (&p.forget, &p.skip))?;
+    let mut built = if damaged {
+        salvage(p, &part, &mut old, now_ms, done)?
+    } else {
+        history::build_forgetting(&part, old.as_deref(), &p.acc.id, now_ms, (&p.forget, &p.skip))?
+    };
     forget_files(p, &built.dropped);
     if let Some(added) = add_sources(&part, p, now_ms, done, filter)? {
-        built.messages = added.total;
         built.schema = added.schema;
     }
     if !filter.is_default() {
         history::drop_skipped(&part, &p.skip)?;
         prune_files(p, &part, done)?;
-        built.messages = history::holding(&part)?.messages;
+    }
+    if !p.sources.is_empty() || !filter.is_default() {
+        let held = history::holding(&part)?;
+        (built.messages, built.deleted) = (held.messages, held.deleted);
     }
     if p.forget != history::Forget::Nothing || !p.skip.is_empty() {
         // no free page keeps a text the owner deleted (also those Viber left in its own file; spec 020 FR-003),
         // nor one of a chat the filter skips (spec 021)
-        rusqlite::Connection::open(&part)?.execute_batch("VACUUM")?;
+        crate::base::sqlite::vacuum(&part)?;
     }
     // with write access: Windows flushes only a file opened for writing
     File::options().write(true).open(&part).and_then(|f| f.sync_all()).at(&part)?;
@@ -179,6 +197,7 @@ fn write_history(
     }
     let target = adir.join(&name);
     fs::rename(&part, &target).at(&target)?;
+    paths::sync_dir(&adir);
     let e = &mut p.entry;
     e.history = format!("{}/{name}", p.acc.id);
     e.generation = generation;
@@ -188,6 +207,42 @@ fn write_history(
     done.bytes += e.history_size;
     record(p, state, built, content);
     Ok(())
+}
+
+/// The next history from a damaged one (`--force`): with what can be read of it, or, when it does not let itself
+/// be read, from the profile alone. The damaged file stays in the copy under another name.
+fn salvage(
+    p: &Plan<'_>,
+    part: &Path,
+    old: &mut Option<PathBuf>,
+    now_ms: i64,
+    done: &mut Done,
+) -> Result<history::Built> {
+    let Some(from) = old.clone() else { return fail("no history to read") };
+    let kept = from.with_extension("db.damaged");
+    copy_file(&from, &kept)?;
+    match history::build_forgetting(part, Some(&from), &p.acc.id, now_ms, (&p.forget, &p.skip)) {
+        Ok(built) => {
+            done.notes.push(format!(
+                "viberdb: {} was damaged; what can be read of it is carried over, the damaged file is kept as {}",
+                show(&from),
+                show(&kept)
+            ));
+            Ok(built)
+        }
+        Err(e) => {
+            done.notes.push(format!(
+                "viberdb: {} is damaged and nothing of it can be carried over ({e}): a new history is started from \
+                 what Viber has now, the damaged file is kept as {}",
+                show(&from),
+                show(&kept)
+            ));
+            *old = None;
+            // the failed try may have changed it
+            crate::store::cache::copy_to(&p.d.cache, part)?;
+            history::build_forgetting(part, None, &p.acc.id, now_ms, (&p.forget, &p.skip))
+        }
+    }
 }
 
 /// What a history was built from: the pages of the profile and the chat filter.

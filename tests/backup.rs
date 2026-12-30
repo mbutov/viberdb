@@ -13,6 +13,8 @@ use serde_json::Value;
 mod keys;
 #[path = "support/sample.rs"]
 mod sample;
+#[path = "backup/sound.rs"]
+mod sound;
 
 const BIN: &str = env!("CARGO_BIN_EXE_viberdb");
 const PHONE: &str = "375000000001";

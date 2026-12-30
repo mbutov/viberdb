@@ -119,7 +119,10 @@ pub(super) fn plan<'a>(
             schema.unwrap_or_default()
         ));
     }
-    let have_history = super::generation::current_history(dir, &entry, force)?.is_some();
+    // a history of another size than the manifest says is looked at (and, damaged, stops the run) also when the
+    // profile did not change
+    let have_history =
+        super::generation::current_history(dir, &entry, force)?.is_some_and(|h| size_of(&h) == entry.history_size);
     let sources = source_histories(add, &acc.id)?;
     let fps: Vec<String> = sources.iter().map(|(_, fp, _)| fp.clone()).collect();
     let added_before = fps.iter().all(|fp| entry.sources.contains(fp));
