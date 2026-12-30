@@ -3,6 +3,12 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.14.4 (not released yet)
+
+* A backup copy that got a newer database schema than the profile (a history of a newer Viber added with
+  `backup --add`) is fast again: its messages had lost their indexes, and the list of chats in the web interface took
+  up to a minute. A copy made before gets them back with its first update.
+
 ## 0.14.3
 
 * `forget` also takes the text of a forgotten message out of the replies that quote it and the pins of it, in the

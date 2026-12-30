@@ -27,8 +27,9 @@ use crate::base::sqlite;
 use crate::viber::merge as sql;
 use crate::viber::schema::{columns, family, version as schema_version, viber_version};
 
-/// Version of the rules that build a history; a history of other rules is built again.
-pub const FORMAT: i64 = 1;
+/// Version of the rules that build a history; a history of other rules is built again. 2: a history translated
+/// from an older schema has the indexes of its messages.
+pub const FORMAT: i64 = 2;
 
 /// The tables of viberdb in a history (docs/en/schema.md, "viberdb tables").
 const TABLES: &str = "
