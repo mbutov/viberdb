@@ -76,6 +76,71 @@ test("the place in the chat stays when older messages come above it", async () =
   assert.equal(feed.scrollHeight - feed.scrollTop, below);
 });
 
+test("a picture that loads late moves neither what the owner reads nor the end of the chat", async () => {
+  const { tab } = await openOn(messages(300));
+  const feed = tab.feed();
+  const node = (n) => nodeOf(tab, String(1000 + n));
+  const top = (n) => node(n).getBoundingClientRect().top;
+  // at the end: a photo of the last screen gets its height
+  node(298).tall = 320;
+  tab.resized();
+  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight, "still at the end");
+  feed.scrollTop = 900;
+  feed.fire("scroll");
+  await settle();
+  const read = top(250);
+  node(210).tall = 320;
+  tab.resized();
+  assert.equal(top(250), read, "above what is read");
+  node(290).tall = 320;
+  tab.resized();
+  assert.equal(top(250), read, "below it");
+});
+
+test("the message found stays in its place while the pictures after it load, until the owner scrolls", async () => {
+  const history = messages(300);
+  const hit = history[297];
+  const { tab } = await openOn(history, { time: hit.time, ts: hit.ts, token: hit.token });
+  const feed = tab.feed();
+  feed.scrollTop = feed.scrollHeight;
+  feed.fire("scroll");
+  await settle();
+  const top = () => nodeOf(tab, hit.token).getBoundingClientRect().top;
+  const was = top();
+  nodeOf(tab, "1299").tall = 900;
+  tab.resized();
+  assert.equal(top(), was);
+  feed.fire("wheel");
+  feed.scrollTop = feed.scrollHeight;
+  feed.fire("scroll");
+  nodeOf(tab, "1299").tall = 1200;
+  tab.resized();
+  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight, "the owner went to the end");
+});
+
+test("new messages below are told of, last in the feed, until the owner is there", async () => {
+  const { tab, js } = await openOn(messages(100));
+  const feed = tab.feed();
+  const button = () => feed.querySelector(".notice");
+  js.appendLive(message(5000, START + 1e9));
+  assert.equal(button(), null, "at the end they are seen");
+  feed.scrollTop = 500;
+  feed.fire("scroll");
+  js.appendLive(message(5001, START + 1e9 + 1));
+  js.appendLive(message(5002, START + 1e9 + 2));
+  assert.equal(feed.querySelectorAll(".notice").length, 1);
+  assert.equal(feed.childNodes.at(-1), button());
+  feed.scrollTop = feed.scrollHeight;
+  feed.fire("scroll");
+  assert.equal(button(), null);
+  feed.scrollTop = 500;
+  feed.fire("scroll");
+  js.appendLive(message(5003, START + 1e9 + 3));
+  button().fire("click");
+  assert.equal(button(), null);
+  assert.equal(feed.scrollTop, feed.scrollHeight - feed.clientHeight);
+});
+
 test("the days are named once each, above their first message", async () => {
   const history = Array.from({ length: 240 }, (_, i) => message(1000 + i, START + i * 3600_000));
   const { tab } = await openOn(history);

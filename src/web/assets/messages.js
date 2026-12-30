@@ -52,6 +52,7 @@ export async function openChat(chat, at = null) {
   goTo("#chat=" + chat.id);
   document.body.classList.add("in-chat");
   const main = mainPane();
+  view?.sizes.disconnect();
   const feed = el("div", { class: "feed", role: "log", tabindex: "0", "aria-label": chat.name || "" });
   const exportForm = exportOf([chat.id]);
   exportForm.hidden = true;
@@ -67,7 +68,11 @@ export async function openChat(chat, at = null) {
     feed);
   // reactions: by the token of the message they are about, each once (a reaction comes with the page of its own
   // time, maybe before its message is loaded)
-  const v = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: false, busy: false, late: false, stale: false };
+  const v = { chat, feed, items: new Map(), order: [], reactions: new Map(), atStart: false, atEnd: false, busy: false, late: false, stale: false,
+    end: false, place: null, hold: null };
+  // a picture that loads, a window that changes: what the owner reads stays where it was
+  v.sizes = new ResizeObserver(() => settle(v));
+  v.sizes.observe(feed);
   view = v;
   try {
     if (at) {
@@ -78,22 +83,70 @@ export async function openChat(chat, at = null) {
       if (hit) {
         hit.classList.add("hit");
         hit.scrollIntoView({ block: "center" });
+        v.hold = "t" + at.token;
+        remember(v);
       }
     } else {
       v.atStart = !await loadEnd(v, {});
       v.atEnd = true;
-      feed.scrollTop = feed.scrollHeight;
+      toEnd(v);
     }
   } catch (e) {
     v.atEnd = at === null;
     showError(feed, "error", e);
   }
   feed.addEventListener("scroll", onScroll);
+  for (const own of ["wheel", "touchmove", "pointerdown", "keydown"]) feed.addEventListener(own, () => { v.hold = null; }, { passive: true });
+}
+
+/// Keeps in mind what the owner looks at: the end of the chat, or the first message in sight and its place. The
+/// message found by a search stays the one until the owner scrolls (`hold`): the pictures after it load later.
+function remember(v) {
+  const f = v.feed;
+  v.end = !v.hold && v.atEnd && f.scrollHeight - f.scrollTop - f.clientHeight < 80;
+  const top = f.getBoundingClientRect().top;
+  const place = (k) => v.items.get(k).node.getBoundingClientRect();
+  let from = 0;
+  for (let to = v.order.length; from < to;) {
+    const middle = (from + to) >> 1;
+    if (place(v.order[middle]).bottom > top) to = middle;
+    else from = middle + 1;
+  }
+  const seen = v.hold && v.items.has(v.hold) ? v.hold : v.order[from];
+  v.place = seen === undefined ? null : { key: seen, top: place(seen).top - top };
+}
+
+/// Puts the feed back to what `remember` kept, after something above it or in it changed its height (the browser
+/// does not do it: `overflow-anchor` in app.css, Safari has none).
+function settle(v) {
+  const f = v.feed;
+  const item = v.place && v.items.get(v.place.key);
+  if (v.end) f.scrollTop = f.scrollHeight;
+  else if (item) {
+    const by = item.node.getBoundingClientRect().top - f.getBoundingClientRect().top - v.place.top;
+    if (Math.abs(by) >= 1) f.scrollTop += by;
+  }
+}
+
+/// Scrolls to the newest message and stays there.
+function toEnd(v) {
+  v.feed.querySelector(".notice")?.remove();
+  v.hold = null;
+  v.end = true;
+  settle(v);
+}
+
+/// The button that says there are new messages below, always the last in the feed.
+function notice(v) {
+  v.feed.append(v.feed.querySelector(".notice") || el("button", { class: "notice", onclick: () => toEnd(v) }, t("jump_down")));
 }
 
 function onScroll() {
   const v = view;
-  if (!v || v.busy) return;
+  if (!v) return;
+  remember(v);
+  if (v.end) v.feed.querySelector(".notice")?.remove();
+  if (v.busy) return;
   if (v.feed.scrollTop < 200 && !v.atStart) older();
   else if (!v.atEnd && v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 200) newer();
 }
@@ -102,11 +155,9 @@ async function older() {
   const v = view;
   const first = v.order.length ? v.items.get(v.order[0]).m : null;
   if (!first) return;
-  const before = v.feed.scrollHeight;
   // by the exact time, the millisecond of the first message included (others of the same time are older than
   // it in the list too); the ones already shown are skipped
   v.atStart = !await load(v, { until: at(first, 1) }, "start");
-  v.feed.scrollTop += v.feed.scrollHeight - before;
   if (v.stale) await refreshShown();
 }
 
@@ -128,6 +179,7 @@ function at(m, more) {
 function node(v, m) {
   const n = message(v, m);
   showReactions(v, n, m.token);
+  v.sizes.observe(n);
   return n;
 }
 
@@ -172,6 +224,7 @@ async function load(v, args, where, size = PAGE) {
       v.items.set(key(m), { m, node: n });
       return n;
     });
+    remember(v);
     if (where === "start") {
       v.order.unshift(...fresh.map(key));
       v.feed.prepend(...nodes);
@@ -182,6 +235,8 @@ async function load(v, args, where, size = PAGE) {
     for (const target of new Set(reactions.map((r) => keepReaction(v, r)))) showUnder(v, target);
     emptyLine(v);
     days(v);
+    if (v.feed.querySelector(".notice")) notice(v);
+    settle(v);
     return d.more;
   } finally {
     v.busy = false;
@@ -209,7 +264,9 @@ function emptyLine(v) {
 /// Shows a message already loaded anew, as `m`.
 function replace(v, k, m) {
   const n = node(v, m);
-  v.items.get(k).node.replaceWith(n);
+  const old = v.items.get(k).node;
+  v.sizes.unobserve(old);
+  old.replaceWith(n);
   v.items.set(k, { m, node: n });
 }
 
@@ -227,12 +284,12 @@ export async function refreshNewer() {
   const v = view;
   if (!v || !v.atEnd || v.busy) return;
   const last = v.order.length ? v.items.get(v.order[v.order.length - 1]).m : null;
-  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
   const more = await load(v, last ? { since: at(last, 0) } : {}, "end");
+  const came = last && v.order[v.order.length - 1] !== key(last);
   // more than a page came: the rest is loaded on the way down
   if (last) v.atEnd = !more;
   else v.atStart = !more;
-  if (near) v.feed.scrollTop = v.feed.scrollHeight;
+  if (came && !v.end) notice(v);
 }
 
 /// Reads the messages shown again (a backup copy changed): an edit, a mark of a deletion or another reaction shows in
@@ -258,19 +315,21 @@ export async function refreshShown() {
     v.busy = false;
   }
   if (v !== view) return;
-  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
+  remember(v);
   for (const k of refreshReactions(v, now, since.ts, v.atEnd ? Infinity : last.ts)) showUnder(v, k);
   for (const k of asked) {
     const m = now.get(k);
     if (!m) {
-      v.items.get(k).node.remove();
+      const { node: gone } = v.items.get(k);
+      v.sizes.unobserve(gone);
+      gone.remove();
       v.items.delete(k);
     } else if (JSON.stringify(m) !== JSON.stringify(v.items.get(k).m)) replace(v, k, m);
   }
   v.order = v.order.filter((k) => v.items.has(k));
   emptyLine(v);
   days(v);
-  if (near) v.feed.scrollTop = v.feed.scrollHeight;
+  settle(v);
 }
 
 /// Takes the reactions of the time `from`..`to` as they are in `now`; the tokens of the messages whose reactions
@@ -312,20 +371,15 @@ export function appendLive(m) {
     v.late = true;
     return true;
   }
-  const near = v.feed.scrollHeight - v.feed.scrollTop - v.feed.clientHeight < 80;
+  remember(v);
   const n = node(v, m);
   v.items.set(k, { m, node: n });
   v.order.push(k);
   v.feed.append(n);
   emptyLine(v);
   days(v);
-  if (near) v.feed.scrollTop = v.feed.scrollHeight;
-  else if (!v.feed.querySelector(".notice")) {
-    v.feed.append(el("button", { class: "notice", onclick: (e) => {
-      e.target.remove();
-      v.feed.scrollTop = v.feed.scrollHeight;
-    } }, t("jump_down")));
-  }
+  settle(v);
+  if (!v.end) notice(v);
   return true;
 }
 

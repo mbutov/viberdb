@@ -32,6 +32,17 @@ issues of [the repository](https://github.com/mbutov/viberdb).
 * `sql` keeps columns of one name (`a`, `a:1`) and takes a query that begins with a comment.
 * The MCP server passes every integer above 2^53 as a string and goes on after a line that is not UTF-8.
 * Reading a database of a newer schema than viberdb knows says so on stderr.
+* The web interface: scrolling up in a long chat no longer jumps when older messages load, a chat that ends with a
+  photo opens at its end, and pictures that load late do not move what you read (#335).
+* With a backup copy an update leaves the list of chats and the focus where they were, and tells of the new messages
+  below.
+* The filters of a search stay on "Back" and for a new text; they are in the address (`#search=TEXT&from=NAME`). The
+  forms of the words and the words with typos are marked too.
+* `viberdb web --plain FILE` or `--profile DIR` with a relative path no longer opens the page of a server that shows
+  another file of that name.
+* The web server goes on after an error of a connection, and does not keep one for a page that is closed.
+* A missing file says so when it is opened; calls show their time as `M:SS`; photos open from the keyboard; the
+  calendar and long names fit a phone; after the password the page opens the chat of the address.
 
 ## 0.14.2
 

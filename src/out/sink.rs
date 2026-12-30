@@ -48,6 +48,10 @@ pub trait Sink {
     fn line(&mut self, text: &str) -> Result<()>;
     /// A note for the reader: a warning, a summary (stderr of the CLI).
     fn note(&mut self, msg: &str);
+    /// The limit cut a list: `shown` of `total` matches were given.
+    fn cut(&mut self, total: usize, shown: usize) {
+        self.note(&format!("viberdb: {total} matches, {shown} shown (--limit)"));
+    }
     /// The reader has gone: a command that follows Viber stops.
     fn closed(&self) -> bool;
     /// What was given so far reaches the reader (a command that follows Viber, before a pause).

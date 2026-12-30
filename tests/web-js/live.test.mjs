@@ -93,6 +93,29 @@ test("with a backup copy one tab waits for a change and all load what is new", a
   for (const tab of tabs) assert.deepEqual(shown(tab), ["1", "2"]);
 });
 
+test("a change of the copy leaves the list of chats where it was and tells of the messages below", async () => {
+  const server = new Server();
+  server.source = "backup";
+  server.chats = Array.from({ length: 60 }, (_, i) => ({ id: 10 + i, name: "Chat " + i, kind: "group", members: 3, messages: 1, last: "2026-01-01 10:00:00" }));
+  server.history = Array.from({ length: 60 }, (_, i) => message(100 + i));
+  const { tabs: [tab] } = await tabsOn(server, 1);
+  server.held.state.shift().answer({ info: null, copy: null, changed: 100 });
+  await settle();
+  const list = tab.document.getElementById("chat-list");
+  list.scrollTop = 300;
+  tab.document.querySelector('[data-id="30"]').focus();
+  tab.feed().scrollTop = 300;
+  tab.feed().fire("scroll");
+  server.history.push(message(900));
+  server.held.state.shift().answer({ info: null, copy: null, changed: 200 });
+  await settle();
+  assert.equal(list.scrollTop, 300);
+  assert.equal(tab.document.activeElement.dataset.id, "30");
+  assert.equal(shown(tab).at(-1), "900");
+  assert.equal(tab.feed().scrollTop, 300);
+  assert.ok(tab.feed().querySelector(".notice"));
+});
+
 test("with a backup copy an edit, a deletion, a reaction taken back and a message gone show in the open chat", async () => {
   const server = new Server();
   server.source = "backup";

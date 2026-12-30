@@ -159,7 +159,8 @@ pub(super) fn remove_leftovers(cache: &Cache) {
 /// descriptor of a file drops every POSIX lock the process holds on it, also the SHARED locks of the SQLite
 /// connections other threads read with (the web server answers in threads), and another viberdb could then
 /// rewrite pages under a running read. So the raw reads and writes of a sync use this one descriptor, never
-/// closed; a cache built anew (another file under the same name) gets one of its own, the old one stays open.
+/// closed while the file is the cache; a cache built anew (another file under the same name) gets one of its own, and
+/// the old one is closed: nobody writes into a file that has no name.
 /// Windows has no such locks, and an open file there cannot be replaced: a descriptor of its own each time.
 pub(super) fn kept(path: &Path) -> io::Result<std::sync::Arc<File>> {
     let open = || File::options().read(true).write(true).open(path).or_else(|_| File::open(path));
@@ -178,6 +179,7 @@ pub(super) fn kept(path: &Path) -> io::Result<std::sync::Arc<File>> {
         // the file opened, which may already be another one than the one looked at
         let m = f.metadata()?;
         let f = std::sync::Arc::new(f);
+        kept.retain(|(p, ..)| p != path);
         kept.push((path.to_path_buf(), m.dev(), m.ino(), std::sync::Arc::clone(&f)));
         Ok(f)
     }

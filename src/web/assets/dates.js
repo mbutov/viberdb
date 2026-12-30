@@ -41,8 +41,8 @@ document.addEventListener("pointerdown", (e) => {
   if (open && !open.wrap.contains(e.target)) closeCalendar();
 });
 
-/// A date field named `name`.
-export function dateField(name) {
+/// A date field named `name`, with the date `value` (YYYY-MM-DD) in it.
+export function dateField(name, value = "") {
   const hidden = el("input", { type: "hidden", name });
   const input = el("input", {
     type: "text", class: "date", autocomplete: "off", inputmode: "numeric",
@@ -80,6 +80,8 @@ export function dateField(name) {
     if (e.key === "Escape") closeCalendar();
     else if (e.key === "ArrowDown" && e.altKey) calendar(wrap, input, hidden, set);
   });
+  set(parseDate(value) || "", false);
+  told = hidden.value;
   return wrap;
 }
 

@@ -9,7 +9,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
 
-use super::http::Response;
+use super::http::{Request, Response};
 use crate::base::config;
 use crate::cmd::{At, SourceSpec};
 use crate::mcp::{self, Ran};
@@ -24,16 +24,27 @@ pub struct Api {
 /// server and the cache are not held by a query nobody waits for).
 const CALL_TIME: Duration = Duration::from_secs(120);
 
-/// Sets `cancel` once `after` has passed, unless the returned sender is dropped first.
-fn watchdog(cancel: &Arc<AtomicBool>, after: Duration) -> mpsc::Sender<()> {
-    let (done, wait) = mpsc::channel::<()>();
-    let cancel = cancel.clone();
-    std::thread::spawn(move || {
-        if wait.recv_timeout(after) == Err(mpsc::RecvTimeoutError::Timeout) {
-            cancel.store(true, Ordering::Relaxed);
-        }
-    });
-    done
+/// How often a call looks whether the page still waits for it.
+const LOOK: Duration = Duration::from_secs(1);
+
+/// Runs `work` beside a watch that sets `cancel` once `after` has passed or the page is `gone` (closed, reloaded:
+/// a long poll would hold one of the connections of the server to its end). The watch has ended when this returns:
+/// it looks at the connection the answer is then written to.
+fn watched<T>(cancel: &AtomicBool, after: Duration, gone: impl Fn() -> bool + Send, work: impl FnOnce() -> T) -> T {
+    let end = Instant::now() + after;
+    std::thread::scope(|s| {
+        // dropped when `work` ends, also by a panic
+        let (_done, wait) = mpsc::channel::<()>();
+        s.spawn(move || {
+            while wait.recv_timeout(LOOK.min(after)) == Err(mpsc::RecvTimeoutError::Timeout) {
+                if Instant::now() >= end || gone() {
+                    cancel.store(true, Ordering::Relaxed);
+                    return;
+                }
+            }
+        });
+        work()
+    })
 }
 
 /// `GET /api/tools`: the tools with their input schemas.
@@ -43,16 +54,20 @@ pub fn tools() -> Response {
 
 impl Api {
     /// `POST /api/call/<tool>` with the JSON arguments of the tool (data-model.md, "API answer").
-    pub fn call(&self, tool: &str, body: &[u8]) -> Response {
+    pub fn call(&self, tool: &str, req: &Request) -> Response {
+        let body = &req.body;
         let args = match serde_json::from_slice::<Value>(body) {
             _ if body.iter().all(u8::is_ascii_whitespace) => Map::new(),
             Ok(Value::Object(m)) => m,
             _ => return Response::json(400, &json!({"error": "the arguments must be a JSON object"})),
         };
         let cancel = Arc::new(AtomicBool::new(false));
-        let watchdog = watchdog(&cancel, CALL_TIME);
-        let ran = mcp::run_tool(&self.source, &self.refresh, tool, &args, &cancel);
-        drop(watchdog);
+        let ran = watched(
+            &cancel,
+            CALL_TIME,
+            || req.gone(),
+            || mcp::run_tool(&self.source, &self.refresh, tool, &args, &cancel),
+        );
         if cancel.load(Ordering::Relaxed) {
             let error = format!("the call took longer than {} s and was stopped", CALL_TIME.as_secs());
             return Response::json(503, &json!({"error": error}));
@@ -66,6 +81,7 @@ impl Api {
                     "records": page.records,
                     "next": mcp::next(tool, &page, &call),
                     "notes": page.notes,
+                    "cut": page.cut.map(|(total, shown)| json!({"total": total, "shown": shown})),
                     "cursor": page.cursor,
                     "failed": failed,
                 }),
@@ -88,13 +104,16 @@ impl Api {
 
     /// `GET /api/state[?since=T]` (data-model.md "State answer", research R4, R9): the `info` record of the source
     /// and, for a profile, of the backup copy of the config; `changed`, the time (ms) the copy last changed. With
-    /// `since`, waits up to a minute for the copy to change after T.
-    pub fn state(&self, since: Option<i64>) -> Response {
+    /// `since`, waits up to a minute for the copy to change after T, or for the page to go.
+    pub fn state(&self, since: Option<i64>, req: &Request) -> Response {
         let copy_dir = copy_dir(&self.source);
         let manifest = copy_dir.as_ref().map(|d| d.join("viberdb-backup.json"));
         if let (Some(since), Some(m)) = (since, &manifest) {
             let end = Instant::now() + Duration::from_secs(60);
             while changed(m) <= since && Instant::now() < end && !crate::base::interrupt::stop_asked() {
+                if req.gone() {
+                    return Response::text(503, "the page is gone");
+                }
                 std::thread::sleep(Duration::from_secs(2));
             }
         }
@@ -152,16 +171,23 @@ fn changed(path: &Path) -> i64 {
 mod tests {
     use super::*;
 
-    /// The watchdog cancels a call that runs past its time, and leaves alone one that ended before.
+    /// The watch cancels a call that runs past its time or that nobody waits for, and leaves alone one that ended
+    /// before.
     #[test]
-    fn the_watchdog_cancels_only_a_call_that_runs_too_long() {
-        let late = Arc::new(AtomicBool::new(false));
-        let _running = watchdog(&late, Duration::from_millis(50));
-        std::thread::sleep(Duration::from_millis(500));
-        assert!(late.load(Ordering::Relaxed));
-        let done = Arc::new(AtomicBool::new(false));
-        drop(watchdog(&done, Duration::from_millis(50)));
-        std::thread::sleep(Duration::from_millis(500));
+    fn a_call_ends_when_it_runs_too_long_or_the_page_is_gone() {
+        let until_cancelled = |cancel: &AtomicBool| {
+            let end = Instant::now() + Duration::from_secs(20);
+            while !cancel.load(Ordering::Relaxed) && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            cancel.load(Ordering::Relaxed)
+        };
+        let late = AtomicBool::new(false);
+        assert!(watched(&late, Duration::from_millis(50), || false, || until_cancelled(&late)));
+        let left = AtomicBool::new(false);
+        assert!(watched(&left, CALL_TIME, || true, || until_cancelled(&left)));
+        let done = AtomicBool::new(false);
+        watched(&done, CALL_TIME, || true, || ());
         assert!(!done.load(Ordering::Relaxed));
     }
 }

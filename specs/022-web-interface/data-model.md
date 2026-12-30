@@ -30,8 +30,11 @@ the first `backup --follow --web` or `web --link`; replaced by `web --new-secret
 ```json
 {"records": [ { "...": "the record of the command, as JSON Lines gives it" } ],
  "next": 100,
- "notes": ["what the command wrote to stderr, e.g. a skipped file"]}
+ "notes": ["what the command wrote to stderr, e.g. a skipped file"],
+ "cut": {"total": 71055, "shown": 200}}
 ```
+
+`cut`: a search the limit cut (null otherwise).
 
 `next` is the `offset` of the next page or null. An error: `{"error": "the text the command line would
 print"}` with status 400 (bad arguments) or 500 (the source failed).

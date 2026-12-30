@@ -359,7 +359,8 @@ fn accept(listener: &TcpListener, server: &Arc<Server>, idle: Option<u64>) -> Re
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => thread::sleep(Duration::from_millis(100)),
             Err(e) if e.kind() == ErrorKind::Interrupted => {}
-            Err(e) => return Err(e.into()),
+            // no descriptor left, or a client that went before it was taken: the server goes on
+            Err(_) => thread::sleep(Duration::from_secs(1)),
         }
     }
     Ok(())

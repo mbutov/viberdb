@@ -13,9 +13,7 @@ pub fn route(server: &Server, req: &Request) -> Response {
         return r;
     }
     match server.check(req) {
-        // a request from another site or for another host never reaches the login
-        Access::Refused("session" | "key") => return login(server, req).unwrap_or_else(refused),
-        Access::Refused(_) => return refused(),
+        Access::Refused(why) => return no_access(server, req, why),
         Access::Key => return server.session(),
         Access::Allowed => {}
     }
@@ -25,7 +23,7 @@ pub fn route(server: &Server, req: &Request) -> Response {
         "/" if read => asset("index.html"),
         "/api/tools" if read => api::tools(),
         "/api/about" if read => about::about(server),
-        "/api/state" if read => server.api.state(req.query.get("since").and_then(|s| s.parse().ok())),
+        "/api/state" if read => server.api.state(req.query.get("since").and_then(|s| s.parse().ok()), req),
         "/api/upgrade" if req.method == "POST" => about::upgrade(server),
         "/api/export" if req.method == "POST" => super::export::export(server, req),
         "/favicon.ico" if read => asset("favicon.svg"),
@@ -38,17 +36,33 @@ pub fn route(server: &Server, req: &Request) -> Response {
     }
 }
 
+/// The answer to a request the guard refused: the login page of the network mode, or no data.
+fn no_access(server: &Server, req: &Request, why: &str) -> Response {
+    match why {
+        // a request from another site or for another host never reaches the login
+        "session" | "key" => login(server, req).unwrap_or_else(refused),
+        "cross-site" if req.path == "/" => Response::text(
+            403,
+            "access refused: this link was opened from another site; copy it into the address bar of the browser",
+        ),
+        _ => refused(),
+    }
+}
+
 /// The routes whose path ends with an id or a name.
 fn route_with_id(server: &Server, req: &Request, read: bool) -> Response {
     let after = |prefix: &str| req.path.strip_prefix(prefix);
     if let Some(tool) = after("/api/call/").filter(|_| req.method == "POST") {
-        return server.api.call(tool, &req.body);
+        return server.api.call(tool, req);
     }
     if let Some(id) = after("/api/export/").and_then(|p| p.strip_suffix("/stop")).filter(|_| req.method == "POST") {
         return server.exports.stop(id);
     }
     let answer = if !read {
         None
+    } else if req.path == "/login" {
+        // the address the login page once posted to, or a tab logged in meanwhile
+        Some(Response::text(303, "").with("Location", "/"))
     } else if let Some(rest) = after("/avatar/") {
         Some(web_files::avatar(server, req, rest, req.query.get("n")))
     } else if let Some(rest) = after("/api/avatars/") {
@@ -90,10 +104,12 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
     let read = matches!(req.method.as_str(), "GET" | "HEAD");
     match req.path.as_str() {
         "/" if read => Some(login_page(None)),
+        "/login" if read => Some(Response::text(303, "").with("Location", "/")),
         "/assets/app.css" | "/assets/favicon.svg" | "/assets/logo.svg" if read => {
             Some(asset(&req.path["/assets/".len()..]))
         }
-        "/login" if req.method == "POST" => {
+        // the page posts to its own address: what it names after "#" stays, and a reload shows the page again
+        "/" | "/login" if req.method == "POST" => {
             let given = super::http::form(&req.body)
                 .into_iter()
                 .find(|(k, _)| k == "password")

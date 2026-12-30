@@ -56,7 +56,7 @@ Without a terminal: on Windows double-click `viberdb.exe`; on any system open th
   search by a name or a phone; "Download vCard" and "Download CSV" give the people found, as
   [`contacts -o`](usage.md#address-book) writes them.
 - `#chat=ID`, `#search=TEXT` and `#contacts` in the address open a chat, a search or the address book, in a page
-  already open too.
+  already open too. The filters of a search follow its text: `#search=TEXT&from=NAME&forms=1`.
 
 ![The card of a person in the web interface (made-up data)](assets/web-card.png)
 

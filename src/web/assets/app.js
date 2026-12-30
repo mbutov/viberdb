@@ -3,7 +3,7 @@
 import { setLanguage, language, t } from "/assets/i18n.js";
 import { goHome, loadChats, openWanted, reopenChat } from "/assets/chats.js";
 import { openContacts } from "/assets/contacts.js";
-import { startSearch } from "/assets/search.js";
+import { parseSearch, startSearch } from "/assets/search.js";
 import { follow } from "/assets/live.js";
 import { loadState } from "/assets/state.js";
 
@@ -43,6 +43,11 @@ export function el(tag, attrs = {}, ...children) {
 /// Names the view in the address, a new entry of the browser's history: "Back" returns to the view before it.
 export function goTo(hash) {
   if (window.location.hash !== hash) window.history.pushState(null, "", hash);
+}
+
+/// Names the view shown in the address again (its filters changed), in the same entry of the history.
+export function renameView(hash) {
+  if (window.location.hash !== hash) window.history.replaceState(null, "", hash);
 }
 
 /// The main pane, emptied, for a view.
@@ -163,16 +168,10 @@ function init() {
 /// Opens the address book or the search the address names; a chat opens with the list of chats.
 function openAddress() {
   if (window.location.hash === "#contacts") openContacts();
-  const wanted = /^#search=(.*)$/.exec(window.location.hash);
+  const wanted = parseSearch(window.location.hash);
   if (wanted) {
-    let text = wanted[1];
-    try {
-      text = decodeURIComponent(text);
-    } catch {
-      // typed by hand, with a "%" of its own
-    }
-    document.getElementById("search-text").value = text;
-    startSearch(text);
+    document.getElementById("search-text").value = wanted.text;
+    startSearch(wanted.text, wanted.values);
   }
 }
 
