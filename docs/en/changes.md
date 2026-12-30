@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.14.3 (not released yet)
+## 0.14.3
 
 * `forget` also takes the text of a forgotten message out of the replies that quote it and the pins of it, in the
   copy and in an export; it names what it could not clean (a database of an unknown schema kept aside, a file it may
