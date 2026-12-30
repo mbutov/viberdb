@@ -274,6 +274,24 @@ fn lists_pages_and_errors() {
     s.ends_with_stdin();
 }
 
+#[test]
+fn big_numbers_unknown_tools_and_broken_lines() {
+    let d = tempfile::tempdir().unwrap();
+    let db = d.path().join("plain.db");
+    history::write(&db, Schema::S85);
+    let mut s = Server::start(d.path(), &["--plain", db.to_str().unwrap()]);
+    // a number a client would round is a string, whatever `sql` calls its column (#334)
+    let big = s.tool("sql", &json!({"query": "select 5000000000000000001 as x, 42 as y"}));
+    assert_eq!(big["records"], json!([{"x": "5000000000000000001", "y": 42}]));
+    let unknown = s.ask("tools/call", &json!({"name": "nothing", "arguments": {}}));
+    assert!(unknown.to_string().contains(", web"), "the list of tools has every one: {unknown}");
+    // a line that is not UTF-8 is an error of its own, the next request is answered
+    s.stdin.as_mut().unwrap().write_all(b"\xff\xfe\n").unwrap();
+    assert!(s.read()["error"]["code"].is_i64());
+    assert_eq!(s.tool("sql", &json!({"query": "select 1 as x"}))["records"], json!([{"x": 1}]));
+    s.ends_with_stdin();
+}
+
 #[cfg(target_os = "linux")]
 const PHONE: &str = "375000000001";
 #[cfg(target_os = "linux")]

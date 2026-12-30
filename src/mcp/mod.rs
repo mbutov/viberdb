@@ -59,8 +59,9 @@ fn run(mut source: SourceSpec, input: impl BufRead, out: Out) -> Result<()> {
     let server =
         Arc::new(Server { source, refresh, out, calls: Mutex::new(HashMap::new()), legacy: AtomicBool::new(false) });
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
-    for line in input.lines() {
-        let line = line?;
+    // a line that is not UTF-8 is a message that cannot be read, not the end of the session
+    for line in input.split(b'\n') {
+        let line = String::from_utf8_lossy(&line?).into_owned();
         if line.trim().is_empty() {
             continue;
         }

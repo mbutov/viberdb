@@ -16,6 +16,8 @@ pub struct Block {
     pub chat: i64,
     pub first: Key,
     pub last: Key,
+    /// a match Viber stored without a chat: it alone, nothing is around it
+    pub alone: bool,
     rank: usize,
 }
 
@@ -24,7 +26,7 @@ pub struct Block {
 pub fn ranges(positions: &[usize], n: usize, before: usize, after: usize) -> Vec<(usize, usize)> {
     let mut out: Vec<(usize, usize)> = Vec::new();
     for &p in positions {
-        let (from, to) = (p.saturating_sub(before), (p + after).min(n.saturating_sub(1)));
+        let (from, to) = (p.saturating_sub(before), p.saturating_add(after).min(n.saturating_sub(1)));
         match out.last_mut() {
             Some(last) if from <= last.1 + 1 => last.1 = last.1.max(to),
             _ => out.push((from, to)),
@@ -53,7 +55,12 @@ impl Data {
             let positions: Vec<usize> = mine.iter().map(|m| m.0).collect();
             for (from, to) in ranges(&positions, keys.len(), before, after) {
                 let rank = mine.iter().filter(|m| (from..=to).contains(&m.0)).map(|m| m.1).min().unwrap_or(0);
-                out.push(Block { chat, first: keys[from], last: keys[to], rank });
+                out.push(Block { chat, first: keys[from], last: keys[to], alone: false, rank });
+            }
+            for (rank, h) in hits.iter().enumerate().filter(|(_, h)| h.0 == chat) {
+                if keys.binary_search(&h.1).is_err() {
+                    out.push(Block { chat, first: h.1, last: h.1, alone: true, rank });
+                }
             }
         }
         out.sort_by_key(|b| b.rank);
@@ -88,5 +95,6 @@ mod tests {
         assert_eq!(ranges(&[0, 19], 20, 3, 3), [(0, 3), (16, 19)], "the edges of a chat");
         assert_eq!(ranges(&[5], 20, 0, 0), [(5, 5)]);
         assert_eq!(ranges(&[1], 3, 0, 5), [(1, 2)]);
+        assert_eq!(ranges(&[1], 3, usize::MAX, usize::MAX), [(0, 2)]);
     }
 }

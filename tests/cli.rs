@@ -667,9 +667,9 @@ fn events_after_a_cursor_report_deletions() {
     let (rc, out, err) = v.run(&["--format", "tsv", "events", "--after", &start]);
     assert_eq!((rc, err.trim()), (0, "cursor 4.0.3"));
     let rows: Vec<Vec<&str>> = out.lines().map(|l| l.split('\t').collect()).collect();
-    assert_eq!(rows[0].last(), Some(&"deleted_for"));
+    let deleted_for = rows[0].iter().position(|c| *c == "deleted_for").unwrap();
     assert!(rows.iter().all(|r| r.len() == rows[0].len()), "{out}");
-    assert_eq!(rows[2].last(), Some(&"me"));
+    assert_eq!(rows[2][deleted_for], "me");
 }
 
 #[test]

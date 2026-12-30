@@ -11,6 +11,8 @@ use crate::out::{Row, Sink};
 
 #[derive(Args)]
 pub struct Params {
+    // a query may begin with a comment (`-- ...`)
+    #[arg(allow_hyphen_values = true)]
     pub query: String,
 }
 
@@ -81,11 +83,28 @@ fn sql_error(e: rusqlite::Error) -> Error {
     }
 }
 
+/// The names of the columns of a result, each its own: a repeated one gets `:1`, `:2` (as SQLite names the columns
+/// of a subquery); a record has one value of a name.
+fn distinct(names: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(names.len());
+    for n in names {
+        let mut name = n.clone();
+        for i in 1.. {
+            if !out.contains(&name) {
+                break;
+            }
+            name = format!("{n}:{i}");
+        }
+        out.push(name);
+    }
+    out
+}
+
 pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     let mut o = ctx.open(sink)?;
     read_only_sql(&mut o.data.con)?;
     let mut st = o.data.con.prepare(&p.query).map_err(sql_error)?;
-    let cols: Vec<String> = st.column_names().map(str::to_string).collect();
+    let cols = distinct(&st.column_names().map(str::to_string).collect::<Vec<_>>());
     if !cols.is_empty() {
         sink.header(&cols.join("|"))?;
     }

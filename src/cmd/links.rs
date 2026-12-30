@@ -10,7 +10,7 @@ use super::render::chars;
 use super::{Ctx, Status, time_arg};
 use crate::base::error::Result;
 use crate::base::json::plain;
-use crate::history::{Message, Query, ts_local};
+use crate::history::{DELETED_COLUMNS, Message, Query, ts_local};
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -118,6 +118,10 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     };
     let site = p.domain.as_deref().filter(|d| !d.is_empty());
     let mut groups: HashMap<String, Group> = HashMap::new();
+    if !p.summary {
+        let every = ["time", "chat_id", "chat", "sender", "url", "title", "domain", "token", "forwarded"];
+        sink.columns(&[&every[..], &DELETED_COLUMNS].concat());
+    }
     data.messages(&q, |m| {
         for (url, title) in links_of(&m) {
             if site.is_some_and(|s| !on_site(&domain_of(&url), s)) {
@@ -148,7 +152,8 @@ fn head(m: &Message, url: &str, by: By) -> (String, Map<String, Value>) {
     let key = match by {
         By::Domain => domain_of(url),
         By::Chat => plain(&m.chat_id),
-        By::From => m.sender.clone(),
+        // two people may have one name
+        By::From => m.sender_id.map_or_else(|| m.sender.clone(), |id| id.to_string()),
         By::Month => m.time.chars().take(7).collect(),
     };
     match by {
@@ -157,7 +162,10 @@ fn head(m: &Message, url: &str, by: By) -> (String, Map<String, Value>) {
             h.insert("chat_id".into(), m.chat_id.clone());
             h.insert("chat".into(), Value::from(m.chat.clone()))
         }
-        By::From => h.insert("sender".into(), Value::from(key.clone())),
+        By::From => {
+            h.insert("sender".into(), Value::from(m.sender.clone()));
+            h.insert("sender_id".into(), m.sender_id.map_or(Value::Null, Value::from))
+        }
         By::Month => h.insert("month".into(), Value::from(key.clone())),
     };
     (key, h)
@@ -175,7 +183,7 @@ fn summary(groups: HashMap<String, Group>, sink: &mut dyn Sink) -> Result<()> {
         json.insert("links".into(), Value::from(links));
         json.insert("first".into(), Value::from(first.clone()));
         json.insert("last".into(), Value::from(last.clone()));
-        let name = json.get("chat").and_then(Value::as_str).map_or(key, str::to_string);
+        let name = json.get("chat").or_else(|| json.get("sender")).and_then(Value::as_str).map_or(key, str::to_string);
         let text = format!("{links:>6}  {:16}  {:16}  {name}", chars(&first, 16), chars(&last, 16));
         sink.record(&Row { json, text })?;
     }

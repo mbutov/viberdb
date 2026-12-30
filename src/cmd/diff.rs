@@ -171,10 +171,10 @@ fn content(m: &Message) -> (String, String, String, String, String) {
 /// The messages of a side for the query: the chat resolved in it, the period, reactions.
 fn messages(side: &Side, p: &Params) -> Result<Vec<Message>> {
     let chat = match p.chat.as_deref().filter(|c| !c.is_empty()) {
-        Some(c) => match side.data.resolve_chat(c) {
-            Ok(chat) => Some(vec![chat.id]),
-            // a chat this source does not have: nothing of it here
-            Err(_) => Some(Vec::new()),
+        Some(c) => match side.data.find_chat(c)? {
+            Some(chat) => Some(vec![chat.id]),
+            // a chat this source does not have (`run` looks that one of them has it): nothing of it here
+            None => Some(Vec::new()),
         },
         None => None,
     };
@@ -208,6 +208,10 @@ fn period(new: &Side) -> Result<(i64, HashMap<String, i64>)> {
     let mut per_community: HashMap<String, i64> = HashMap::new();
     new.data.messages(&Query::default(), |m| {
         let ts = m.ts_ms();
+        // a message Viber stored without a time says nothing about the period
+        if ts <= 0 {
+            return Ok(());
+        }
         oldest = oldest.min(ts);
         if m.chat_id.as_i64().is_some_and(|c| communities.contains(&c)) && m.kind != "pin" {
             let e = per_community.entry(m.chat.clone()).or_insert(ts);
@@ -315,6 +319,11 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             old.label, old.state, new.label, new.state
         ));
     }
+    if let Some(c) = p.chat.as_deref().filter(|c| !c.is_empty())
+        && old.data.find_chat(c)?.is_none()
+    {
+        new.data.resolve_chat(c)?;
+    }
     let (diffs, outside) = compare(&old, &new, p)?;
     if outside > 0 {
         sink.note(&format!(
@@ -325,6 +334,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if p.summary {
         return summary(&diffs, p.by, sink);
     }
+    sink.columns(&[&["event"][..], &Message::columns(&[]), &["old_text"]].concat());
     for d in &diffs {
         sink.record(&record(d))?;
     }

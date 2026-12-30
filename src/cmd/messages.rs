@@ -4,7 +4,7 @@ use clap::Args;
 
 use super::{Ctx, Status, render, time_arg};
 use crate::base::error::Result;
-use crate::history::Query;
+use crate::history::{Message, Query};
 use crate::out::{Row, Sink};
 
 #[derive(Args)]
@@ -57,6 +57,8 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
     if last.is_some() {
         rows.reverse();
     }
+    let files: &[&str] = if att.is_some() { &["local_path"] } else { &[] };
+    sink.columns(&Message::columns(files));
     sink.heading(&format!("# {} (chat {}, {})", chat.name, chat.id, chat.kind));
     for mut m in rows {
         if let Some(att) = &att

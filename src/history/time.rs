@@ -30,11 +30,14 @@ pub fn parse_time(s: &str) -> Result<i64> {
     let Ok(naive) = naive else {
         return fail(format!("bad time '{s}', use YYYY-MM-DD[ HH:MM[:SS]]"));
     };
-    // a time inside a DST gap does not exist: take the same wall time an hour later
-    let local = Local
-        .from_local_datetime(&naive)
-        .earliest()
-        .or_else(|| Local.from_local_datetime(&(naive + chrono::Duration::hours(1))).earliest());
+    // an hour that comes twice (the clocks go back): the first of the two. chrono does not always name it
+    // `earliest`, and takes the end of the hour for a part of it, so what it found is converted back; a time inside a DST gap does not exist: the same wall time an hour later
+    let first = |t: &NaiveDateTime| {
+        let found = Local.from_local_datetime(t);
+        let same = |l: &chrono::DateTime<Local>| Local.from_utc_datetime(&l.naive_utc()).naive_local() == *t;
+        found.earliest().into_iter().chain(found.latest()).filter(same).min()
+    };
+    let local = first(&naive).or_else(|| first(&(naive + chrono::Duration::hours(1))));
     match local {
         Some(t) => Ok(t.timestamp_millis()),
         None => fail(format!("bad time '{s}', use YYYY-MM-DD[ HH:MM[:SS]]")),

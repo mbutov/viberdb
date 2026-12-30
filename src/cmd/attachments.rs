@@ -153,6 +153,9 @@ fn list(
         ..Default::default()
     };
     let mut groups = p.summary.then(Groups::default);
+    if groups.is_none() {
+        sink.columns(&records::columns());
+    }
     let mut referenced = HashSet::new();
     data.messages(&q, |m| {
         if !m.has_file() {

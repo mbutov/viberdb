@@ -90,30 +90,46 @@ impl Total {
     }
 }
 
+/// The first fields of a row of `--summary` and its totals.
+type Group = (Map<String, Value>, Total);
+
 /// The groups of `--summary` by their key.
 #[derive(Default)]
 pub(super) struct Groups {
-    by_key: HashMap<String, (Value, Total)>,
+    by_key: HashMap<String, Group>,
 }
 
 impl Groups {
     pub(super) fn add(&mut self, m: &Message, state: State, path: &str, by: By) {
-        let (key, value) = match by {
-            By::Chat => (plain(&m.chat_id), m.chat_id.clone()),
-            By::Type => (m.kind.clone(), Value::from(m.kind.clone())),
-            By::From => (m.sender.clone(), Value::from(m.sender.clone())),
+        let mut d = Map::new();
+        let key = match by {
+            By::Chat => {
+                d.insert("chat_id".into(), m.chat_id.clone());
+                plain(&m.chat_id)
+            }
+            By::Type => {
+                d.insert("type".into(), Value::from(m.kind.clone()));
+                m.kind.clone()
+            }
+            By::From => {
+                // two people may have one name
+                d.insert("sender".into(), Value::from(m.sender.clone()));
+                d.insert("sender_id".into(), m.sender_id.map_or(Value::Null, Value::from));
+                m.sender_id.map_or_else(|| m.sender.clone(), |id| id.to_string())
+            }
             By::Month => {
                 let month: String = m.time.chars().take(7).collect();
-                (month.clone(), Value::from(month))
+                d.insert("month".into(), Value::from(month.clone()));
+                month
             }
         };
-        self.by_key.entry(key).or_insert_with(|| (value, Total::default())).1.add(m, state, path);
+        self.by_key.entry(key).or_insert_with(|| (d, Total::default())).1.add(m, state, path);
     }
 
     /// The rows, the most files first, then the orphans (with `--orphans`) and the total row.
     pub(super) fn write(self, data: &Data, orphans: &[PathBuf], by: By, sink: &mut dyn Sink) -> Result<()> {
         let names: HashMap<i64, String> = data.chats()?.iter().map(|c| (c.id, c.name.clone())).collect();
-        let mut rows: Vec<(String, (Value, Total))> = self.by_key.into_iter().collect();
+        let mut rows: Vec<(String, Group)> = self.by_key.into_iter().collect();
         rows.sort_by(|a, b| b.1.1.files.cmp(&a.1.1.files).then(a.0.cmp(&b.0)));
         let mut all = Total::default();
         let dimension = match by {
@@ -122,12 +138,11 @@ impl Groups {
             By::From => "sender",
             By::Month => "month",
         };
-        for (_, (value, t)) in &rows {
+        for (_, (d, t)) in &rows {
             all.merge(t);
-            let mut d = Map::new();
-            d.insert(dimension.into(), value.clone());
+            let mut d = d.clone();
             if by == By::Chat {
-                let name = value.as_i64().and_then(|i| names.get(&i)).cloned().unwrap_or_default();
+                let name = d["chat_id"].as_i64().and_then(|i| names.get(&i)).cloned().unwrap_or_default();
                 d.insert("chat".into(), Value::from(name));
             }
             sink.record(&group_row(d, t, "group"))?;

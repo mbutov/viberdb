@@ -11,7 +11,7 @@ use super::State;
 use crate::base::json::{plain, truthy};
 use crate::base::paths::show;
 use crate::cmd::render::chars;
-use crate::history::{Message, ts_local};
+use crate::history::{DELETED_COLUMNS, Message, ts_local};
 use crate::out::Record;
 
 /// The record of a file of a message: where it is, where it was copied.
@@ -25,6 +25,26 @@ pub(super) struct Attachment<'a> {
 /// The size of a file on disk, if it is there.
 pub(super) fn disk_size(path: &str) -> Option<u64> {
     (!path.is_empty()).then(|| fs::metadata(path).ok().map(|m| m.len())).flatten()
+}
+
+/// The columns of the files in TSV.
+pub(super) fn columns() -> Vec<&'static str> {
+    let every = [
+        "time",
+        "sender",
+        "type",
+        "file_name",
+        "status",
+        "path",
+        "copied_to",
+        "token",
+        "chat_id",
+        "chat",
+        "file_size",
+        "disk_size",
+        "forwarded",
+    ];
+    [&every[..], &DELETED_COLUMNS].concat()
 }
 
 impl Record for Attachment<'_> {

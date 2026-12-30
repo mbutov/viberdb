@@ -48,7 +48,9 @@ impl Call {
         Call { media: None, outcome, call_type, call_status, duration }
     }
 
-    /// The fields of a call in a record, in their order.
+    pub const COLUMNS: [&str; 5] = ["call_media", "call_outcome", "call_type", "call_status", "duration"];
+
+    /// The fields of a call in a record, in their order (`COLUMNS`).
     pub fn insert_into(&self, m: &mut Map<String, Value>) {
         m.insert("call_media".into(), self.media.map_or(Value::Null, Value::from));
         m.insert("call_outcome".into(), Value::from(self.outcome));
@@ -99,6 +101,33 @@ pub struct Message {
 }
 
 impl Message {
+    /// The columns of messages in TSV, whatever fields a message has: those of every one, then those of some.
+    pub fn columns(own: &[&'static str]) -> Vec<&'static str> {
+        let every = [
+            "time",
+            "ts",
+            "chat_id",
+            "chat",
+            "outgoing",
+            "sender",
+            "sender_phone",
+            "sender_id",
+            "type",
+            "text",
+            "token",
+            "reply_to",
+            "reply_text",
+            "file_name",
+            "file_size",
+            "file_md5",
+            "payload_path",
+            "thumbnail_path",
+            "edited",
+            "forwarded",
+        ];
+        [&every, own, &["edit_of"], &Call::COLUMNS, &DELETED_COLUMNS].concat()
+    }
+
     /// The fields in their stable order (constitution V).
     pub fn json(&self) -> Map<String, Value> {
         let mut m = Map::new();
@@ -172,6 +201,9 @@ impl Message {
         }
     }
 }
+
+/// The fields of a message deleted in Viber that a backup copy kept.
+pub const DELETED_COLUMNS: [&str; 2] = ["deleted_in_viber", "deleted_for"];
 
 /// A string value, "" for any other.
 pub fn text_of(v: &Value) -> &str {

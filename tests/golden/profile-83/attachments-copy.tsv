@@ -1,5 +1,5 @@
-time	sender	type	file_name	status	path	copied_to	token	chat_id	chat	file_size	disk_size	forwarded
-2025-12-06 05:51:40	Alice	photo	photo.jpg	file	<TMP>/ViberPC/ViberDownloads/photo.jpg	<TMP>/out/2025-12/2025-12-06_055140_Alice.jpg	1005	10	Alice	5	5	false
-2025-12-06 05:52:40	Alice	file	report.pdf	file	<TMP>/ViberPC/ViberDownloads/renamed.pdf	<TMP>/out/2025-12/2025-12-06_055240_Alice.pdf	1006	10	Alice	7	7	false
+time	sender	type	file_name	status	path	copied_to	token	chat_id	chat	file_size	disk_size	forwarded	deleted_in_viber	deleted_for
+2025-12-06 05:51:40	Alice	photo	photo.jpg	file	<TMP>/ViberPC/ViberDownloads/photo.jpg	<TMP>/out/2025-12/2025-12-06_055140_Alice.jpg	1005	10	Alice	5	5	false		
+2025-12-06 05:52:40	Alice	file	report.pdf	file	<TMP>/ViberPC/ViberDownloads/renamed.pdf	<TMP>/out/2025-12/2025-12-06_055240_Alice.pdf	1006	10	Alice	7	7	false		
 --- stderr
 files 2, thumbnails only 0, missing 0; copied 0, already there 2

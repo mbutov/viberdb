@@ -7,7 +7,7 @@ use serde_json::Value;
 use super::Data;
 use super::record::{Body, Event, Message};
 use super::time::parse_time;
-use crate::base::error::{Error, Result};
+use crate::base::error::{Error, Result, fail};
 use crate::base::sqlite;
 use crate::viber::schema::Generation;
 use crate::viber::sql;
@@ -159,6 +159,13 @@ pub const COLUMNS: &[&str] = &[
     "edited",
     "edit_of",
     "deleted_for",
+    "forwarded",
+    "call_media",
+    "call_outcome",
+    "call_type",
+    "call_status",
+    "duration",
+    "deleted_in_viber",
 ];
 
 /// What to follow.
@@ -285,7 +292,10 @@ pub fn parse_since(s: &str, now_ms: i64) -> Result<Since> {
     if let Some(u) = s.chars().last().and_then(unit)
         && let Ok(n) = s[..s.len() - 1].parse::<i64>()
     {
-        return Ok(Since::Time(now_ms - n * u * 1000));
+        let Some(at) = n.checked_mul(u * 1000).and_then(|age| now_ms.checked_sub(age)) else {
+            return fail(format!("bad time '{s}': too long ago"));
+        };
+        return Ok(Since::Time(at));
     }
     parse_time(s).map(Since::Time)
 }
@@ -319,6 +329,7 @@ mod tests {
         assert!(parse_since("141146.1908", now).unwrap_err().to_string().starts_with("bad cursor"));
         assert!(matches!(parse_since("2026-12-22 12:00", now).unwrap(), Since::Time(_)));
         assert!(parse_since("soon", now).is_err());
+        assert!(parse_since("99999999999999999d", now).unwrap_err().to_string().contains("too long ago"));
     }
 
     #[test]

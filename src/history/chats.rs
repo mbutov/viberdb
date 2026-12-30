@@ -32,6 +32,9 @@ pub struct Chat {
 }
 
 impl Chat {
+    /// The fields of `json`.
+    pub const COLUMNS: [&str; 8] = ["id", "kind", "name", "members", "messages", "first", "last", "phones"];
+
     /// The record of `chats`; `phones`: the other person of a direct chat.
     pub fn json(&self) -> Map<String, Value> {
         let mut d = Map::new();
@@ -73,12 +76,13 @@ pub fn choose(chats: &[Named<'_>], spec: &str, by_phone: impl Fn(usize, &PhoneQu
     if let [one] = exact[..] {
         return Ok(Some(one));
     }
-    if let Some(phone) = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole)
-        && let [one] = those(&|i| by_phone(i, &phone))[..]
-    {
-        return Ok(Some(one));
-    }
-    let many = if exact.is_empty() { those(&|i| fold(chats[i].name).contains(&low)) } else { exact };
+    // two contacts of one phone have a chat each
+    let phone = PhoneQuery::parse(spec).filter(PhoneQuery::is_whole);
+    let many = match phone.map(|p| those(&|i| by_phone(i, &p))).filter(|found| !found.is_empty()) {
+        Some(found) => found,
+        None if exact.is_empty() => those(&|i| fold(chats[i].name).contains(&low)),
+        None => exact,
+    };
     match many[..] {
         [] => Ok(None),
         [one] => Ok(Some(one)),
