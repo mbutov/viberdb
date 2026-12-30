@@ -4,7 +4,7 @@
 
 use rusqlite::Connection;
 
-use super::codes::{CALL, EVENT_CALL, EVENT_MESSAGE};
+use super::codes::{CALL, EVENT_CALL, EVENT_MESSAGE, PIN};
 use super::schema::{Generation, columns, has_column};
 use crate::base::error::Result;
 
@@ -262,27 +262,65 @@ pub const REACTION_IDS: &str = "select ReactionID from main.Reactions";
 /// 29.x: the reactions of the previous history as (ReactionID, MessageToken).
 pub const OLD_REACTIONS: &str = "select ReactionID, MessageToken from old.Reactions";
 
-/// Deletes the message ?1 of the profile (its rows in every table that holds a message).
-/// What `forget` deletes for a message (spec 020 FR-004; ?1 its EventID, ?2 its token): the message, the events
-/// of its edits (they hold its later text) and the likes of 27.x; then rows of Messages and Calls without an
-/// event. The reactions of 29.x are in `FORGET_REACTIONS`.
-pub fn forget_message(generation: Generation) -> &'static [&'static str] {
-    match generation {
-        Generation::V29 => {
-            &["delete from main.Events where EventID = ?1 or case when Info like '%\"edit\"%' and json_valid(Info)
-              then json_extract(Info, '$.edit.token') = ?2 end"]
-        }
-        Generation::V27 => &[
-            "delete from main.Events where EventID = ?1 or EventID in (select m.EventID from main.Messages m
-              where (m.Body = cast(?2 as text) and m.EventID in (select EventID from main.Events where Type = 3))
-                 or case when m.Info like '%\"edit\"%' and json_valid(m.Info) then json_extract(m.Info, '$.edit.token') = ?2 end)",
-            "delete from main.Messages where EventID not in (select EventID from main.Events)",
+/// The messages `forget` takes out, as `(EventID, Token)`: a table of the connection, not of the history.
+pub const GONE: &str = "create temp table Gone(EventID integer primary key, Token integer not null)";
+/// The tokens of `Gone`; 0 is no token, many messages may have it.
+const GONE_TOKENS: &str = "(select Token from temp.Gone where Token <> 0)";
+
+/// What `forget` deletes (spec 020 FR-004): the messages of `Gone`, the events of their edits (they hold the
+/// later text), the likes of 27.x and the reactions of 29.x; then rows of Messages and Calls without an event.
+pub fn forget_messages(con: &Connection, generation: Generation) -> Result<Vec<String>> {
+    let edits = |info: &str| {
+        format!(
+            "case when {info} like '%\"edit\"%' and json_valid({info})
+             then json_extract({info}, '$.edit.token') in {GONE_TOKENS} end"
+        )
+    };
+    let gone = "EventID in (select EventID from temp.Gone)";
+    let mut out = match generation {
+        Generation::V29 => vec![format!("delete from main.Events where {gone} or {}", edits("Info"))],
+        Generation::V27 => vec![
+            format!(
+                "delete from main.Events where {gone} or EventID in (select m.EventID from main.Messages m
+                  where (m.Body in (select cast(Token as text) from temp.Gone where Token <> 0)
+                         and m.EventID in (select EventID from main.Events where Type = 3)) or {})",
+                edits("m.Info")
+            ),
+            "delete from main.Messages where EventID not in (select EventID from main.Events)".into(),
         ],
+    };
+    if has_reactions(con, "main")? {
+        out.push(format!("delete from main.Reactions where MessageToken in {GONE_TOKENS}"));
     }
+    Ok(out)
 }
 
-/// 29.x: the reactions to a forgotten message (?1 its token).
-pub const FORGET_REACTIONS: &str = "delete from main.Reactions where MessageToken = ?1";
+/// The text of the messages of `Gone` in the messages that stay: the quotes of replies and the pins. The reply
+/// still names the token it answers.
+pub fn forget_quotes(generation: Generation) -> [String; 2] {
+    let (table, kind) = match generation {
+        Generation::V29 => ("Events", "MessageType"),
+        Generation::V27 => ("Messages", "Type"),
+    };
+    let of = |key: &str| {
+        format!(
+            "case when Info like '%\"{key}\"%' and json_valid(Info)
+             then json_extract(Info, '$.{key}.token') in {GONE_TOKENS} end"
+        )
+    };
+    [
+        format!(
+            "update main.{table} set Info = json_remove(Info, '$.quote.text', '$.quote.name',
+               '$.quote.textMetaInfo', '$.quote.textMetaInfo_v2') where {}",
+            of("quote")
+        ),
+        format!(
+            "update main.{table} set Body = null, Info = json_remove(Info, '$.pin.text', '$.pin.extended')
+             where {kind} = {PIN} and {}",
+            of("pin")
+        ),
+    ]
+}
 
 /// The rows of forgotten events in the side tables the database has: every table with an `EventID` (transfers,
 /// metadata, reminders, calls) and the likes of 27.x.
@@ -300,6 +338,7 @@ pub fn forget_sides(con: &Connection) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// Deletes the message ?1 of the profile (its rows in every table that holds a message).
 pub fn delete_message(generation: Generation) -> &'static [&'static str] {
     match generation {
         Generation::V29 => &["delete from main.Events where EventID = ?1"],

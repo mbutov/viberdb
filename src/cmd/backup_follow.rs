@@ -129,7 +129,10 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             pace.last = Some(now);
             match update(ctx, p, dir) {
                 Ok(mut outcome) => {
-                    outcome.notes.retain(|n| !n.contains(": backup filter: ") || said.insert(n.clone()));
+                    outcome.notes.retain(|n| {
+                        !(n.contains(": backup filter: ") || n.contains("newer than this viberdb knows"))
+                            || said.insert(n.clone())
+                    });
                     pace.seen = Some(files);
                     if failing {
                         sink.note("viberdb: the backup is updated again");

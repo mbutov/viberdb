@@ -3,6 +3,17 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.14.3 (not released yet)
+
+* `forget` also takes the text of a forgotten message out of the replies that quote it and the pins of it, in the
+  copy and in an export; it names what it could not clean (a database of an unknown schema kept aside, a file it may
+  not delete) and ends with code 1 then; an interrupted run is finished by the next one; it is many times faster on a
+  large history.
+* `backup --check --repair` removes no extra database while the history of the copy is missing or damaged.
+* `export --force` into a directory of yours leaves the `*.part` files there that are not its own; a damaged
+  `messages.jsonl` stops the export instead of starting it anew; a deleted call keeps its fields.
+* On a Viber newer than viberdb knows, the backup service keeps one database a day aside, for 7 days, not one per change.
+
 ## 0.14.2
 
 * The documentation is split into pages: installation, usage, web interface, backup copy, profiles, agents;

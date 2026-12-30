@@ -32,7 +32,7 @@ pub use follow::{Batch, COLUMNS, Cursor, Follow, Noticed, Since, kind, merge, no
 pub use members::MemberChange;
 pub use message::{Author, Hit, Query};
 pub use period::Period;
-pub use record::{Body, Deleted, Deletion, Event, Message, text_of};
+pub use record::{Body, Call, Deleted, Deletion, Event, Message, text_of};
 pub use search::{Matcher, Mode};
 pub use time::{parse_time, ts_local};
 

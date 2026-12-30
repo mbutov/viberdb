@@ -2508,3 +2508,105 @@ fn restore_makes_a_database_for_viber_and_changes_nothing_else() {
     let (rc, text, err) = restore(&["--dry-run"]);
     assert_eq!((rc, counts(&text)["messages"]), (0, 0), "{err}");
 }
+
+#[test]
+fn a_database_of_an_unknown_schema_is_kept_once_a_day() {
+    let mut v = Viber::new();
+    v.backup(&[]);
+    v.replace(&HISTORY.replace("'83.0.0.0'", "'90.0.0.0'"));
+    let dir = v.backup_dir();
+    v.run(&["backup", dir.to_str().unwrap()]);
+    let first = v.manifest()["accounts"][0]["unsupported"][0]["path"].as_str().unwrap().to_string();
+    // the names have seconds; near midnight the two are of different days and both stay
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    v.writes(NEW_MESSAGE);
+    v.run(&["backup", dir.to_str().unwrap()]);
+    let m = v.manifest();
+    let kept = m["accounts"][0]["unsupported"].as_array().unwrap();
+    let day = |i: usize| kept[i]["time"].as_str().unwrap()[..10].to_string();
+    assert!(kept.len() == 1 || day(0) != day(1), "{kept:?}");
+    assert_eq!(dir.join(&first).exists(), kept.len() == 2, "the earlier one of the day is removed");
+    assert_eq!(check(&v, false), (0, vec![]));
+
+    // forget cannot look into it: it says so and does not end as if all was done
+    let (rc, rows, err) = forget(&v, &["--message", "1001"]);
+    assert_eq!((rc, removed(&rows, "history")), (1, 1), "{err}");
+    assert!(err.contains("nothing was forgotten in it") && err.contains("unsupported"), "{err}");
+}
+
+/// A reply to the message 1010 and a pin of it.
+const QUOTED: &str = r#"
+    insert into Events(EventID, TimeStamp, Direction, ChatID, ContactID, Token, MessageType, Body, Info) values
+        (7, 1765000400000, 0, 10, 2, 1010, 1, 'MARKER-quoted-0b1e', null),
+        (8, 1765000500000, 1, 10, 1, 1011, 1, 'an answer',
+         '{"quote": {"token": 1010, "text": "MARKER-quoted-0b1e", "memberID": "mid-alice"}}'),
+        (9, 1765000600000, 1, 10, 1, 1012, 15, 'MARKER-quoted-0b1e',
+         '{"pin": {"token": 1010, "text": "MARKER-quoted-0b1e", "action": "create"}}');"#;
+
+#[test]
+fn forget_takes_the_text_out_of_replies_and_pins() {
+    // spec 020 SC-002: the reply and the pin stay, without the words of the forgotten message
+    let v = Viber::with_history(&format!("{HISTORY}{QUOTED}"));
+    v.backup(&[]);
+    let exp = v.dir.path().join("exp");
+    let (rc, _, err) = v.run(&["export", "Alice", "-o", exp.to_str().unwrap()]);
+    assert_eq!(rc, 0, "{err}");
+    let (rc, rows, err) = forget(&v, &["--message", "1010", "--export", exp.to_str().unwrap()]);
+    assert_eq!((rc, removed(&rows, "history")), (0, 1), "{err}");
+    assert!(err.contains("the text left 2 replies and pins"), "{err}");
+    for dir in [&v.backup_dir(), &exp] {
+        assert_eq!(files_holding(dir, "MARKER-quoted-0b1e"), Vec::<PathBuf>::new(), "no byte of it is left");
+    }
+    let reply = v.on_copy(&["--format", "json", "messages", "Alice"]).into_iter().find(|m| m["token"] == 1011).unwrap();
+    assert_eq!((reply["text"].as_str(), reply["reply_to"].as_i64()), (Some("an answer"), Some(1010)));
+    assert!(reply["reply_text"].is_null(), "{reply}");
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[test]
+fn forget_is_finished_by_another_run() {
+    // the message is only in the older history: the manifest follows the file it rewrites
+    let mut v = Viber::with_history(&format!(
+        "{HISTORY_69}
+         insert into Events values (7, 1765000400000, 0, 0, 10, 2, 1010);
+         insert into Messages values (7, 1, 'MARKER-older-3c', null, '', '', null);"
+    ));
+    v.backup(&[]);
+    v.config("[backup]\nkeep_own_deletions = \"none\"\n");
+    v.replace(HISTORY);
+    v.backup(&[]);
+    let held = files_holding(&v.backup_dir(), "MARKER-older-3c");
+    assert_eq!(held.len(), 1, "only the older history: {held:?}");
+    let (rc, _, err) = forget(&v, &["--message", "1010"]);
+    assert_eq!(rc, 0, "{err}");
+    assert_eq!(files_holding(&v.backup_dir(), "MARKER-older-3c"), Vec::<PathBuf>::new());
+    assert_eq!(check(&v, false), (0, vec![]));
+}
+
+#[cfg(unix)]
+#[test]
+fn forget_says_which_file_it_could_not_remove() {
+    use std::os::unix::fs::PermissionsExt;
+    let v = with_files();
+    v.backup(&[]);
+    let files = v.backup_dir().join(PHONE).join("files").join("2025-12");
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o500)).unwrap();
+    let (rc, _, err) = forget(&v, &["--message", "2001"]);
+    fs::set_permissions(&files, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(rc, 1, "{err}");
+    assert!(err.contains("it stays: delete it"), "{err}");
+    assert_eq!(check(&v, true).0, 0);
+    assert_eq!(files_holding(&v.backup_dir(), "a photo"), Vec::<PathBuf>::new());
+}
+
+#[test]
+fn repair_keeps_a_history_the_manifest_does_not_name() {
+    // an older manifest came back (a sync tool): the only history there is must not be removed as extra
+    let v = Viber::new();
+    v.backup(&[]);
+    let other = v.history().with_file_name("history-7.db");
+    fs::rename(v.history(), &other).unwrap();
+    let (rc, lines) = check(&v, true);
+    assert_eq!(rc, 1);
+    assert!(other.is_file() && lines.iter().any(|l| l.contains("may be the missing history")), "{lines:?}");
+}

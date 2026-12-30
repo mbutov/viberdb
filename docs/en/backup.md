@@ -55,7 +55,8 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   are written to `ViberdbMembers`. See [the viberdb tables](schema.md#viberdb-tables-in-a-backup-copy).
 * When Viber changes the schema of its database (27.x -> 29.x), the copy follows: its history is
   translated, the previous one is kept in `previous/`. A schema viberdb does not know yet is kept in
-  `unsupported/` and the run fails with code 1: upgrade viberdb.
+  `unsupported/` and the run fails with code 1: upgrade viberdb. Of these databases the last one of each day
+  stays, for the last 7 days; an upgraded viberdb can merge one with `backup DIR --add FILE --account PHONE`.
 * Without viberdb: `sqlite3 DIR/<phone>/history-<N>.db`; `README.txt` in the copy explains it.
 
 ## The copy all the time: the service
@@ -150,7 +151,9 @@ the cache. All the filters given must hold, at least one: `--chat CHAT` (repeata
 `--until`, `--message TOKEN` (repeatable), `--deleted-by-me` (what the owner deleted, see above);
 `--dry-run` prints what would go; `--export DIR` (repeatable) removes them from that export as well
 (`messages.jsonl`, the pages written anew, the copied files), and DIR of the copy may be left out then.
-A message still in Viber comes back at the next `backup` unless it is deleted there too. An empty value, a
+The text also leaves the replies that quote a forgotten message and the pins of it. A message still in Viber, or a
+reply there that quotes it, comes back at the next `backup` unless it is deleted there too. What `forget` could not
+clean (a database in `unsupported/`, a file it may not delete) is named on stderr, with exit code 1. An empty value, a
 chat that is nowhere or a name of several chats is an error, and nothing is removed. An export knows its chats
 by id and name, not by phone. In a copy of several accounts the filters apply to every account, `--account PHONE`
 leaves one; a `--chat` that several accounts have (the same id is another chat in each) needs it.

@@ -168,6 +168,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         config: &config,
     };
     let mut rows = Vec::new();
+    let mut failed = false;
     if let Some(d) = &p.dir {
         let dir = abspath(expand_user(d));
         let outcome = backup::forget::run(&dir, &filter, p.dry_run, &crate::store::cache::default_dir())?;
@@ -175,12 +176,17 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
             sink.note(line);
         }
         rows = outcome.rows;
+        failed = outcome.failed;
     }
     let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     for (e, chats) in p.exports.iter().zip(&in_exports) {
         let dir = abspath(expand_user(e));
         let pick = |chat, m: &Message| (p.chat.is_empty() || chats.contains(&chat)) && filter.picks(m);
         for f in crate::export::forget(&dir, &pick, p.dry_run, &now)? {
+            for (path, e) in &f.left {
+                sink.note(&format!("viberdb: {}: {e}; it stays, delete it", crate::base::paths::show(path)));
+                failed = true;
+            }
             let mut r = serde_json::Map::new();
             r.insert("account".into(), crate::base::paths::show(&dir).into());
             r.insert("place".into(), format!("export chat {}", f.chat).into());
@@ -195,5 +201,5 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         let text = format!("{}: {}: {verb} {}", f("account"), f("place"), f("removed"));
         sink.record(&Row { json: r.clone(), text })?;
     }
-    Ok(Status::Ok)
+    Ok(if failed { Status::Failed } else { Status::Ok })
 }

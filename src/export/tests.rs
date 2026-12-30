@@ -321,3 +321,46 @@ fn walk(dir: &Path) -> Vec<std::path::PathBuf> {
     }
     out
 }
+
+#[test]
+fn only_its_own_part_files_are_removed() {
+    // a directory of the user taken with --force: a download under way there is not an interrupted export
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("downloads");
+    fs::create_dir_all(out.join("mysub")).unwrap();
+    for f in ["firefox.iso.part", "mysub/b.part"] {
+        fs::write(out.join(f), "half").unwrap();
+    }
+    run_once(&data, &att, None, &options(&out, true)).unwrap();
+    assert!(out.join("firefox.iso.part").exists() && out.join("mysub/b.part").exists());
+}
+
+#[test]
+fn a_damaged_list_of_messages_is_not_a_new_export() {
+    // it may hold messages Viber has no more
+    let d = tempfile::tempdir().unwrap();
+    let (data, att) = setup(d.path());
+    let out = d.path().join("export");
+    run_once(&data, &att, None, &options(&out, false)).unwrap();
+    let list = out.join("10/messages.jsonl");
+    let mut bytes = fs::read(&list).unwrap();
+    bytes[20] = 0xff;
+    fs::write(&list, &bytes).unwrap();
+    let err = run_once(&data, &att, None, &options(&out, false)).unwrap_err().to_string();
+    assert!(err.contains("messages.jsonl") && err.contains("remove the file"), "{err}");
+    assert_eq!(fs::read(&list).unwrap(), bytes);
+}
+
+#[test]
+fn a_call_read_back_keeps_its_fields() {
+    let line = json!({"type": "call", "ts": 1, "token": 5, "call_type": 1, "call_status": 6, "duration": 0});
+    let d = tempfile::tempdir().unwrap();
+    fs::write(d.path().join("m.jsonl"), line.to_string()).unwrap();
+    let items = merge::previous(&d.path().join("m.jsonl")).unwrap();
+    let r = record(&items[0]);
+    assert_eq!(
+        (&r["call_status"], &r["call_outcome"], &r["duration"]),
+        (&json!(6), &json!("not_connected"), &json!(0))
+    );
+}

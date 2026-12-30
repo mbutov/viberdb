@@ -131,14 +131,16 @@ impl Checker<'_> {
 
     fn account(&mut self, a: &AccountEntry) -> Counts {
         let mut n = Counts::default();
-        self.histories(a, &mut n);
+        let sound = self.histories(a, &mut n);
         self.files(a, &mut n);
-        self.extra(a, &mut n);
+        self.extra(a, sound, &mut n);
         n
     }
 
-    /// The history, the histories kept before a change of schema and those of an unknown schema.
-    fn histories(&mut self, a: &AccountEntry, n: &mut Counts) {
+    /// The history, the histories kept before a change of schema and those of an unknown schema; false when one is
+    /// missing or damaged.
+    fn histories(&mut self, a: &AccountEntry, n: &mut Counts) -> bool {
+        let before = n.problems;
         if !a.history.is_empty() {
             let path = manifest::path_in(self.dir, &a.history);
             let interrupted = in_place::interrupted(self.dir, a);
@@ -157,6 +159,7 @@ impl Checker<'_> {
                 n.problems += 1;
             }
         }
+        n.problems == before
     }
 
     /// The files of messages and avatars; with `repair` a damaged one is copied again from the machine.
@@ -178,8 +181,9 @@ impl Checker<'_> {
         }
     }
 
-    /// Files in the directory of the account the manifest does not name; `repair` removes them.
-    fn extra(&mut self, a: &AccountEntry, n: &mut Counts) {
+    /// Files in the directory of the account the manifest does not name; `repair` removes them, but no database
+    /// while a history of the account is missing or damaged (not `sound`): it may be what is left of it.
+    fn extra(&mut self, a: &AccountEntry, sound: bool, n: &mut Counts) {
         let known: HashSet<&str> = a.known_paths().into_iter().collect();
         let mut present = Vec::new();
         files_under(self.dir, &self.dir.join(&a.id), &mut present);
@@ -189,7 +193,10 @@ impl Checker<'_> {
             present.retain(|r| !r.ends_with(in_place::MARK) && *r != format!("{}-journal", a.history));
         }
         for rel in present.iter().filter(|r| !known.contains(r.as_str())) {
-            if self.repair && fs::remove_file(manifest::path_in(self.dir, rel)).is_ok() {
+            if self.repair && !sound && Path::new(rel).extension().is_some_and(|e| e == "db") {
+                self.say(rel, "extra (not in the manifest), kept: it may be the missing history");
+                n.problems += 1;
+            } else if self.repair && fs::remove_file(manifest::path_in(self.dir, rel)).is_ok() {
                 self.say(rel, "extra, removed");
                 n.removed += 1;
             } else {
