@@ -285,7 +285,7 @@ Someone who does not live in a terminal hears of viberdb, or upgrades from 0.11,
 - **FR-031**: The README (en, ru) and the top of the home page of the site (en, ru) MUST show the web interface with a picture of synthetic data and how to start it (the download, the double click or `viberdb web`, the shortcut of `install`).
 - **FR-032**: The skill and `llms.txt` MUST tell an agent to start `viberdb web` and give the link when the user wants to look through the history themselves; the MCP server MUST have a tool `web` that starts the server of the source (or finds the running one), opens the browser unless asked not to, and answers with the link.
 - **FR-033**: The pages MUST show the address book (User Story 12) from the records of `contacts`, and MUST give what is shown as the vCard or CSV file `contacts -o` writes with the same choice; the card of a person MUST have the phone as a `tel:` link and the vCard of the person.
-- **FR-023**: The open chat, a search and the address book MUST have addresses (`#chat=ID`, `#search=TEXT`, `#contacts`) that open them again (a bookmark, a reload).
+- **FR-023**: The open chat, a search and the address book MUST have addresses (`#chat=ID`, `#search=TEXT`, `#contacts`) that open them again (a bookmark, a reload); the filters of a search follow its text (`&from=NAME&forms=1`), so "Back" returns to the search as it was.
 
 ### Key Entities
 

@@ -44,16 +44,17 @@ test("a chat named by the address opens without a reload", async () => {
   assert.equal(tab.server.calls("messages").length, asked, "the open chat is not loaded again");
 });
 
-test("a chat without messages is found in the full list, an unknown one leaves the page as it is", async () => {
+test("a chat without messages is found in the full list, an unknown one is said to be so", async () => {
   const { tab, go, title } = await opened();
   await go("#chat=10");
   await go("#chat=30");
   assert.match(title(), /Empty$/);
   assert.ok(tab.document.getElementById("chat-all").checked);
-  await go("#chat=999");
-  assert.match(title(), /Empty$/);
   await go("#other");
   assert.match(title(), /Empty$/);
+  await go("#chat=999");
+  assert.equal(title(), null);
+  assert.match(tab.document.getElementById("main").textContent, /no such chat/);
 });
 
 test("a new list of the chats does not take the owner back to the address", async () => {
@@ -90,6 +91,33 @@ test("every view is an entry of the history, and Back goes through them to the f
   assert.ok(tab.document.getElementById("home"), "the first view again");
   assert.ok(!tab.document.body.classList.contains("in-chat"), "on a phone: the list of chats");
   assert.equal(tab.entries.length, 4, "Back adds nothing");
+});
+
+test("the filters of a search are in its address: Back and a new text keep them", async () => {
+  const { tab, go } = await opened();
+  tab.server.answer = async function (url, body) {
+    if (url === "/api/tools") return { tools: [{ name: "search", inputSchema: { properties: { from: { type: "string" }, forms: { type: "boolean" }, since: { type: "string" } } } }] };
+    return Object.getPrototypeOf(this).answer.call(this, url, body);
+  };
+  const field = (name) => tab.document.querySelector(".search-filters").elements.find((e) => e.name === name);
+  await go("#search=one");
+  field("from").value = "Anna B";
+  field("forms").checked = true;
+  field("forms").fire("change");
+  await settle();
+  const address = "#search=one&from=Anna%20B&forms=1";
+  assert.equal(tab.entries.at(-1), address, "in the same entry of the history");
+  await go("#chat=10");
+  await go(address);
+  assert.equal(tab.document.getElementById("search-text").value, "one");
+  assert.deepEqual(tab.server.calls("search").at(-1), { text: "one", from: "Anna B", forms: true, offset: 0, page: 100 });
+  tab.document.getElementById("search-text").value = "two";
+  tab.document.getElementById("search-form").fire("submit");
+  await settle();
+  assert.equal(field("from").value, "Anna B");
+  assert.equal(tab.server.calls("search").at(-1).text, "two");
+  await go("#search=x&since=2026-01-31");
+  assert.deepEqual(tab.server.calls("search").at(-1), { text: "x", since: "2026-01-31", offset: 0, page: 100 });
 });
 
 test("a search typed into the address with a percent sign opens", async () => {

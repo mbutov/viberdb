@@ -48,6 +48,13 @@ export class Node {
     this.#insert(() => first, nodes);
   }
 
+  after(...nodes) {
+    const all = this.parentNode.childNodes;
+    const next = all[all.indexOf(this) + 1];
+    if (next) next.before(...nodes);
+    else this.parentNode.append(...nodes);
+  }
+
   before(...nodes) {
     this.parentNode.#insert(() => this, nodes);
   }
@@ -171,7 +178,26 @@ export class Element extends Node {
   }
 
   get scrollHeight() {
-    return Math.max(VIEW, this.childNodes.length * LINE);
+    return Math.max(VIEW, this.childNodes.reduce((sum, n) => sum + (n.tall ?? LINE), 0));
+  }
+
+  /// Of a child of a scrolled element (`tall`, its height when the test sets one); of the scrolled one itself, 0.
+  getBoundingClientRect() {
+    const all = this.parentNode?.childNodes || [];
+    if (!this.parentNode || this.classList.contains("feed")) return { top: 0, bottom: VIEW };
+    const top = all.slice(0, all.indexOf(this)).reduce((sum, n) => sum + (n.tall ?? LINE), 0) - this.parentNode.scrollTop;
+    return { top, bottom: top + (this.tall ?? LINE) };
+  }
+
+  get nextElementSibling() {
+    const all = this.parentNode?.childNodes || [];
+    return all.slice(all.indexOf(this) + 1).find((n) => n instanceof Element) ?? null;
+  }
+
+  focus() {
+    let root = this;
+    while (root.parentNode) root = root.parentNode;
+    root.focused = this;
   }
 
   get scrollTop() {
@@ -244,6 +270,7 @@ export function documentOf(html) {
     }
   }
   if (at !== doc) throw new Error("dom.mjs: a tag is not closed: " + at.tagName);
+  Object.defineProperty(doc, "activeElement", { get: () => (doc.focused?.isConnected ? doc.focused : doc.body) });
   return Object.assign(doc, {
     cookie: "",
     documentElement: doc.querySelector("html"),

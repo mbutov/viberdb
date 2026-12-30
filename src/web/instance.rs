@@ -4,7 +4,7 @@
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::{Value, json};
@@ -12,12 +12,25 @@ use sha2::{Digest, Sha256};
 
 use super::code;
 use crate::base::paths;
-use crate::cmd::SourceSpec;
+use crate::cmd::{At, SourceSpec};
 
-/// The file of the server of `source`: `<cache>/web/<hash of the source>.json`.
+/// The file of the server of `source`: `<cache>/web/<hash of the source>.json`. Its paths are taken in full: the same
+/// relative path names another history in another directory.
 fn file(source: &SourceSpec) -> PathBuf {
-    let what =
-        format!("{:?}|{:?}|{:?}|{:?}|{}", source.at, source.profile, source.account, source.downloads, source.phones);
+    let full = |p: &Path| paths::resolve(&paths::abspath(p));
+    let given = |p: &Option<String>| p.as_deref().map(|p| full(&paths::expand_user(p)));
+    let at = match &source.at {
+        At::Live => At::Live,
+        At::Plain(p) => At::Plain(full(p)),
+        At::Backup(p) => At::Backup(full(p)),
+    };
+    let what = format!(
+        "{at:?}|{:?}|{:?}|{:?}|{}",
+        given(&source.profile),
+        source.account,
+        given(&source.downloads),
+        source.phones
+    );
     let hash: String = Sha256::digest(what.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect();
     paths::cache_dir().join("web").join(format!("{hash}.json"))
 }
@@ -105,5 +118,34 @@ impl Drop for Instance {
         if mine {
             let _ = fs::remove_file(&self.path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_relative_path_and_the_full_one_are_one_source() {
+        let source = |at: At, profile: Option<&str>| SourceSpec {
+            at,
+            profile: profile.map(str::to_string),
+            account: None,
+            machine_id: None,
+            user: None,
+            key: None,
+            downloads: None,
+            refresh: false,
+            phones: true,
+        };
+        let here = std::env::current_dir().unwrap();
+        let full = here.join("src");
+        let live = |p: &str| file(&source(At::Live, Some(p)));
+        assert_eq!(live("src"), live(full.to_str().unwrap()));
+        assert_eq!(live("src/"), live("./src"));
+        assert_ne!(live("src"), live("src/web"), "another directory");
+        assert_ne!(live("src"), file(&source(At::Live, None)));
+        let plain = |p: PathBuf| file(&source(At::Plain(p), None));
+        assert_eq!(plain("no.db".into()), plain(here.join("no.db")), "also a file that is not there");
     }
 }

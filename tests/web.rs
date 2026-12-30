@@ -132,6 +132,7 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("body.js", include_str!("../src/web/assets/body.js")),
         ("contacts.js", include_str!("../src/web/assets/contacts.js")),
         ("export.js", include_str!("../src/web/assets/export.js")),
+        ("marks.js", include_str!("../src/web/assets/marks.js")),
         ("messages.js", include_str!("../src/web/assets/messages.js")),
         ("search.js", include_str!("../src/web/assets/search.js")),
         ("people.js", include_str!("../src/web/assets/people.js")),
@@ -327,7 +328,9 @@ fn the_network_mode_needs_a_password() {
     assert_eq!(w.ask("GET", "/api/tools", &[], "").0, 403);
     assert_eq!(w.ask("GET", "/assets/app.css", &[], "").0, 200, "its styles");
     assert_eq!(w.ask("GET", "/assets/app.js", &[], "").0, 403, "nothing more");
-    let (status, _, body) = w.ask("POST", "/login", &[], "password=wrong");
+    let (status, head, _) = w.ask("GET", "/login", &[], "");
+    assert!(status == 303 && head.contains("Location: /"), "the address the login page once posted to: {head}");
+    let (status, _, body) = w.ask("POST", "/", &[], "password=wrong");
     assert!(status == 403 && body.contains("Wrong password, the next try in 1 s"), "{body}");
     // during the wait no password is checked, the right one neither
     let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
@@ -335,7 +338,7 @@ fn the_network_mode_needs_a_password() {
     std::thread::sleep(std::time::Duration::from_millis(1100));
     let (status, head, body) = w.ask("POST", "/login", &[("Origin", "http://evil.example")], "password=s3cret");
     assert!(status == 403 && !head.contains("Set-Cookie") && !body.contains("password"), "another site: {head}");
-    let (status, head, _) = w.ask("POST", "/login", &[], "password=s3cret");
+    let (status, head, _) = w.ask("POST", "/", &[], "password=s3cret");
     assert_eq!(status, 303, "{head}");
     let cookie =
         head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();

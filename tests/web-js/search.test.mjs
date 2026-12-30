@@ -11,7 +11,7 @@ class Found extends Server {
     { id: 10, name: "Ёлка", kind: "direct", members: 2, messages: 1, phones: "+375291234567", last: "2026-01-01 10:00:00" },
     { id: 20, name: "Family", kind: "group", members: 3, messages: 2, phones: "", last: "2026-01-01 09:00:00" },
   ];
-  notes = [];
+  cut = null;
 
   async answer(url, body) {
     if (url === "/api/tools") {
@@ -22,7 +22,7 @@ class Found extends Server {
       const args = JSON.parse(body);
       this.asked.push({ tool: "search", args });
       if (this.gate) await this.gate(args);
-      return { records: [{ chat: "Family", chat_id: 20, sender: "Bob", time: "2026-01-01 10:00:00", ts: 1, token: "5", type: "text", text: args.until ? "narrow" : "Я пришёл" }], notes: this.notes, next: null };
+      return { records: [{ chat: "Family", chat_id: 20, sender: "Bob", time: "2026-01-01 10:00:00", ts: 1, token: "5", type: "text", text: args.until ? "narrow" : "Я пришёл" }], cut: this.cut, next: null };
     }
     return super.answer(url, body);
   }
@@ -47,9 +47,35 @@ test("the words found are marked with ё and е alike", async () => {
   assert.equal(main.querySelector("mark").textContent, "пришёл");
 });
 
+test("the forms of the words and the words with typos are marked too", async () => {
+  const tab = await openTab();
+  const { marked } = await tab.module("marks.js");
+  const marks = (text, query, how) => marked(text, query, how).filter((x) => typeof x !== "string").map((x) => x.textContent);
+  assert.deepEqual(marks("Выставил счёт, когда счетом", "счета", { forms: true }), ["счёт", "счетом"]);
+  assert.deepEqual(marks("кот и коту, который", "кот", { forms: true }), ["кот", "коту"]);
+  assert.deepEqual(marks("продаю гаражь", "гараж", { fuzzy: true }), ["гаражь"]);
+  assert.deepEqual(marks("один два один", "один два", {}), ["один", "два", "один"]);
+  assert.deepEqual(marks("a1", "\\d", { regex: true }), []);
+  const text = marked("Выставил счёт!", "счета", { forms: true }).map((x) => x.textContent ?? x).join("");
+  assert.equal(text, "Выставил счёт!", "the text stays whole");
+});
+
+test("a search that fails says in the language of the page what to look at", async () => {
+  const server = new Found();
+  const { tab, main } = await searched("x", server);
+  server.gate = () => { throw new Error("no contact matches"); };
+  const from = tab.document.createElement("input");
+  from.setAttribute("name", "from");
+  from.value = "Nobody";
+  main.querySelector("form").append(from);
+  main.querySelector("form").fire("change");
+  await settle();
+  assert.match(main.textContent, /no contact matches.*Check the filters "chat" and "from"/);
+});
+
 test("a list cut by the limit says so", async () => {
   const server = new Found();
-  server.notes = ["viberdb: 71055 matches, 200 shown (--limit)"];
+  server.cut = { total: 71055, shown: 200 };
   const { main } = await searched("x", server);
   assert.match(main.textContent, /Shown 200 of 71055/);
 });

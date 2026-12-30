@@ -12,11 +12,11 @@ let pickPane = null;
 const home = document.getElementById("home");
 
 /// Loads every chat (page by page) and shows the list; with `go` opens the chat the address names (by default when
-/// none is open).
-export async function loadChats(go = current === null) {
+/// none is open). `quiet`: the history changed, the list shown stays until the new one is there.
+export async function loadChats(go = current === null, quiet = false) {
   const list = document.getElementById("chat-list");
   const all = document.getElementById("chat-all").checked;
-  list.replaceChildren(el("p", { class: "empty" }, t("loading")));
+  if (!quiet) list.replaceChildren(el("p", { class: "empty" }, t("loading")));
   try {
     const out = [];
     let offset = 0;
@@ -30,6 +30,8 @@ export async function loadChats(go = current === null) {
     render();
     if (go) openWanted();
   } catch (e) {
+    // the next change loads it again
+    if (quiet) return;
     list.replaceChildren();
     showError(list, "error", e);
   }
@@ -50,12 +52,23 @@ export function openWanted() {
     // a chat without messages is only in the full list
     all.checked = true;
     loadChats(true);
+  } else {
+    setCurrent(null);
+    document.body.classList.add("in-chat");
+    mainPane().append(
+      el("div", { class: "chat-head" }, el("button", { class: "back", onclick: () => document.body.classList.remove("in-chat") }, t("back"))),
+      el("p", { class: "empty" }, t("no_chat")));
   }
   return true;
 }
 
-/// Opens the open chat anew (the language changed); whether there is one.
+/// Opens the open chat, or the export of the chats ticked, anew (the language changed); whether there is one.
 export function reopenChat() {
+  if (picked) {
+    pickPane = null;
+    showPicked();
+    return true;
+  }
   const chat = current !== null && chatById(current);
   if (chat) openChat(chat);
   return Boolean(chat);
@@ -78,7 +91,7 @@ export function chatById(id) {
 export function bumpChat(m, fresh) {
   const c = chatById(m.chat_id);
   if (!c) {
-    loadChats();
+    loadChats(undefined, true);
     return;
   }
   c.last = m.time || c.last;
@@ -115,7 +128,12 @@ function render() {
   const list = document.getElementById("chat-list");
   const q = fold(document.getElementById("chat-filter").value.trim());
   const shown = chats.filter((c) => !q || fold(c.name).includes(q) || String(c.phones || "").split(" ").some((p) => phoneFits(q, p)));
+  // drawn anew while the owner reads it: the place and the focus stay
+  const { scrollTop } = list;
+  const focused = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
   list.replaceChildren(...shown.map(row));
+  list.scrollTop = scrollTop;
+  if (focused) list.querySelector(`.chat[data-id="${focused}"]`)?.focus({ preventScroll: true });
   setCurrent(current);
 }
 
@@ -221,5 +239,8 @@ document.getElementById("pick-next").addEventListener("click", () => {
   showPicked();
   document.body.classList.add("in-chat");
 });
-document.getElementById("chat-filter").addEventListener("input", render);
+document.getElementById("chat-filter").addEventListener("input", () => {
+  render();
+  document.getElementById("chat-list").scrollTop = 0;
+});
 document.getElementById("chat-all").addEventListener("change", () => loadChats());

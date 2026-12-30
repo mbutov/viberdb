@@ -20,6 +20,8 @@ pub struct Page {
     seen: usize,
     pub records: Vec<Value>,
     pub notes: Vec<String>,
+    /// the matches and how many of them the limit let through, when it cut the list
+    pub cut: Option<(usize, usize)>,
     pub lines: Vec<String>,
     /// the cursor of `events`
     pub cursor: Option<String>,
@@ -36,6 +38,7 @@ impl Page {
             seen: 0,
             records: Vec::new(),
             notes: Vec::new(),
+            cut: None,
             lines: Vec::new(),
             cursor: None,
             more: false,
@@ -105,6 +108,11 @@ impl Sink for Page {
         self.notes.push(msg.trim_start_matches("viberdb: ").to_string());
     }
 
+    fn cut(&mut self, total: usize, shown: usize) {
+        self.cut = Some((total, shown));
+        self.note(&format!("{total} matches, {shown} shown (--limit)"));
+    }
+
     fn closed(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
     }
@@ -135,7 +143,8 @@ mod tests {
         assert!(p.more);
         assert_eq!(p.records.len(), 2);
         assert_eq!(p.records[0], json!({"n": 1, "token": "7000000000000000001", "reply_to": null}));
-        p.note("viberdb: 5 matches, 2 shown (--limit)");
+        p.cut(5, 2);
+        assert_eq!(p.cut, Some((5, 2)));
         assert_eq!(p.notes, ["5 matches, 2 shown (--limit)"]);
     }
 }

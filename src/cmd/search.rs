@@ -179,7 +179,7 @@ pub fn run(ctx: &Ctx, p: &Params, sink: &mut dyn Sink) -> Result<Status> {
         context(&o.data, &hits, (before, after), with_chat, sink)?;
     }
     if total > shown {
-        sink.note(&format!("viberdb: {total} matches, {shown} shown (--limit)"));
+        sink.cut(total, shown);
     }
     Ok(Status::Ok)
 }

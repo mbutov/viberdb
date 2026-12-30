@@ -120,7 +120,7 @@ export class Server {
 }
 
 /// The names a module takes from the browser; the others are those of node.
-const NAMES = ["document", "window", "location", "navigator", "fetch", "Node", "CSS", "BroadcastChannel", "setTimeout", "setInterval"];
+const NAMES = ["document", "window", "location", "navigator", "fetch", "Node", "CSS", "BroadcastChannel", "setTimeout", "setInterval", "ResizeObserver"];
 const tabs = (globalThis.viberdbTabs = []);
 
 /// Opens a tab: {document, server, module(name), feed(), timers}. `also` names what a test needs of a module that
@@ -128,17 +128,21 @@ const tabs = (globalThis.viberdbTabs = []);
 export async function openTab({ server = new Server(), browser = new Browser(), language = "en", also = {} } = {}) {
   const n = tabs.length;
   const document = documentOf(html);
-  const tab = { server, browser, document, timers: [], on: {}, entries: [""], closed: false };
+  const tab = { server, browser, document, timers: [], on: {}, entries: [""], opened: [], closed: false };
+  // what the page watches the size of: `resized` of the tab tells it, as the browser does before it paints
+  const watches = new Set();
+  tab.resized = () => { for (const w of watches) w(); };
   const location = { hash: "", href: "http://viberdb/", reload() {} };
   tab.names = {
     document,
     Node,
     CSS: { escape: (s) => s.replace(/[^\w-]/g, "\\$&") },
     location,
-    window: { location, addEventListener: (type, f) => { tab.on[type] = f; }, history: { pushState: (_s, _t, hash) => { tab.entries.push(location.hash = hash); } } },
+    window: { location, addEventListener: (type, f) => { tab.on[type] = f; }, history: { pushState: (_s, _t, hash) => { tab.entries.push(location.hash = hash); }, replaceState: (_s, _t, hash) => { tab.entries[tab.entries.length - 1] = location.hash = hash; } }, open: (url) => { tab.opened.push(url); } },
     navigator: { language, languages: [language], locks: browser.locksOf(tab) },
     BroadcastChannel: browser.channelOf(tab),
-    fetch: async (url, { body } = {}) => {
+    fetch: async (url, { body, method } = {}) => {
+      if (method === "HEAD") return { status: server.missing?.(url) ? 404 : 200 };
       try {
         const d = structuredClone(await server.answer(url, body));
         return { ok: true, status: 200, json: async () => d };
@@ -150,6 +154,20 @@ export async function openTab({ server = new Server(), browser = new Browser(), 
     // the timers run when the test says so
     setTimeout: (f, ms) => tab.timers.push({ f, ms }),
     setInterval: () => 0,
+    ResizeObserver: class {
+      constructor(f) {
+        this.f = f;
+        watches.add(f);
+      }
+
+      observe() {}
+
+      unobserve() {}
+
+      disconnect() {
+        watches.delete(this.f);
+      }
+    },
   };
   tabs.push(tab);
   const dir = path.join(tmp, "tab" + n);

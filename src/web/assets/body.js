@@ -47,6 +47,23 @@ function sizeText(n) {
 /// The file is not there: a line instead of `node`.
 const missing = (node) => node.replaceWith(el("div", { class: "missing" }, t("file_missing")));
 
+/// Opens the file of a message in a new tab; when it is not there, says so under `node` instead.
+async function openFile(m, node) {
+  const url = fileUrl(m, false);
+  const r = await fetch(url, { method: "HEAD" }).catch(() => null);
+  if (!r || r.status !== 404) window.open(url, "_blank", "noopener,noreferrer");
+  else if (!node.nextElementSibling?.classList.contains("missing")) node.after(el("div", { class: "missing" }, t("file_missing")));
+}
+
+/// Seconds as H:MM:SS or M:SS.
+export function duration(s) {
+  const n = Math.round(Number(s) || 0);
+  const h = Math.floor(n / 3600);
+  const m = Math.floor((n % 3600) / 60);
+  const sec = String(n % 60).padStart(2, "0");
+  return h ? h + ":" + String(m).padStart(2, "0") + ":" + sec : m + ":" + sec;
+}
+
 /// The player of a voice message, an audio or a video.
 function player(tag, m) {
   const p = el(tag, { class: tag, controls: true, preload: "metadata", src: fileUrl(m, false) });
@@ -58,22 +75,32 @@ function player(tag, m) {
 /// "missing" at the end.
 function picture(m) {
   const img = el("img", { class: "thumb", alt: m.file_name || "", loading: "lazy", src: fileUrl(m, true) });
+  const open = el("button", { type: "button", class: "photo-open", title: t("full_size"), onclick: () => openFile(m, open) }, img);
   let triedFile = false;
   img.addEventListener("error", () => {
-    if (m.type === "video") img.replaceWith(player("video", m));
+    if (m.type === "video") open.replaceWith(player("video", m));
     else if (!triedFile) {
       triedFile = true;
       img.src = fileUrl(m, false);
-    } else missing(img);
+    } else missing(open);
   });
-  img.addEventListener("click", () => window.open(fileUrl(m, false), "_blank", "noopener,noreferrer"));
-  return img;
+  return open;
 }
 
 function fileLink(m) {
   const name = m.file_name || t("open_file");
-  return el("a", { class: "file", href: fileUrl(m, false), target: "_blank", rel: "noopener noreferrer" },
-    name + (m.file_size ? " (" + sizeText(m.file_size) + ")" : ""));
+  const link = el("a", { class: "file", href: fileUrl(m, false), target: "_blank", rel: "noopener noreferrer",
+    onclick: (e) => {
+      e.preventDefault();
+      openFile(m, link);
+    } }, name + (m.file_size ? " (" + sizeText(m.file_size) + ")" : ""));
+  return link;
+}
+
+/// The name of a type in the language of the page; of a type Viber's tables do not name, its code too.
+function typeName(type) {
+  const name = t("pt_" + type);
+  return name === "pt_" + type ? t("unknown_kind", { type }) : name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /// The body of a message by its type.
@@ -95,7 +122,7 @@ export function body(m) {
     case "call":
       parts.push(el("div", { class: "text" }, [t("call"), m.outgoing ? t("call_out") : t("call_in"),
         m.call_outcome ? t("outcome_" + m.call_outcome) : "",
-        m.duration ? t("duration") + " " + m.duration : ""].filter(Boolean).join(", ")));
+        m.duration ? t("duration") + " " + duration(m.duration) : ""].filter(Boolean).join(", ")));
       return parts;
     case "deleted":
       parts.push(el("div", { class: "missing" }, t("deleted_message")));
@@ -103,7 +130,6 @@ export function body(m) {
     default:
   }
   if (m.text) parts.push(el("div", { class: "text" }, linked(m.text)));
-  else if (m.type === "type0") parts.push(el("div", { class: "missing" }, t("pt_type0")));
-  else if (!parts.length) parts.push(el("div", { class: "missing" }, t(m.type === "service" ? "service" : "unknown_type") + " (" + m.type + ")"));
+  else if (!parts.length) parts.push(el("div", { class: "missing" }, typeName(m.type)));
   return parts;
 }

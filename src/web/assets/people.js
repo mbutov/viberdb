@@ -3,6 +3,7 @@
 // the members of a group with their roles and its joins and leaves. Everything from the records of the
 // commands (`contacts`, `stats`, `calls`, `chats`, `members`) and `/api/avatars`.
 import { call, el, face, showError } from "/assets/app.js";
+import { duration } from "/assets/body.js";
 import { fileOf } from "/assets/contacts.js";
 import { t, tn } from "/assets/i18n.js";
 
@@ -66,15 +67,6 @@ function row(label, value) {
 function phoneLink(phone) {
   const digits = String(phone || "").replace(/\D/g, "");
   return digits ? el("a", { href: "tel:+" + digits }, phone) : phone;
-}
-
-/// Seconds as H:MM:SS or M:SS.
-function duration(s) {
-  const n = Math.round(Number(s) || 0);
-  const h = Math.floor(n / 3600);
-  const m = Math.floor((n % 3600) / 60);
-  const sec = String(n % 60).padStart(2, "0");
-  return h ? h + ":" + String(m).padStart(2, "0") + ":" + sec : m + ":" + sec;
 }
 
 /// The first record of a tool, or null when it fails or gives none.

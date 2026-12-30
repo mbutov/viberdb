@@ -68,7 +68,7 @@ async function copyChanged({ d, since }) {
   const newer = before && d.changed > before;
   changed = d.changed || changed;
   if (newer) {
-    await loadChats();
+    await loadChats(undefined, true);
     await refreshNewer();
     await refreshShown();
     showState(d);
