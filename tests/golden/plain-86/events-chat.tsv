@@ -1,0 +1,5 @@
+event	cursor	time	ts	chat_id	chat	outgoing	sender	sender_phone	sender_id	type	text	token	reply_to	reply_text	file_name	file_size	file_md5	payload_path	thumbnail_path	edited	edit_of	deleted_for	forwarded	call_media	call_outcome	call_type	call_status	duration	deleted_in_viber
+message	10.0.0	2025-12-06 05:56:40	1765000600000	20	Family	false	Bobby		3	text	"tab	here, ""quoted"""	1010								false			true						
+message	11.0.0	2025-12-06 05:57:40	1765000660000	20	Family	true	me		1	sticker	40123	1011								false			false						
+--- stderr
+cursor 11.0.0

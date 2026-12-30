@@ -13,7 +13,7 @@ without a word as `typeN`, and a message without a type as `unknown`.
 
 ## Events.Type (schema 69)
 
-Schema 69 and older; 83 and 85 have no `Events.Type`.
+Schema 69 and older; 83, 85 and 86 have no `Events.Type`.
 
 | Code | Meaning | Source |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ Other codes were not seen; the transition to 83 drops them.
 
 ## Message types
 
-`Messages.Type` (69), `Events.MessageType` (83, 85); the word is the `type` viberdb prints.
+`Messages.Type` (69), `Events.MessageType` (83, 85, 86); the word is the `type` viberdb prints.
 
 | Code | `type` | Meaning | Source |
 | --- | --- | --- | --- |
@@ -33,11 +33,11 @@ Other codes were not seen; the transition to 83 drops them.
 | 1 | `text` | text, in `Body` | seen: all |
 | 2 | `photo` | a photo: `Info.fileInfo`, the file in `PayloadPath` when downloaded, the preview in `ThumbnailPath` | seen: all |
 | 3 | `video` | a video, as a photo | seen: L 27.3, 29.7 |
-| 4 | `sticker` | a sticker: its number in `StickerID` (69) or `Body` (83, 85) | seen: L 27.3, 29.7 |
+| 4 | `sticker` | a sticker: its number in `StickerID` (69) or `Body` (83, 85, 86) | seen: L 27.3, 29.7 |
 | 5 | `location` | a location | seen: L 29.7 |
-| 6 | `voice` | a voice message: the upload id in `PttID` (69) or `Body` (83, 85), `Duration` in ms; the file is not saved | seen: L 27.3, 29.7 |
+| 6 | `voice` | a voice message: the upload id in `PttID` (69) or `Body` (83, 85, 86), `Duration` in ms; the file is not saved | seen: L 27.3, 29.7 |
 | 7 | `voice` | a voice message (an older kind) | binary |
-| 8 | `formatted` | text with formatting in `Body`; the parts in `Info` (a JSON list in 69, `Info.fmtMsgContent` in 83, 85) | seen: L 27.3, 29.7 |
+| 8 | `formatted` | text with formatting in `Body`; the parts in `Info` (a JSON list in 69, `Info.fmtMsgContent` in 83, 85, 86) | seen: L 27.3, 29.7 |
 | 9 | `link` | a link with a preview (`Info.URL`, `Title`, `Text`); also custom stickers since schema 26 | seen: L 27.3, 29.7, W 27.3 |
 | 10 | `contact` | a shared contact: `Info.Name`, `Info.PhoneNumber` | seen: L 29.7, W 13.9-27.3 |
 | 11 | `file` | a file: `Info.fileInfo.FileName` | seen: all |
@@ -50,13 +50,13 @@ Other codes were not seen; the transition to 83 drops them.
 | 72 | `deleted` | deleted for everyone: the row stays, `Body` and `Info` are cleared | seen: all |
 | 73 | `type73` | Viber deletes these messages at schema 54 | binary |
 | 77 | `service` | a member left the group; `Body` - `MID`, the first is the author | seen: L 27.3, 29.7, W 29.9.2 (test group) |
-| 80 | `call` | a call (83, 85): `Info.desktop_info.call_type`, `call_status`, `Duration` | seen: L 29.7, W 29.9.2 |
+| 80 | `call` | a call (83, 85, 86): `Info.desktop_info.call_type`, `call_status`, `Duration` | seen: L 29.7, W 29.9.2 |
 
 An edit is a message of its own (type 1 with `Info.edit`), see [Info JSON](#info-json).
 
 ## Message status
 
-`Messages.Status` (69), `Events.MessageStatus` (83, 85).
+`Messages.Status` (69), `Events.MessageStatus` (83, 85, 86).
 
 | Code | Meaning | Source |
 | --- | --- | --- |
@@ -73,7 +73,7 @@ An edit is a message of its own (type 1 with `Info.edit`), see [Info JSON](#info
 
 ## Message flag
 
-Bits of `Messages.Flag` (69), `Events.MessageFlag` (83, 85); the names are those of the enumeration in
+Bits of `Messages.Flag` (69), `Events.MessageFlag` (83, 85, 86); the names are those of the enumeration in
 the binary.
 
 | Bit | Value | Meaning | Source |
@@ -90,7 +90,7 @@ the binary.
 
 ## Client flag
 
-Bits of `Messages.ClientFlag` (69), `Events.ClientFlag` (83, 85).
+Bits of `Messages.ClientFlag` (69), `Events.ClientFlag` (83, 85, 86).
 
 | Value | Meaning | Source |
 | --- | --- | --- |
@@ -141,8 +141,8 @@ member, administrator, watcher, limited member) and agree with the data (medium 
 
 ## Calls
 
-`Calls.Type` and `Calls.Status` (69), `Info.desktop_info.call_type` and `call_status` (83, 85): one
-scale. `Calls.Duration` (69) and `Events.Duration` (83, 85) are seconds.
+`Calls.Type` and `Calls.Status` (69), `Info.desktop_info.call_type` and `call_status` (83, 85, 86): one
+scale. `Calls.Duration` (69) and `Events.Duration` (83, 85, 86) are seconds.
 
 | Field | Code | Meaning | Source |
 | --- | --- | --- | --- |
@@ -151,13 +151,13 @@ scale. `Calls.Duration` (69) and `Events.Duration` (83, 85) are seconds.
 | status | 6 | not answered on this device: no answer, declined, cancelled | seen: L 27.3, 29.7, W 29.9.2 |
 | status | 9 | answered on another device of the account, `Duration` 0 | seen: L 27.x, 29.7 |
 
-`desktop_info.initiator` (83, 85) is seen on calls and own messages, its meaning was not checked.
+`desktop_info.initiator` (83, 85, 86) is seen on calls and own messages, its meaning was not checked.
 Calls made from another device of the account may be missing. Viber writes a call once, when it ends,
 with its duration; the time is when it was placed, for an answered incoming call - when it was answered.
 
 ## Reaction kinds
 
-`Messages.PGIsLiked` of a like event (69), `Reactions.ReactionType` as text (83, 85).
+`Messages.PGIsLiked` of a like event (69), `Reactions.ReactionType` as text (83, 85, 86).
 
 | Code | Meaning | Source |
 | --- | --- | --- |
@@ -175,7 +175,7 @@ the key of kind 7 is the emoji), `PGLikeCount`.
 
 ## Info JSON
 
-`Messages.Info` (69), `Events.Info` (83, 85); keys seen in L 27.3, 29.7 and W 13.9-29.9.2.
+`Messages.Info` (69), `Events.Info` (83, 85, 86); keys seen in L 27.3, 29.7 and W 13.9-29.9.2.
 
 | Key | Meaning |
 | --- | --- |
@@ -188,7 +188,7 @@ the key of kind 7 is the emoji), `PGLikeCount`.
 | `generalFwdInfo` | a forward (about 2021 and later): `num_forwards`, `orig_chat_type` (0 direct, 1 group, 4-6 community or channel), `orig_chat_id`; viberdb prints `forwarded` |
 | `forwardPublicGroupContentData` | a forwarded post of a community |
 | `desktop_info` | of the desktop client: `edit_token`, `hasForwardIndication` (whether the mark is shown, not a mark of a forward), `call_type`, `call_status`, `initiator`, `comments_count` |
-| `fmtMsgContent` | the parts of a formatted message (83, 85) |
+| `fmtMsgContent` | the parts of a formatted message (83, 85, 86) |
 | `audio_ptt`, `pttVersion` | a voice message: `bars_info`, `duration` |
 | `URL`, `Title`, `Text` | the preview of a link |
 | `Name`, `PhoneNumber` | a shared contact |

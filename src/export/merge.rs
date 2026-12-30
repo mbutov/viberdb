@@ -36,11 +36,6 @@ impl Rule<'_> {
             && self.period.contains(m.chat_id.as_i64().unwrap_or(0), ts)
     }
 
-    /// The owner deleted it (spec 020 FR-001): lost (`me`), or the owner's own message deleted for everyone.
-    fn own(m: &Message, scope: &str) -> bool {
-        scope == "me" || (scope == "everyone" && m.outgoing)
-    }
-
     fn mark(&self, scope: &str) -> Option<Deletion> {
         Some(Deletion { noticed: self.now.to_string(), scope: scope.to_string() })
     }
@@ -136,7 +131,7 @@ pub fn combine(previous: Vec<Item>, now: Vec<Item>, rule: &Rule<'_>) -> (Vec<Ite
     for mut p in previous {
         let key = p.m.key();
         // a mark of an earlier run on what the owner deleted, where it is to leave now
-        if rule.forget_own && p.m.deleted.as_ref().is_some_and(|d| Rule::own(&p.m, &d.scope)) {
+        if rule.forget_own && p.m.deleted_by_owner() {
             gone.extend(p.file_path.take());
             if let Some(n) = fresh.remove(&key) {
                 out.push(n);

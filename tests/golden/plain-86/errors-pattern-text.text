@@ -1,0 +1,3 @@
+--- stderr
+viberdb: --word, --regex, --forms and --fuzzy need TEXT
+--- exit 1

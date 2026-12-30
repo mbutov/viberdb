@@ -1,0 +1,6 @@
+--- stderr
+viberdb: 3 contacts match 'e', use the id:
+  1	Me
+  2	Alice
+  6	Пётр
+--- exit 1

@@ -1,0 +1,3 @@
+--- stderr
+viberdb: sql only reads: this statement would write or change the connection
+--- exit 1

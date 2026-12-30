@@ -8,7 +8,7 @@ use rusqlite::Connection;
 use super::Ids;
 use crate::base::error::Result;
 use crate::base::sqlite;
-use crate::viber::codes::COMMUNITY;
+use crate::viber::codes::{COMMUNITY, GROUP_FLAG};
 use crate::viber::merge as sql;
 
 /// How a chat is recognized in another numbering: a group or community by its token, a direct chat by
@@ -92,7 +92,7 @@ fn load_chats(con: &Connection, schema: &str, self_id: i64, side: &mut Side) -> 
     while let Some(r) = rows.next()? {
         let Some(id) = sqlite::json(r.get_ref(0)?).as_i64() else { continue };
         let token = sqlite::text(r.get_ref(1)?);
-        let group = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & 4 != 0);
+        let group = sqlite::json(r.get_ref(2)?).as_i64().is_some_and(|f| f & GROUP_FLAG != 0);
         if sqlite::json(r.get_ref(3)?).as_i64() == Some(COMMUNITY) {
             side.communities.insert(id);
         }

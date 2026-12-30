@@ -1,0 +1,7 @@
+id	name	phone	client_name	birthday	in_address_book
+4		+375000000004			false
+2	Alice	+375000000002			true
+3	Bobby	+375000000003	Bobby		false
+1	Me	+375000000001			true
+5	Карл	+375000000005			true
+6	Пётр	+375291234567	Petya		true

@@ -1,0 +1,7 @@
+--- stderr
+error: the argument '--summary' cannot be used with '--context <N>'
+
+Usage: viberdb search --summary <TEXT>
+
+For more information, try '--help'.
+--- exit 1

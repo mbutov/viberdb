@@ -1,0 +1,5 @@
+--- stderr
+viberdb: 2 chats match 'fam', use the id:
+  20	Family	4 messages
+  40	Family trip	0 messages
+--- exit 1

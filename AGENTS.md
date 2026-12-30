@@ -215,7 +215,7 @@ Rust, one crate, `src/` in layers (directories, spec
 `specs/015-code-structure`). Each layer may use only the layers listed
 (`tests/architecture.rs` checks it):
 base (error, paths, platform, interrupt, json and SQLite helpers) - nothing;
-viber (schemas 69/83/85, table and column names, codes, SQL, migration) - base;
+viber (schemas 69/83/85/86, table and column names, codes, SQL, migration) - base;
 store (profile, keys, SEE, WAL, live files, cache, deletion journal) - viber,
 base; history (typed records, CHAT, queries, following, files by given
 folders) - viber, base; backup (the backup copy) - history, store, viber,
@@ -334,7 +334,7 @@ Layers in detail:
     marks; `hash.rs` - hex, md5 and sha256 of files; `sqlite.rs` - read-only
     connections, column values as JSON and text, one read transaction.
 * `viber/` - what viberdb knows of the database of Viber: `schema.rs` (the
-  schemas 69, 83, 85, `Layout::detect`: the tables of 27.x or 29.x and the
+  schemas 69, 83, 85, 86, `Layout::detect`: the tables of 27.x or 29.x and the
   optional parts, the schema and Viber version), `codes.rs` (message codes,
   event types, flags), `sql.rs` (the normalized subquery of messages and
   reactions with the same columns for every schema, the other queries over
@@ -495,7 +495,7 @@ Releases:
   The launcher sets `VIBERDB_NPM=1`: `setup::from_npm` makes `upgrade`
   defer to npm.
   The release also packs `mcpb/` with the three binaries into
-  `viberdb.mcpb`, and the job `mcp` publishes `server.json` into the MCP
+  `viberdb.mcpb` (a job without rights), and the job `mcp` publishes `server.json` into the MCP
   Registry (`mcp-publisher login github-oidc`; `mcpName` in the npm package
   proves the name). The version is also in `skills/viberdb/SKILL.md`,
   `server.json` (twice), `.claude-plugin/plugin.json`,
@@ -531,7 +531,7 @@ SEE format, and WAL journals of real SQLite transactions with encrypted
 frames; the unit tests include it from `src/main.rs`, `tests/cli.rs` builds a
 whole profile with it (the key from `src/store/keys.rs`).
 `tests/support/history.rs` is one synthetic history in the tables of each
-schema (69, 83, 85); `tests/golden.rs` runs the reading commands on it in the
+schema (69, 83, 85, 86); `tests/golden.rs` runs the reading commands on it in the
 three formats and compares the outputs with `tests/golden/` (Unix, `TZ=UTC`).
 A change of output shows up there: `VIBERDB_BLESS=1 cargo test --test golden`
 writes the files anew; review their diff in the PR.

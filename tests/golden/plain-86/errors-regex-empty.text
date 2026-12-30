@@ -1,0 +1,3 @@
+--- stderr
+viberdb: --regex: the expression matches an empty text (it would find everything)
+--- exit 1

@@ -1,7 +1,7 @@
 //! Synthetic Viber histories for the tests: the same contacts, chats, messages, edits and reactions in the
 //! tables of each schema docs/en/schema.md describes - 69 (Viber 27.x: Events + Messages, reactions as
 //! Events.Type 3), the older schemas of Viber 13.9-26.8 with the same tables of the history (spec 016), and
-//! 83, 85 (Viber 29.x: message fields in Events, reactions in Reactions).
+//! 83, 85, 86 (Viber 29.x: message fields in Events, reactions in Reactions).
 //!
 //! A new schema starts here (constitution VI): its tables, then the golden outputs of tests/golden.rs.
 #![allow(dead_code, reason = "each test crate uses a part")]
@@ -26,10 +26,11 @@ pub enum Schema {
     S69,
     S83,
     S85,
+    S86,
 }
 
 impl Schema {
-    pub const ALL: [Schema; 3] = [Schema::S69, Schema::S83, Schema::S85];
+    pub const ALL: [Schema; 4] = [Schema::S69, Schema::S83, Schema::S85, Schema::S86];
     /// The schemas older than 69 that Viber 13.3-26.8 leave on Windows, Linux and macOS (docs/en/versions.md).
     pub const OLD: [Schema; 12] = [
         Schema::S13_4,
@@ -63,6 +64,7 @@ impl Schema {
             Schema::S69 => 69,
             Schema::S83 => 83,
             Schema::S85 => 85,
+            Schema::S86 => 86,
         }
     }
 
@@ -94,12 +96,13 @@ impl Schema {
             Schema::S69 => "27.3.0.2",
             Schema::S83 => "29.7.0.15",
             Schema::S85 => "29.9.2.0",
+            Schema::S86 => "29.11.0.0",
         }
     }
 
     /// Viber 27.x and older: Events + Messages, reactions are events.
     pub fn is_27(self) -> bool {
-        !matches!(self, Schema::S83 | Schema::S85)
+        !matches!(self, Schema::S83 | Schema::S85 | Schema::S86)
     }
 
     /// Whether an encrypted database of this schema exists: a new profile is encrypted from Viber 21.6
@@ -127,6 +130,7 @@ impl Schema {
             Schema::S69 => vec!["69.0.0.0".into()],
             Schema::S83 => vec!["69.0.0.0".into(), "83.0.0.0".into()],
             Schema::S85 => vec!["69.0.0.0".into(), "83.0.0.0".into(), "85.0.0.0".into()],
+            Schema::S86 => ["69", "83", "85", "86"].iter().map(|n| format!("{n}.0.0.0")).collect(),
             old => std::iter::once("13.9.0.2".to_string())
                 .chain(chain.iter().filter(|&&n| n <= old.number()).map(|n| format!("{n}.0.0.0")))
                 .collect(),
@@ -369,8 +373,8 @@ fn tables_27(s: &mut String) {
 }
 
 fn tables_29(s: &mut String, schema: Schema) {
-    // 85 has the tables of 83; the column it adds is not read by viberdb
-    let extra = if schema == Schema::S85 { ", ClientFlag INTEGER DEFAULT 0" } else { "" };
+    // 85 and 86 have the tables of 83; the column 85 adds is not read by viberdb
+    let extra = if matches!(schema, Schema::S85 | Schema::S86) { ", ClientFlag INTEGER DEFAULT 0" } else { "" };
     let _ = writeln!(
         s,
         "create table Events(EventID INTEGER PRIMARY KEY AUTOINCREMENT, TimeStamp INTEGER NOT NULL,

@@ -1,0 +1,7 @@
+  2025-12-06 05:47:40 [Alice] Alice: Привет
+* 2025-12-06 05:48:40 [Alice] me: (reply to: Привет) hello
+      second line
+  2025-12-06 05:49:40 [Alice] Alice: [contact] Bob +375000000003
+  2025-12-06 05:50:40 [Alice] Alice: [link] https://example.org/a
+* 2025-12-06 05:51:40 [Alice] Alice: [photo: photo.jpg] look
+  2025-12-06 05:52:40 [Alice] Alice: [file: report.pdf]

@@ -62,7 +62,7 @@ impl Filter<'_> {
     pub fn picks(&self, m: &crate::history::Message) -> bool {
         let ts = m.ts_ms();
         let token = m.token.as_i64().unwrap_or(0);
-        let own = m.deleted.as_ref().is_some_and(|d| d.scope == "me" || (d.scope == "everyone" && m.outgoing));
+        let own = m.deleted_by_owner();
         self.since.is_none_or(|s| ts >= s)
             && self.until.is_none_or(|u| ts < u)
             && (self.tokens.is_empty() || self.tokens.contains(&token))
@@ -140,7 +140,7 @@ fn chosen(path: &Path, account: &str, f: &Filter<'_>) -> Result<Choice> {
     let mut per_chat: std::collections::HashMap<i64, i64> = std::collections::HashMap::new();
     data.messages(&q, |m| {
         let token = m.token.as_i64().unwrap_or(0);
-        let own = m.deleted.as_ref().is_some_and(|d| d.scope == "me" || (d.scope == "everyone" && m.outgoing));
+        let own = m.deleted_by_owner();
         if (f.tokens.is_empty() || f.tokens.contains(&token))
             && (!f.deleted_by_me || own)
             && origin.as_ref().is_none_or(|o| o.contains(&m.event_id))

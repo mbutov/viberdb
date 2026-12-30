@@ -2,7 +2,7 @@
 
 Typical queries to [the database](schema.md) for `viberdb sql`; rarer ones are written from the
 tables and [the codes](codes.md). Each sample has a query for each supported schema: 69 (Viber 27.x)
-and 83, 85 (Viber 29.x); `viberdb info` tells the schema of an account. A backup copy is always in
+and 83, 85, 86 (Viber 29.x); `viberdb info` tells the schema of an account. A backup copy is always in
 the newest schema (83).
 
 The values in the samples (chat 10, the token 1001, the owner's contact 1) are those of the synthetic
@@ -34,7 +34,7 @@ select datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') time, e.Direction 
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select datetime(TimeStamp / 1000, 'unixepoch', 'localtime') time, Direction direction,
        ContactID author, MessageType type, Body body
   from Events
@@ -63,7 +63,7 @@ select case when e.Direction = 1 then 'me'
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select case when e.Direction = 1 then 'me'
             else trim(coalesce(nullif(c.Name, ''), nullif(c.ClientName, ''), c.Number), char(8296, 8297))
        end author,
@@ -91,7 +91,7 @@ select e.Token token, datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') tim
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select Token token, datetime(TimeStamp / 1000, 'unixepoch', 'localtime') time, ContactID author,
        Body body
   from Events
@@ -121,7 +121,7 @@ select * from (
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select * from (
   select 'edited' what, case when json_valid(Info) then json_extract(Info, '$.edit.token') end message,
          datetime(TimeStamp / 1000, 'unixepoch', 'localtime') time, Body body
@@ -156,7 +156,7 @@ select e.ContactID who,
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select r.ContactID who,
        trim(coalesce(nullif(c.Name, ''), nullif(c.ClientName, ''), c.Number), char(8296, 8297)) name,
        r.ReactionType kind, datetime(r.TimeStamp / 1000, 'unixepoch', 'localtime') time
@@ -167,7 +167,7 @@ select r.ContactID who,
 
 Columns: `who` (`ContactID`), `name`, `kind` ([the kind](codes.md#reaction-kinds): 1 heart, ...
 6 thumbs up, an emoji; 0 or empty - taken back), `time`. Schema 69 keeps every like event (a changed
-like is a new row), 83 and 85 only the last reaction of each person.
+like is a new row), 83, 85 and 86 only the last reaction of each person.
 
 ### 6. The files of messages
 
@@ -184,7 +184,7 @@ select e.Token token, m.Type type, json_extract(m.Info, '$.fileInfo.FileName') f
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select Token token, MessageType type, json_extract(Info, '$.fileInfo.FileName') file_name,
        json_extract(Info, '$.fileInfo.FileSize') size, json_extract(Info, '$.fileInfo.FileHash') md5,
        PayloadPath path, ThumbnailPath thumbnail
@@ -211,7 +211,7 @@ select datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') time, e.ChatID cha
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select datetime(TimeStamp / 1000, 'unixepoch', 'localtime') time, ChatID chat, Direction direction,
        json_extract(Info, '$.desktop_info.call_type') call_type,
        json_extract(Info, '$.desktop_info.call_status') call_status, Duration duration
@@ -228,7 +228,7 @@ Columns: `time`, `chat`, `direction` (1 own call), `call_type`, `call_status` ([
 The members of chat 20 with their roles.
 
 ```sql
--- schemas 69, 83, 85
+-- schemas 69, 83, 85, 86
 select r.ContactID contact,
        trim(coalesce(nullif(c.Name, ''), nullif(c.ClientName, ''), c.Number), char(8296, 8297)) name,
        r.PGRole role
@@ -254,7 +254,7 @@ select e.ChatID chat, datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') tim
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select ChatID chat, datetime(TimeStamp / 1000, 'unixepoch', 'localtime') time, Body body
   from Events
  where Body like '%line%' and coalesce(MessageType, 0) <> 80
@@ -288,7 +288,7 @@ select datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') time,
 ```
 
 ```sql
--- schemas 83, 85
+-- schemas 83, 85, 86
 select datetime(e.TimeStamp / 1000, 'unixepoch', 'localtime') time,
        trim(coalesce(nullif(ch.Name, ''),
                      (select coalesce(nullif(o.Name, ''), nullif(o.ClientName, ''), o.Number)
