@@ -20,7 +20,7 @@ pub fn route(server: &Server, req: &Request) -> Response {
     let read = matches!(req.method.as_str(), "GET" | "HEAD");
     let path = req.path.as_str();
     match path {
-        "/" if read => asset("index.html"),
+        "/" if read => server.renewed(asset("index.html")),
         "/api/tools" if read => api::tools(),
         "/api/about" if read => about::about(server),
         "/api/state" if read => server.api.state(req.query.get("since").and_then(|s| s.parse().ok()), req),
@@ -36,11 +36,11 @@ pub fn route(server: &Server, req: &Request) -> Response {
     }
 }
 
-/// The answer to a request the guard refused: the login page of the network mode, or no data.
+/// The answer to a request the guard refused: the login page of the network mode, how to get in, or no data.
 fn no_access(server: &Server, req: &Request, why: &str) -> Response {
     match why {
         // a request from another site or for another host never reaches the login
-        "session" | "key" => login(server, req).unwrap_or_else(refused),
+        "session" | "key" => login(server, req).or_else(|| how_to_enter(server, req)).unwrap_or_else(refused),
         "cross-site" if req.path == "/" => Response::text(
             403,
             "access refused: this link was opened from another site; copy it into the address bar of the browser",
@@ -96,6 +96,27 @@ fn asset(name: &str) -> Response {
     }
 }
 
+/// What a page shown without a session needs: the styles and the icons, no data.
+fn open_asset(path: &str) -> Option<Response> {
+    let name = path.strip_prefix("/assets/")?;
+    matches!(name, "app.css" | "favicon.svg" | "logo.svg").then(|| asset(name))
+}
+
+/// Without a session the page says how to get one (FR-034): the bookmark opened on a computer where the browser was
+/// never let in; None for every other request and in the network mode, which has its login page.
+fn how_to_enter(server: &Server, req: &Request) -> Option<Response> {
+    if !matches!(req.method.as_str(), "GET" | "HEAD") || server.is_network() {
+        return None;
+    }
+    if req.path != "/" {
+        return open_asset(&req.path);
+    }
+    let page = files::text("src/web/assets/enter.html")?.into_owned();
+    // the address is a bookmark only where the browser keeps the session
+    let page = if server.is_lasting() { page.replace("<p hidden>", "<p>") } else { page };
+    Some(Response::new(403, "text/html; charset=utf-8", page))
+}
+
 /// The network mode (User Story 7, FR-016): without a session, the login page, its post and what it shows (the
 /// styles and icons, no data); None for every other request.
 fn login(server: &Server, req: &Request) -> Option<Response> {
@@ -105,9 +126,6 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
     match req.path.as_str() {
         "/" if read => Some(login_page(None)),
         "/login" if read => Some(Response::text(303, "").with("Location", "/")),
-        "/assets/app.css" | "/assets/favicon.svg" | "/assets/logo.svg" if read => {
-            Some(asset(&req.path["/assets/".len()..]))
-        }
         // the page posts to its own address: what it names after "#" stays, and a reload shows the page again
         "/" | "/login" if req.method == "POST" => {
             let given = super::http::form(&req.body)
@@ -129,6 +147,7 @@ fn login(server: &Server, req: &Request) -> Option<Response> {
             throttle.failed(now);
             Some(login_page(Some(throttle.wait(now))))
         }
+        path if read => open_asset(path),
         _ => None,
     }
 }

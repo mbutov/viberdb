@@ -149,8 +149,9 @@ const SECRET_VAR: &str = "VIBERDB_WEB_SECRET";
 
 impl Server {
     fn new(api: Api, addr: SocketAddr, secret: String, kept: bool) -> Server {
+        let guard = Guard::new(secret, addr);
         Server {
-            guard: RwLock::new(Guard::new(secret, addr)),
+            guard: RwLock::new(if kept { guard.lasting() } else { guard }),
             addr,
             kept,
             api,
@@ -178,7 +179,7 @@ impl Server {
         let Some(secret) = kept::read() else { return };
         let mut g = self.guard.write().unwrap_or_else(std::sync::PoisonError::into_inner);
         if !g.has_secret(&secret) {
-            *g = Guard::new(secret, self.addr);
+            *g = Guard::new(secret, self.addr).lasting();
         }
     }
 
@@ -203,6 +204,11 @@ impl Server {
         self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).session()
     }
 
+    /// The page for a browser that has the session, which lasts from now again (`Guard::renewed`).
+    fn renewed(&self, page: Response) -> Response {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).renewed(page)
+    }
+
     fn link(&self) -> String {
         self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).link()
     }
@@ -210,6 +216,11 @@ impl Server {
     /// Whether other devices read the history here, with the password (`--listen`).
     fn is_network(&self) -> bool {
         self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).password().is_some()
+    }
+
+    /// Whether the browser keeps the session when it is closed (the server of the service).
+    fn is_lasting(&self) -> bool {
+        self.guard.read().unwrap_or_else(std::sync::PoisonError::into_inner).is_lasting()
     }
 
     /// The context the commands of a request run in.

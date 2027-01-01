@@ -3,6 +3,15 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
+## 0.15.0 (not released yet)
+
+* The browser keeps its access to the web interface of the backup service for 400 days after the last visit, not until it
+  is closed. So the address without the secret, <http://127.0.0.1:8423/>, is a bookmark, and one bookmark serves every
+  computer with the service, also where the browser syncs bookmarks: open viberdb there once from the list of programs.
+  `viberdb web --new-secret` still ends every access.
+* A browser without access gets a page that says how to get it, not only "access refused". A bookmark with the secret of
+  another computer works too once the browser has access.
+
 ## 0.14.4
 
 * A backup copy that got a newer database schema than the profile (a history of a newer Viber added with

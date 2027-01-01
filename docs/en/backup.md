@@ -85,10 +85,11 @@ viberdb backup --check /backup/viber             # is the copy whole? --repair m
   the default profile of the user.
 * `--web` (with `install --service`, or `[backup] web = true`, or `backup --follow --web`) makes the
   service also serve the [web interface](web.md) of its copy, on this computer, on port 8423
-  (`--web-port`, `[backup] web_port`), with a secret kept next to `config.toml`, so the link works after a
-  restart: a bookmark. `viberdb web --link` prints the link; `viberdb web --new-secret` replaces the secret
-  (the old link and its sessions end). Off unless asked for. On Windows such a service shows its icon in the
-  tray: a click opens the archive, its menu opens it or stops the backup.
+  (`--web-port`, `[backup] web_port`), with a secret kept next to `config.toml`; the browser keeps its access,
+  so the address is [a bookmark](web.md#with-the-backup-service). `viberdb web --link` prints a link with the
+  secret; `viberdb web --new-secret` replaces the secret (the old link and its sessions end). Off unless asked
+  for. On Windows such a service shows its icon in the tray: a click opens the archive, its menu opens it or
+  stops the backup.
 
 ## What the copy keeps
 

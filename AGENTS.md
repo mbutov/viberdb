@@ -270,7 +270,7 @@ Layers in detail:
 * `web/` - `viberdb web` (spec 022), an entry beside `cli` and `mcp`:
   `http.rs` (one HTTP/1.1 request per connection, with limits; responses
   with a length or chunked), `guard.rs` (the secret of the run, the session
-  cookie derived from it, the checks of `Host`, `Origin`, `Sec-Fetch-Site`,
+  cookie derived from it (the service's one lasts 400 days), the checks of `Host`, `Origin`, `Sec-Fetch-Site`,
   the headers of every response; `/proof` and `/code` for other viberdb
   processes), `code.rs` (HMAC-SHA256, the one-time codes the browser is
   opened with, the nonces of `/code`), `routes.rs` (every request passes the
@@ -281,7 +281,8 @@ Layers in detail:
   (`/file`, `/avatar` through `cmd::web_files`), the network mode in `guard.rs`
   and `routes.rs` (`--listen` with a password: an IP address or a name of
   this computer on the port, the login page `assets/login.html`, the growing
-  wait after wrong passwords from any address), `export.rs`, `zip.rs` and `progress.rs` (`POST
+  wait after wrong passwords from any address; otherwise `assets/enter.html`
+  says how to get in), `export.rs`, `zip.rs` and `progress.rs` (`POST
   /api/export`: `cmd::export::plan` writes what the export generates into a
   temporary directory of the cache and lists the files of messages where they
   are; both streamed as a stored ZIP with ZIP64 when needed, the directory

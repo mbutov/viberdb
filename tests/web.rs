@@ -48,6 +48,28 @@ fn nothing_without_the_session_or_from_elsewhere() {
     assert_eq!(status, 200);
 }
 
+/// Spec 022 FR-034: a browser without a session gets a page that says how to get in, and nothing more.
+#[test]
+fn a_browser_without_a_session_is_told_how_to_get_in() {
+    let w = Web::start();
+    for path in ["/", "/?key=00"] {
+        let (status, head, body) = w.ask("GET", path, &[], "");
+        assert!(status == 403 && head.contains("text/html") && !head.contains("Set-Cookie"), "{path}: {head}");
+        assert!(body.contains("no access yet") && body.contains("пока нет доступа"), "{path}: {body}");
+        assert!(body.contains("<p hidden>"), "the address of one run is no bookmark: {body}");
+    }
+    assert_eq!(w.ask("GET", "/assets/app.css", &[], "").0, 200, "its styles");
+    for path in ["/assets/app.js", "/assets/index.html", "/favicon.ico", "/api/tools", "/file/10/1"] {
+        assert_eq!(w.ask("GET", path, &[], "").0, 403, "{path}");
+    }
+    assert_eq!(w.ask("POST", "/", &[], "").0, 403);
+    let (_, _, body) = w.ask("GET", "/", &[("Sec-Fetch-Site", "cross-site")], "");
+    assert!(!body.contains("<html"), "another site gets no page: {body}");
+    // the session of one run ends with the browser
+    let (_, head, _) = w.ask("GET", &format!("/?key={}", w.key), &[], "");
+    assert!(head.contains("Set-Cookie") && !head.contains("Max-Age"), "{head}");
+}
+
 #[test]
 fn every_answer_carries_the_safety_headers() {
     let w = Web::start();
@@ -141,6 +163,7 @@ fn the_carried_pages_run_nothing_from_the_history_or_the_internet() {
         ("state.js", include_str!("../src/web/assets/state.js")),
         ("i18n.js", include_str!("../src/web/assets/i18n.js")),
         ("login.html", include_str!("../src/web/assets/login.html")),
+        ("enter.html", include_str!("../src/web/assets/enter.html")),
         ("app.css", include_str!("../src/web/assets/app.css")),
     ] {
         for bad in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "style="]

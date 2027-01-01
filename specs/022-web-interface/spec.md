@@ -24,6 +24,10 @@
 - The owner (2026-12-27, answers to the agent's questions before the ideas of specs/ideas.md were built): the service serves the web interface only with `--web` (not by default); the interface stays in English and Russian for now; `install` always creates a shortcut that opens the archive; on Windows the tray icon appears by itself with the service and `--web`.
 - Q (the owner): "нужны ли два веб-сервера одновременно?" -> A (proposed by the agent, accepted with "да"): one server per source: `viberdb web` for a source a running server of the same version already serves opens that server (FR-024); another source gets its own server, and the session cookie is per port so two servers keep their sessions. The chosen language is kept in a cookie shared by every port of `127.0.0.1` (no secret in it), so it outlives a server on a port the system gave.
 
+### Session 2027-01-01 (the owner)
+
+- The owner: "я хочу добавить ссылку на веб вайбердб в сохранённые в браузере. браузеры на рабочем и лаптопе синхронизируются. ссылка с секретом работает только на одном", and on copying the secret between the computers: "это однократное решение проблемы, а если она возникнет у кого-то ещё?" -> the browser keeps the session of the service, so the bookmark carries no secret (FR-034, accepted with "да").
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Read the history in the browser (Priority: P1)
@@ -162,6 +166,8 @@ The owner whose backup service runs all the time wants the interface always at h
 
 1. **Given** `backup DIR --follow --web` (and the service installed with it), **When** it runs, **Then** it serves the interface of the copy in DIR on a fixed loopback port with a secret kept in the private viberdb configuration.
 2. **Given** that secret, **When** the owner asks for it (`viberdb web --link`), **Then** viberdb prints the link; a new secret can be made, which ends the old sessions.
+3. **Given** a browser that opened the interface of the service once (the shortcut, `viberdb web`), **When** it is closed and opened again, **Then** the address without the secret (`http://127.0.0.1:8423/`) opens the history: a bookmark, the same one on every computer with the service, each with its own secret.
+4. **Given** a browser without a session, **When** it opens that address, **Then** the page says how to get in, in English and Russian, with no data.
 
 ---
 
@@ -285,6 +291,7 @@ Someone who does not live in a terminal hears of viberdb, or upgrades from 0.11,
 - **FR-031**: The README (en, ru) and the top of the home page of the site (en, ru) MUST show the web interface with a picture of synthetic data and how to start it (the download, the double click or `viberdb web`, the shortcut of `install`).
 - **FR-032**: The skill and `llms.txt` MUST tell an agent to start `viberdb web` and give the link when the user wants to look through the history themselves; the MCP server MUST have a tool `web` that starts the server of the source (or finds the running one), opens the browser unless asked not to, and answers with the link.
 - **FR-033**: The pages MUST show the address book (User Story 12) from the records of `contacts`, and MUST give what is shown as the vCard or CSV file `contacts -o` writes with the same choice; the card of a person MUST have the phone as a `tel:` link and the vCard of the person.
+- **FR-034**: The session of the service's server (its secret is a kept one) MUST outlive the browser: 400 days from the last opening of the page, the longest browsers allow; that of any other server MUST end with the browser. A browser without a session MUST get at `/` (403) a page that says how to get in, in both languages, with no data; a wrong key or a used code with a valid session MUST open the page. `--new-secret` MUST end the lasting sessions too.
 - **FR-023**: The open chat, a search and the address book MUST have addresses (`#chat=ID`, `#search=TEXT`, `#contacts`) that open them again (a bookmark, a reload); the filters of a search follow its text (`&from=NAME&forms=1`), so "Back" returns to the search as it was.
 
 ### Key Entities

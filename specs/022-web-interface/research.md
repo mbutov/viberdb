@@ -145,6 +145,14 @@
   secret and port; `viberdb web --new-secret` writes a new one (a running service reads the file again on
   the next request whose key does not match). `install --service --web` puts `--web` into the unit.
 - **Rationale**: FR-017; a bookmark keeps working across restarts because the secret and port are fixed.
+- **The session** (FR-034): the cookie has `Max-Age` of 400 days (browsers cut longer ones), set again with every `GET /`,
+  so the bookmark needs no secret and one synced bookmark serves several computers. The value stays derived from the
+  secret: nothing is kept per browser, `--new-secret` ends them all. The cookie lies in the profile of the browser, which
+  the system keeps as private as the copy itself. Browsers send a cookie to every port of a host; `SameSite=Strict`
+  keeps it from requests other sites start.
+- **Alternatives**: the same secret on every computer (by hand, and the secret goes into the synced bookmarks); a secret
+  derived from the account (the same everywhere, but anyone who knows the number has it); no secret on loopback (other
+  users of the computer and pages of other sites would get in).
 
 ## R11. The network mode
 
