@@ -284,6 +284,7 @@ of the service. A plain copy is not followed (it does not change, `events` does 
 - [x] T067 [US11] `examples/screenshots.mjs`: every picture of the web interface in the documentation by one command
   (FR-031), from a backup copy of the made-up profile of `examples/demo-screenshot.rs`, which has avatars, a photo, a
   message deleted in Viber and an earlier avatar now; a picture of the address book
+- [x] T068 [US8] The lasting session of the service, the page for a browser without one, a wrong key with a session (FR-034)
 
 ## Dependencies
 

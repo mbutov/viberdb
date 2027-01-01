@@ -17,6 +17,10 @@ fn cookie_name(port: u16) -> String {
     format!("vdb_{port}")
 }
 
+/// How long a browser keeps the session of the service's server after the last opening of the page, in seconds:
+/// 400 days, the longest browsers allow (FR-034).
+const LASTING: u32 = 400 * 24 * 60 * 60;
+
 /// What a request may do.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Access {
@@ -38,6 +42,8 @@ pub struct Guard {
     /// the name and the value of the session cookie
     name: String,
     cookie: String,
+    /// the browser keeps the session when it is closed: the secret is a kept one
+    lasting: bool,
     hosts: Vec<String>,
     port: u16,
     /// the one-time codes of the links the browser is opened with
@@ -100,10 +106,23 @@ impl Guard {
             names: Vec::new(),
             name: cookie_name(port),
             cookie,
+            lasting: false,
             hosts,
             port,
             codes: Codes::default(),
         }
+    }
+
+    /// The guard of the service's server: its secret stays, so the browser keeps the session too, and the address
+    /// of the page without the secret is a bookmark (FR-034).
+    pub fn lasting(mut self) -> Guard {
+        self.lasting = true;
+        self
+    }
+
+    /// Whether the browser keeps the sessions of this server when it is closed.
+    pub fn is_lasting(&self) -> bool {
+        self.lasting
     }
 
     /// The guard of the network mode: the password gives a session; the address a phone uses is not known here,
@@ -180,7 +199,8 @@ impl Guard {
         }
     }
 
-    /// The checks of research R5, in order: the host, where the request comes from, the key or the session.
+    /// The checks of research R5, in order: the host, where the request comes from, the key or the session. A wrong
+    /// key with the session is let in: a bookmark with the secret of another computer, a used one-time link.
     pub fn check(&self, req: &Request) -> Access {
         let Some(host) = req.header("host").filter(|h| self.host_ok(h)) else {
             return Access::Refused("host");
@@ -195,23 +215,29 @@ impl Guard {
         {
             return Access::Refused("origin");
         }
-        if let Some(code) = req.query.get("code") {
-            return if req.path == "/" && self.codes.take(code) { Access::Key } else { Access::Refused("key") };
+        let session = req.cookie(&self.name).is_some_and(|c| same(c, &self.cookie));
+        let (code, key) = (req.query.get("code"), req.query.get("key"));
+        if code.is_some() || key.is_some() {
+            // a code is used up only where it opens a session
+            let right = || code.map_or_else(|| key.is_some_and(|k| same(k, &self.secret)), |c| self.codes.take(c));
+            return if req.path == "/" && (right() || session) { Access::Key } else { Access::Refused("key") };
         }
-        if let Some(key) = req.query.get("key") {
-            return if req.path == "/" && same(key, &self.secret) { Access::Key } else { Access::Refused("key") };
-        }
-        match req.cookie(&self.name) {
-            Some(c) if same(c, &self.cookie) => Access::Allowed,
-            _ => Access::Refused("session"),
-        }
+        if session { Access::Allowed } else { Access::Refused("session") }
     }
 
     /// The answer to the right key: the session and the page without the key in the address.
     pub fn session(&self) -> Response {
-        Response::text(303, "")
-            .with("Location", "/")
-            .with("Set-Cookie", &format!("{}={}; HttpOnly; SameSite=Strict; Path=/", self.name, self.cookie))
+        self.with_session(Response::text(303, "").with("Location", "/"))
+    }
+
+    /// The page for a browser that has the session: a lasting one is counted from now again.
+    pub fn renewed(&self, page: Response) -> Response {
+        if self.lasting { self.with_session(page) } else { page }
+    }
+
+    fn with_session(&self, r: Response) -> Response {
+        let age = if self.lasting { format!("; Max-Age={LASTING}") } else { String::new() };
+        r.with("Set-Cookie", &format!("{}={}; HttpOnly; SameSite=Strict; Path=/{age}", self.name, self.cookie))
     }
 }
 
@@ -346,6 +372,33 @@ mod tests {
         }
         let key_elsewhere = format!("/api/tools?key={}", "ab".repeat(32));
         assert_eq!(g.check(&req(&key_elsewhere, &[("host", h)])), Access::Refused("key"));
+    }
+
+    #[test]
+    fn a_session_lets_in_with_a_wrong_key_too() {
+        let g = guard();
+        let cookie = format!("{}={}", g.name, g.cookie);
+        let with = [("host", "127.0.0.1:4000"), ("cookie", cookie.as_str())];
+        for path in ["/?key=00", "/?code=00"] {
+            assert_eq!(g.check(&req(path, &with)), Access::Key, "{path}: a bookmark of another computer");
+            assert_eq!(g.check(&req(path, &with[..1])), Access::Refused("key"), "{path}: no session");
+            let foreign = [with[0], with[1], ("sec-fetch-site", "cross-site")];
+            assert_eq!(g.check(&req(path, &foreign)), Access::Refused("cross-site"), "{path}");
+        }
+        assert_eq!(g.check(&req("/api/tools?key=00", &with)), Access::Refused("key"), "only /");
+    }
+
+    #[test]
+    fn only_the_server_with_a_kept_secret_gives_a_lasting_session() {
+        let set = |r: Response| r.headers.into_iter().find(|(k, _)| k == "Set-Cookie").map(|(_, v)| v);
+        let page = || Response::text(200, "page");
+        let run = guard();
+        assert!(!set(run.session()).unwrap().contains("Max-Age"));
+        assert_eq!(set(run.renewed(page())), None);
+        let service = guard().lasting();
+        let given = set(service.session()).unwrap();
+        assert!(given.ends_with("; HttpOnly; SameSite=Strict; Path=/; Max-Age=34560000"), "{given}");
+        assert_eq!(set(service.renewed(page())), Some(given), "every opening of the page counts anew");
     }
 
     #[test]

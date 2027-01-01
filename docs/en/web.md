@@ -33,8 +33,10 @@ Without a terminal: on Windows double-click `viberdb.exe`; on any system open th
 ## Safety
 
 - The link printed on stderr carries a secret made for this run; the browser keeps a session for it.
-  Without it, from another site, or from another computer, the server gives nothing. The browser itself
-  is opened with a link that works once (other users of the computer see the command line of the browser).
+  Without it, from another site, or from another computer, the server gives nothing. The session ends with the
+  browser; that of [the backup service](#with-the-backup-service) stays for 400 days after the last visit.
+  The browser itself is opened with a link that works once (other users of the computer see the command line of
+  the browser).
 - The server listens only on this computer, on a port the system gives (`--port` chooses one).
 - The pages load nothing from the internet; links in messages open only on a click.
 - The pages show every phone, also of people outside your address book (as `--phones`).
@@ -84,9 +86,17 @@ encrypted: from outside the home use a VPN or an ssh tunnel, not an open port.
 ## With the backup service
 
 The [backup service](backup.md#the-copy-all-the-time-the-service) can serve the web interface of its copy all the time, on a constant port
-and with a link that works after a restart (a bookmark):
+at an address that is a bookmark:
 
 ```bash
 viberdb install --service backup /backup/viber --web
-viberdb web --link   # print the link
+viberdb web          # open it: the browser gets access and keeps it
 ```
+
+- The bookmark is the address of the open page, <http://127.0.0.1:8423/>, without a secret. The browser keeps its
+  access for 400 days after the last visit, also when it is closed and when the computer restarts.
+- One bookmark serves several computers, also when the browser syncs bookmarks between them: each one shows its own
+  copy. On each, install the service with the same port and open viberdb once from the list of programs (or with
+  `viberdb web`); the access itself is not synced. Until then the page says how to get in.
+- `viberdb web --link` prints a link with the secret, for another browser of this computer; whoever has the link and
+  the computer reads the history. `viberdb web --new-secret` replaces the secret and ends the access of every browser.

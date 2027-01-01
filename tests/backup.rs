@@ -1487,6 +1487,20 @@ fn session(port: u16, link: &str) -> String {
     head.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string()
 }
 
+/// Spec 022 FR-034: the browser keeps the session of the service, so the address without the secret is a bookmark for
+/// every computer with the service; a link with the secret of another one works too once the browser was let in.
+fn the_address_is_a_bookmark(port: u16, cookie: &str) {
+    let (status, head, _) = http(port, "/", Some(cookie));
+    assert!(status == 200 && head.contains("Max-Age=34560000"), "the page renews the session: {head}");
+    let (_, head, _) = http(port, "/api/tools", Some(cookie));
+    assert!(!head.contains("Set-Cookie"), "only the page: {head}");
+    let other = format!("/?key={}", "ab".repeat(32));
+    let (status, head, _) = http(port, &other, Some(cookie));
+    assert!(status == 303 && head.contains("Location: /"), "the link of another computer: {head}");
+    let (status, _, body) = http(port, &other, None);
+    assert!(status == 403 && body.contains("viberdb web") && !body.contains("<p hidden>"), "{body}");
+}
+
 /// Spec 022 User Story 8: `[backup] web` makes `backup --follow` serve the interface of its copy on a fixed
 /// port with a kept secret; `viberdb web --link` prints the link, `--new-secret` ends the old sessions.
 #[test]
@@ -1505,6 +1519,7 @@ fn the_service_serves_the_web_interface_of_its_copy() {
     let (status, _, body) = http(port, "/api/about", Some(&cookie));
     assert!(status == 200 && body.contains("\"source\":\"backup\"") && body.contains("\"service\":true"), "{body}");
     assert_eq!(http(port, "/api/tools", None).0, 403, "nothing without the session");
+    the_address_is_a_bookmark(port, &cookie);
     // a new secret: the old session ends, the new link works
     let (rc, new_link, _) = v.bare(&["web", "--new-secret"]);
     assert_eq!(rc, 0);
