@@ -1,6 +1,6 @@
 {
   "name": "viberdb",
-  "version": "0.14.4",
+  "version": "0.15.0",
   "description": "The local history of Viber Desktop for the agent: chats, messages, search, files (skill viberdb and MCP server viberdb)",
   "mcpServers": {
     "viberdb": {
