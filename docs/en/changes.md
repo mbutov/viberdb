@@ -3,7 +3,7 @@
 Releases: <https://github.com/mbutov/viberdb/releases>. Numbers in parentheses are pull requests and
 issues of [the repository](https://github.com/mbutov/viberdb).
 
-## 0.15.0 (not released yet)
+## 0.15.0
 
 * The browser keeps its access to the web interface of the backup service for 400 days after the last visit, not until it
   is closed. So the address without the secret, <http://127.0.0.1:8423/>, is a bookmark, and one bookmark serves every
